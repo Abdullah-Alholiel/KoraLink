@@ -56,13 +56,12 @@ async function bootstrap(): Promise<void> {
   // env-flags.ts); local dev keeps the log-only dev mode.
   assertEmailDelivery(configService);
 
-  // ── D-20261127-02: refuse to boot in production with a LIVE Moyasar secret
-  // key unless MOYASAR_LIVE_ALLOWED=true — going live is a deliberate owner
-  // flip, never an accidental env paste. Secret value is never logged.
-  assertMoyasarLiveKeySafety(
-    (k) => configService.get<string>(k),
-    configService.get<string>('NODE_ENV', 'development'),
-  );
+  // ── D-20261127-02: refuse to boot in ANY environment with a LIVE Moyasar
+  // secret key unless MOYASAR_LIVE_ALLOWED=true — going live is a deliberate
+  // owner flip, never an accidental env paste. NODE_ENV-independent on
+  // purpose (PR-Agent r2): the guard must not depend on the very env var it
+  // protects against mis-setting. Secret value is never logged.
+  assertMoyasarLiveKeySafety((k) => configService.get<string>(k));
 
   const playerUrls = configService
     .get<string>('PLAYER_URL', 'http://localhost:3000')
