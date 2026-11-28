@@ -48,6 +48,7 @@ Per DECISIONS.md (2026-11-20 row): hosting truth-pins flip ONLY in the cutover c
 | 4.2 | `apps/player-pwa` build env — `NEXT_PUBLIC_APP_URL` | new public PWA origin (canonical links, share URLs). |
 | 4.3 | `apps/admin` build env — `NEXT_PUBLIC_API_URL` | same re-point (admin console `lib/api.ts`, `use-live-data.ts`, `ops-realtime.ts` read it). |
 | 4.4 | CSP (`apps/player-pwa/next.config.mjs`) | API connect/script origins must include the new host (staging pins the Tailscale IP exact-host); ws:// origins for realtime. |
+| 4.5 | Moyasar sandbox copy flip (D-20261127-02 go-live companion, run-#240 PR-Agent r2 MINOR) | when `MOYASAR_LIVE_ALLOWED=true` goes on, `legal.termsPaymentsBody3` (EN+AR) must drop its sandbox/"test money only" sentence in the SAME release (p218 truth-pin style: the terms must never contradict the live flag), and `wallet.topup` copy loses its sandbox-beta note (`legal.termsPaymentsBody*` + TopupSheet note keys). Truth-pin tests updated in the same commit. |
 
 ## 5. Post-flip verification (same session, before announcing)
 
