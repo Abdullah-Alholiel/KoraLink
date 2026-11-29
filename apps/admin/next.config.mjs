@@ -32,11 +32,15 @@ const nextConfig = {
     }
     // P2-418 (run #241): the doop design-sync canvas origin (:9460) is a
     // DEV-ONLY tool surface — a production console must never whitelist it in
-    // script-src/connect-src. Gate on the BUILT-FOR env (NEXT_PHASE=phase-
-    // production-build is set by `next build` itself; runtime NODE_ENV in a
-    // container can be development for env-copy reasons — the build-time phase
-    // is the truthful signal for what got baked into the headers).
-    const isDevBuild = process.env.NEXT_PHASE !== 'phase-production-build';
+    // script-src/connect-src. FAIL-CLOSED gate (PR-Agent r1 MINOR, run #241):
+    // the origin appears ONLY when the phase positively identifies a dev
+    // server (`next dev` sets NEXT_PHASE=phase-development-server); a prod
+    // build via `next build` (phase-production-build), a scrubbed-env build
+    // path, or any other pipeline gets the STRICT CSP by default. Runtime
+    // NODE_ENV is not used at all — containers here may carry
+    // NODE_ENV=development from env copies; the build-time phase is the
+    // truthful signal for what got baked into the headers.
+    const isDevBuild = process.env.NEXT_PHASE === 'phase-development-server';
     // CSP scheme matching has NO generic http→ws rule (only https→wss), so an
     // http API origin must list its ws:// form explicitly or Chrome silently
     // blocks the /lobby ops socket (t_8cdabf05 E2E: raw ws from the page was

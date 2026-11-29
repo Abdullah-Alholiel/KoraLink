@@ -3,19 +3,18 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 
 /**
- * P2-418 (run #241): the admin CSP must NEVER whitelist the dev-only doop
- * design-sync origin (:9460) in a PRODUCTION build. The gate keys on
- * NEXT_PHASE=phase-production-build — the signal `next build` itself sets —
- * because container runtime NODE_ENV is not a truthful built-for signal
- * (staging runs NODE_ENV=development from the env copy).
+ * P2-418 (run #241, r2): the admin CSP gate is FAIL-CLOSED — the dev-only
+ * doop design-sync origin (:9460) appears ONLY when NEXT_PHASE positively
+ * identifies a dev server (`next dev` → phase-development-server). Any other
+ * env — a prod build (`next build` → phase-production-build), a SCRUBBED env
+ * (no NEXT_PHASE at all), or any custom pipeline — gets the STRICT CSP.
  *
- * We exercise the REAL config module twice in child processes (env must differ
- * per import; the config reads process.env at headers() call time inside the
- * same process).
+ * We exercise the REAL config module in child processes (one process per env
+ * shape; the config reads process.env at headers() call time).
  */
 const CONFIG = path.resolve(__dirname, '../next.config.mjs');
 
-function renderCsp(): string {
+function renderCsp(extraEnv: Record<string, string | undefined> = {}): string {
   const script = `
     import(CONFIG_PATH).then(async (m) => {
       const h = await m.default.headers();
@@ -23,32 +22,51 @@ function renderCsp(): string {
       console.log('__CSP__' + csp);
     });
   `.replace('CONFIG_PATH', JSON.stringify(CONFIG));
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  // start from a SCRUBBED env: the default path under test is "no signal".
+  delete env.NEXT_PHASE;
+  for (const [k, v] of Object.entries(extraEnv)) {
+    if (v === undefined) delete env[k];
+    else env[k] = v;
+  }
   return execFileSync('node', ['--input-type=module', '-e', script], {
     encoding: 'utf8',
-    env: { ...process.env, NEXT_PHASE: 'phase-production-build' },
+    env,
   })
     .split('\n')
     .find((l) => l.startsWith('__CSP__'))!
     .slice('__CSP__'.length);
 }
 
-describe('admin CSP hardening (P2-418, run #241)', () => {
-  it('production build: design-sync origin :9460 absent from script-src AND connect-src', () => {
+describe('admin CSP hardening (P2-418, run #241 — fail-closed)', () => {
+  it('scrubbed env (no NEXT_PHASE): :9460 absent — fail-closed default', () => {
     const csp = renderCsp();
     const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src'))!;
     const connectSrc = csp.split('; ').find((d) => d.startsWith('connect-src'))!;
     expect(scriptSrc).not.toContain('9460');
     expect(connectSrc).not.toContain('9460');
-    // sanity: the strict base directives survive
     expect(scriptSrc).toContain("'self'");
     expect(connectSrc).toContain("'self'");
   });
 
-  it('production build: unsafe-eval remainder is DOCUMENTED, not silent (rider marker)', () => {
-    // The 'unsafe-eval'/'unsafe-inline' drop is gated on a real-browser CSP
-    // violation pass (posthog-js/recharts eval risk) — pin that the remainder
-    // is still there so the rider cannot be forgotten silently.
-    const csp = renderCsp();
+  it('production build phase: :9460 absent', () => {
+    const csp = renderCsp({ NEXT_PHASE: 'phase-production-build' });
+    const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src'))!;
+    const connectSrc = csp.split('; ').find((d) => d.startsWith('connect-src'))!;
+    expect(scriptSrc).not.toContain('9460');
+    expect(connectSrc).not.toContain('9460');
+  });
+
+  it('dev server phase: design-sync origin PRESENT (dev canvas keeps working)', () => {
+    const csp = renderCsp({ NEXT_PHASE: 'phase-development-server' });
+    const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src'))!;
+    const connectSrc = csp.split('; ').find((d) => d.startsWith('connect-src'))!;
+    expect(scriptSrc).toContain('9460');
+    expect(connectSrc).toContain('9460');
+  });
+
+  it('unsafe-eval/inline remainder is DOCUMENTED, not silent (P2-418b rider pin)', () => {
+    const csp = renderCsp({ NEXT_PHASE: 'phase-production-build' });
     const scriptSrc = csp.split('; ').find((d) => d.startsWith('script-src'))!;
     expect(scriptSrc).toContain("'unsafe-eval'");
     expect(scriptSrc).toContain("'unsafe-inline'");
