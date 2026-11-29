@@ -1,0 +1,204 @@
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+/**
+ * D-20261129 offsite-push corruption fix (kanban t_6cf276a4).
+ *
+ * The first REAL offsite push uploaded a corrupted blob: the JSON body for
+ * the GitHub Contents PUT was built with `jq -n --rawfile content "$ENC"`
+ * and `@base64` inside jq. --rawfile reads the file as UTF-8 TEXT, so every
+ * invalid byte sequence in the binary age ciphertext was silently replaced
+ * with U+FFFD BEFORE @base64 ran — GitHub then stored a mangled,
+ * undecryptable blob (23,374 bytes with 42 U+FFFD runs; age -d rejects the
+ * payload chunk). Run #227 never exercised a real push, so this had zero
+ * coverage. This spec closes that gap with the missing test: it runs the
+ * body-builder blocks EXTRACTED FROM THE SCRIPT ITSELF on random binary
+ * input and proves the decoded content is byte-identical.
+ *
+ * The script is a standalone .sh not importable in jest — same static-spec
+ * pattern as db-backup-floor.spec.ts / migrate-vps-atomicity.spec.ts, plus
+ * real dynamic execution of the extracted shell blocks.
+ */
+
+const SCRIPT_PATH = join(
+  __dirname,
+  '..',
+  '..',
+  '..',
+  '..',
+  'scripts',
+  'db-offsite-push.sh',
+);
+
+const src = readFileSync(SCRIPT_PATH, 'utf8');
+
+/**
+ * Extract every `jq -n ... > "$BODY_JSON"` builder block from the script
+ * (multi-line, backslash-continued). Returns the block lines with their
+ * common leading indentation stripped, so the block can run inside a
+ * wrapper script.
+ */
+function extractBodyBuilderBlocks(source: string): string[][] {
+  const lines = source.split('\n');
+  const blocks: string[][] = [];
+  let current: string[] | null = null;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (current === null) {
+      if (trimmed.startsWith('jq -n')) current = [line];
+      continue;
+    }
+    current.push(line);
+    if (trimmed.endsWith('> "$BODY_JSON"')) {
+      blocks.push(current);
+      current = null;
+    }
+  }
+  return blocks.map((block) => {
+    const indent = Math.min(
+      ...block.map((l) => l.length - l.trimStart().length),
+    );
+    return block.map((l) => l.slice(indent));
+  });
+}
+
+/** Run one builder block against `input` bytes, return the parsed JSON body. */
+function runBuilder(blockLines: string[], input: Buffer, sha?: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'offsite-body-'));
+  const inputPath = join(dir, 'input.bin');
+  // The script produces the ASCII file via `base64 -w0 "$ENC" > "$ENC_B64"`
+  // (pinned by the static test) BEFORE any jq block runs — the harness
+  // replicates that exact step so jq only ever sees what jq sees in prod.
+  const encB64Path = join(dir, 'enc.b64');
+  const outPath = join(dir, 'body.json');
+  writeFileSync(inputPath, input);
+  writeFileSync(encB64Path, execFileSync('base64', ['-w0', inputPath]));
+  let block = blockLines.join('\n');
+  // Substitute the script's runtime variables with harness paths/values.
+  if (!block.includes('"$ENC_B64"')) {
+    throw new Error('builder block does not reference $ENC_B64');
+  }
+  if (sha === undefined && block.includes('$EXISTING_SHA')) {
+    throw new Error('fresh-push builder unexpectedly references $EXISTING_SHA');
+  }
+  block = block
+    .split('"$ENC_B64"')
+    .join(`'${encB64Path}'`)
+    .split('"$BODY_JSON"')
+    .join(`'${outPath}'`)
+    .split('${BASE}')
+    .join('koralink-prod-20261129-170403.sql.gz');
+  if (sha !== undefined) {
+    block = block.split('"$EXISTING_SHA"').join(`'${sha}'`);
+  }
+  const script = `#!/usr/bin/env bash\nset -e\n${block}\n`;
+  writeFileSync(join(dir, 'run.sh'), script);
+  execFileSync('bash', [join(dir, 'run.sh')], { cwd: dir });
+  return JSON.parse(readFileSync(outPath, 'utf8'));
+}
+
+describe('db-offsite-push.sh body builder is binary-safe (t_6cf276a4)', () => {
+  it('static: binary ciphertext never reaches jq; base64 happens outside jq', () => {
+    // the corrupting pattern must be gone — both the raw-binary --rawfile
+    // and the jq-side @base64 filter
+    expect(src).not.toMatch(/--rawfile content "\$ENC"\b/);
+    expect(src).not.toMatch(/\$content \| @base64/);
+    // the safe pattern must be present: base64 OUTSIDE jq into a file,
+    // and jq reading only that ASCII text
+    expect(src).toMatch(/base64 -w0 "\$ENC" > "\$ENC_B64"/);
+    expect(src).toMatch(/ENC_B64="\$WORK\/enc\.b64"/);
+    expect(src).toMatch(/--rawfile content "\$ENC_B64"/);
+  });
+
+  it('static: corrupt-blob recovery overwrite exists and gates the digest mark', () => {
+    // recovery PUT carries the current (stale) remote sha
+    expect(src).toMatch(/--arg sha "\$EXISTING_SHA"/);
+    // a second verification after the overwrite must gate marking pushed
+    expect(src).toMatch(/recovery overwrite verification FAILED/);
+    const lastVerify = src.lastIndexOf('verify_remote_blob');
+    const markDone = src.indexOf('# --- 5) mark done');
+    expect(markDone).toBeGreaterThan(lastVerify);
+  });
+
+  it('runs the REAL script builders: random binary input round-trips byte-identical', () => {
+    const blocks = extractBodyBuilderBlocks(src);
+    // exactly two builders expected: fresh push + recovery overwrite
+    expect(blocks).toHaveLength(2);
+
+    // adversarial binary input: random bytes concentrate every invalid-UTF-8
+    // class (continuation bytes, lone leads, 4-byte heads) that --rawfile
+    // used to destroy
+    const input = randomBytes(64 * 1024);
+
+    let sawFresh = 0;
+    let sawRecovery = 0;
+    for (const block of blocks) {
+      const isRecovery = block.join('\n').includes('"$EXISTING_SHA"');
+      const body = isRecovery
+        ? runBuilder(block, input, 'a'.repeat(40))
+        : runBuilder(block, input);
+
+      // GitHub Contents API contract: content is the file, base64-encoded
+      expect(typeof body.content).toBe('string');
+      const decoded = Buffer.from(body.content, 'base64');
+      if (!decoded.equals(input)) {
+        let diff = -1;
+        for (let i = 0; i < Math.min(decoded.length, input.length); i++) {
+          if (decoded[i] !== input[i]) {
+            diff = i;
+            break;
+          }
+        }
+        throw new Error(
+          `${isRecovery ? 'recovery' : 'fresh'} builder round-trip mismatch: ` +
+            `input ${input.length}B vs decoded ${decoded.length}B, ` +
+            `first diff at byte ${diff}` +
+            (diff === -1 && decoded.length > input.length
+              ? ' (decoded is a superset — extra content appended)'
+              : ''),
+        );
+      }
+      if (isRecovery) {
+        expect(body.sha).toBe('a'.repeat(40));
+        sawRecovery += 1;
+      } else {
+        sawFresh += 1;
+      }
+    }
+    // both builder variants must have been exercised exactly once
+    expect(sawFresh).toBe(1);
+    expect(sawRecovery).toBe(1);
+  });
+
+  it('regression proof: the OLD builder corrupts this exact input (why the test exists)', () => {
+    // pinned snapshot of the pre-fix implementation (t_6cf276a4 evidence):
+    // --rawfile reads binary as UTF-8 text, @base64 then encodes the mangled
+    // text. If jq ever stopped corrupting binary here, this assertion fails
+    // — which would mean the bug class evaporated, not that the test rotted.
+    const dir = mkdtempSync(join(tmpdir(), 'offsite-old-'));
+    const input = randomBytes(64 * 1024);
+    const inputPath = join(dir, 'input.bin');
+    const outPath = join(dir, 'body.json');
+    writeFileSync(inputPath, input);
+    const old = [
+      'jq -n --arg msg "old" \\',
+      '      --rawfile content "$INPUT" \\',
+      `      '{message: $msg, content: ($content | @base64)}' > "$OUT"`,
+    ]
+      .join('\n')
+      .replace(/\$INPUT/g, inputPath)
+      .replace(/\$OUT/g, outPath);
+    writeFileSync(join(dir, 'old.sh'), `${old}\n`);
+    execFileSync('bash', [join(dir, 'old.sh')], { cwd: dir });
+    const oldBody = JSON.parse(readFileSync(outPath, 'utf8'));
+    const decoded = Buffer.from(oldBody.content, 'base64');
+    // the corruption must be detectable on this input...
+    expect(decoded.equals(input)).toBe(false);
+    // ...via the documented mechanism: U+FFFD replacement (EF BF BD)
+    const decodedStr = decoded.toString('latin1');
+    expect(decodedStr.includes('\xef\xbf\xbd')).toBe(true);
+  });
+});
