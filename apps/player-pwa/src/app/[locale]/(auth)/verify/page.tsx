@@ -147,8 +147,14 @@ function VerifyContent() {
             // maxLength no longer cuts the value before this handler sees it.
             // Runs BEFORE the single-char digit guard — applyDigits strips
             // non-digits itself, so "123-456"-style codes still land.
-            if (normalizeDigits(value).length > 1) {
-                applyDigits(value, index);
+            const digitCount = normalizeDigits(value).replace(/\D/g, '').length;
+            if (digitCount > 1) {
+                // A FULL-length arrival IS the whole code (iOS suggestion,
+                // keypad fill) — restart at box 0 no matter which box holds
+                // focus: any partial entry before the suggestion is stale
+                // (PR-Agent r1: spreading from a later box overwrote the
+                // partial at wrong positions and never completed).
+                applyDigits(value, digitCount >= OTP_LENGTH ? 0 : index);
                 return;
             }
             const normalized = normalizeDigits(value);

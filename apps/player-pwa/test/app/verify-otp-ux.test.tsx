@@ -163,6 +163,18 @@ describe('verify page — OTP entry', () => {
         expect(document.activeElement).toBe(inputs[5]);
     });
 
+    it('a FULL-LENGTH multi-char arrival restarts at box 0 (PR-Agent r1)', () => {
+        // Partial manual entry first (focus sits on box 3), then the full
+        // iOS suggestion lands in THAT box: the suggestion IS the whole code,
+        // so it must overwrite the stale partial from box 0 — spreading from
+        // box 3 would misplace it and never complete.
+        renderPage();
+        const inputs = boxes();
+        fillBoxes(['1', '2']); // typed 2 digits; focus on box 3
+        fireEvent.change(inputs[2], { target: { value: '482913' } });
+        expect(inputs.map((i) => i.value).join('')).toBe('482913');
+    });
+
     it('normalizes Arabic-Indic digits in a multi-character input event', () => {
         renderPage();
         const inputs = boxes();
