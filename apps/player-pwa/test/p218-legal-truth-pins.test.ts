@@ -34,7 +34,9 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
     // Full-file bans: the pre-cutover "moves at launch" phrasings must not
     // reappear anywhere in the legal copy.
     expect(enRaw).not.toMatch(/outside the Kingdom; at launch/);
-    expect(enRaw).not.toMatch(/currently (run|hosts?)/);
+    // Scoped to hosting-outside context (PR-Agent r1): a generic "currently
+    // runs …" status banner elsewhere in the app copy must NOT trip this pin.
+    expect(enRaw).not.toMatch(/currently (?:run|hosts?)[a-z ]{0,20}outside the Kingdom/);
     expect(enRaw).not.toMatch(/move inside the Kingdom at launch/);
     expect(enRaw).not.toMatch(/planned to move inside the Kingdom/);
   });
@@ -49,8 +51,13 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
     // phrase عند الإطلاق stays LEGAL elsewhere (termsPaymentsBody3 carries
     // "لا تتوفر خدمة السحب عند الإطلاق" until the §4.5 go-live flip rides its
     // own release) — only the hosting phrasings are banned here.
-    expect(arRaw).not.toMatch(/حالياً[\s\u00A0]*خارج المملكة/);
-    expect(arRaw).not.toMatch(/خارج المملكة؛[\s\u00A0]*(وتنتقل|ومن المخطط)/);
+    // PR-Agent r1 hardening: match on a diacritic-stripped copy so a revert
+    // pasted in the alternate tanween encoding (fathatan on the ya vs after
+    // the alef — renders identically) cannot evade the ban; the semicolon
+    // between phrases is optional and ASCII-tolerant.
+    const arBare = arRaw.replace(/[\u064B-\u065F\u0670]/g, '');
+    expect(arBare).not.toMatch(/حاليا\s*خارج المملكة/);
+    expect(arBare).not.toMatch(/خارج المملكة[؛;]?\s*(وتنتقل|ومن المخطط)/);
     expect(arRaw).not.toMatch(/عند الإطلاق إلى خوادم داخل المملكة/);
   });
 
