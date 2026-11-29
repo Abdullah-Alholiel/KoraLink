@@ -114,10 +114,12 @@ and confirm the container boots before wiring Coolify.
    (12,087 bytes; `gzip -t` verified by the run-#239 `scripts/a2-preflight.sh` drill —
    run the drill once more the morning of the session). The nightly Neon backup has been
    failing since 2026-11-20/21 (quota), so this preserved file is the newest good prod
-   snapshot. Verify: `gzip -t` + CREATE-TABLE floor count = 32 relations in `public`
-   (run-#227 F9 canary restore counted 32 incl. the 2 PostGIS views — 30 base tables,
-   matching the drill's `EXPECT_TABLES=30`; the older 29-table figure predates
-   migrations 0057+).
+   snapshot. Verify: `gzip -t`, then TWO counts with different expected numbers —
+   `zgrep -c '^CREATE TABLE' <dump>.sql.gz` on the FILE ≈ **30** (base tables; the
+   drill's `EXPECT_TABLES=30` floor), while the post-restore
+   `information_schema.tables WHERE table_schema='public'` count = **32 relations**
+   (30 tables + the 2 PostGIS views geography_columns/geometry_columns — run-#227 F9
+   canary truth; the older 29-table figure predates migrations 0057+).
 2. Owner restores into `koralink-prod-pg` (strict mode: any restore error aborts
    loudly instead of leaving a partial DB — Life-OS worker D-20261125-02):
    `gunzip -c dump.sql.gz | docker exec -i koralink-prod-pg psql -v ON_ERROR_STOP=1 -U <owner> -d koralink`
