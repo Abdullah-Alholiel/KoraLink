@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Eye, EyeOff, Loader2, Trash2 } from 'lucide-react';
+import { Download } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import DataTable, { type ColumnDef } from '@/components/DataTable';
 import EmptyState from '@/components/EmptyState';
@@ -19,6 +20,8 @@ import { useOnline } from '@/lib/use-online';
 import { cn, formatDate } from '@/lib/utils';
 import { trackEvent } from '@/providers/ObservabilityProvider';
 import LoadingState from '@/components/LoadingState';
+import { csvDate } from '@/lib/csv-export';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
 
 type ReviewsResponse = ListResponse<VenueReview> & { reviews: VenueReview[] };
 type ReviewAction = 'hide' | 'restore' | 'delete';
@@ -195,6 +198,41 @@ export default function ReviewsPage() {
   const busy = !!selected && busyId === selected.id;
   const selectedFailure = selected && failure?.id === selected.id ? failure : null;
 
+  // P2-147 semantics on this page too (run #243): export the FULL filtered set
+  // (venue/status/rating filters + sort the table shows), not just the page.
+  const exportFeedback = useExportFeedback();
+  const exportDisabled = loading || !!error || rows.length === 0 || exportFeedback.exporting;
+
+  async function onExport() {
+    const exported = await exportFeedback.runFullExport<ReviewsResponse, VenueReview>({
+      url: `/admin/venue-reviews?${qs.toString()}`,
+      rowKey: 'reviews',
+      build: (allRows) => ({
+        columns: [
+          { key: 'venue', header: t('thVenue'), value: (r: VenueReview) => r.venue_name },
+          { key: 'author', header: t('thAuthor'), value: (r: VenueReview) => r.author_name ?? '' },
+          { key: 'rating', header: t('thRating'), value: (r: VenueReview) => String(r.rating) },
+          { key: 'comment', header: t('thComment'), value: (r: VenueReview) => r.comment ?? '' },
+          {
+            key: 'status',
+            header: t('thStatus'),
+            value: (r: VenueReview) => (r.hidden_at ? t('hidden') : t('visible')),
+          },
+          {
+            key: 'updated',
+            header: t('thUpdated'),
+            value: (r: VenueReview) => csvDate(r.updated_at),
+          },
+          { key: 'id', header: tr('hq.thId') },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-reviews',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'admin.reviews', rows: exported });
+  }
+
   return (
     <div>
       <PageHeader
@@ -278,7 +316,22 @@ export default function ReviewsPage() {
             {dir === 'desc' ? t('sortDirDesc') : t('sortDirAsc')}
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exportDisabled}
+          aria-label={tr('common.exportCsv')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Download className="h-4 w-4" />
+          {t('exportCsvButton')}
+        </button>
       </div>
+
+      {/* shared always-mounted live-region pair (success polite /
+           error assertive) — markup lives beside the hook */}
+      <ExportFeedbackNote feedback={exportFeedback} />
 
       {loading ? (
         <LoadingState message={t('loading')} />

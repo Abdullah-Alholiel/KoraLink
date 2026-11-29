@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Loader2, Pencil, Search, UserCog, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, Pencil, Search, UserCog, XCircle } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
 import { useOnline } from '@/lib/use-online';
@@ -21,6 +21,8 @@ import RecordDrawer from '@/components/RecordDrawer';
 import VenueTransferDrawer from '@/components/VenueTransferDrawer';
 import VenueFormDrawer from '@/components/VenueFormDrawer';
 import LoadingState from '@/components/LoadingState';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import { trackEvent } from '@/providers/ObservabilityProvider';
 
 type VenuesResponse = ListResponse<AdminVenue> & { venues: AdminVenue[] };
 
@@ -135,6 +137,47 @@ export default function VenuesPage() {
     },
   ];
 
+  // P2-147 semantics on this page too (run #243): export the FULL filtered set
+  // (same search/status filters the table shows), not just the rendered page.
+  const exportFeedback = useExportFeedback();
+  const rows = data?.venues ?? [];
+  const exportDisabled = loading || !!error || rows.length === 0 || exportFeedback.exporting;
+
+  async function onExport() {
+    const exported = await exportFeedback.runFullExport<VenuesResponse, AdminVenue>({
+      url: `/admin/venues?${qs.toString()}`,
+      rowKey: 'venues',
+      build: (allRows) => ({
+        columns: [
+          { key: 'venue', header: t('thVenue'), value: (v: AdminVenue) => v.name },
+          { key: 'address', header: t('thAddress'), value: (v: AdminVenue) => v.address },
+          { key: 'city', header: t('thCity'), value: (v: AdminVenue) => v.city },
+          { key: 'owner', header: t('thOwner'), value: (v: AdminVenue) => v.owner_name ?? '' },
+          {
+            key: 'pitches',
+            header: t('thPitches'),
+            value: (v: AdminVenue) => String(v.pitch_count ?? 0),
+          },
+          {
+            key: 'verification',
+            header: t('thVerification'),
+            value: (v: AdminVenue) => v.verification_status ?? 'pending',
+          },
+          {
+            key: 'approved',
+            header: ts('approved'),
+            value: (v: AdminVenue) => (v.is_approved ? t('exportYes') : t('exportNo')),
+          },
+          { key: 'id', header: t('thId') },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-venues',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'admin.venues', rows: exported });
+  }
+
   return (
     <div>
       <PageHeader title={t('venuesTitle')} subtitle={t('venuesSubtitle')} actions={<LiveBadge live={live} stale={stale} />} />
@@ -176,7 +219,22 @@ export default function VenuesPage() {
           <option value="pending">{ts('pending')}</option>
           <option value="rejected">{ts('rejected')}</option>
         </select>
+
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exportDisabled}
+          aria-label={tc('exportCsv')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Download className="h-4 w-4" />
+          {t('exportVenues')}
+        </button>
       </div>
+
+      {/* shared always-mounted live-region pair (success polite /
+           error assertive) — markup lives beside the hook */}
+      <ExportFeedbackNote feedback={exportFeedback} />
 
       {loading ? (
         <LoadingState message={t('loadingVenues')} />
@@ -187,7 +245,7 @@ export default function VenuesPage() {
           <div className="px-8">
             <DataTable
               columns={columns}
-              rows={data?.venues ?? []}
+              rows={rows}
               rowKey={(v) => v.id}
               onRowClick={(v) => setSelected(v)}
               empty={<EmptyState message={tc('noData')} />}
