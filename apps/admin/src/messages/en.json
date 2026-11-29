@@ -134,7 +134,8 @@
       "noShow": "No-show",
       "back": "Back to matches",
       "visibilityPublic": "Public",
-      "visibilityPrivate": "Private"
+      "visibilityPrivate": "Private",
+      "exportCsvButton": "Export matches"
     },
     "dashboard": {
       "title": "Venue Dashboard",
@@ -195,7 +196,8 @@
       "closedDay5": "Fri",
       "closedDay6": "Sat",
       "hoursSummary": "{open, number}–{close, number} open",
-      "hoursInvalid": "Closing time must be after opening time"
+      "hoursInvalid": "Closing time must be after opening time",
+      "exportCsvButton": "Export venues"
     },
     "pitches": {
       "title": "My Pitches",
@@ -240,7 +242,8 @@
       "deleteFailedValidation": "The server rejected deleting \"{name}\" — it may have bookings in progress. Refresh the page and try again.",
       "deleteFailedAccess": "Couldn't delete \"{name}\" — it wasn't found or your account doesn't have access. Refresh the page; if it persists, contact KoraLink support.",
       "deleteFailedServer": "Couldn't delete \"{name}\" — the server is busy or failed. Try again in a moment.",
-      "deleteFailedNetwork": "Couldn't delete \"{name}\" — connection problem. Check your connection and retry."
+      "deleteFailedNetwork": "Couldn't delete \"{name}\" — connection problem. Check your connection and retry.",
+      "exportCsvButton": "Export pitches"
     },
     "earnings": {
       "title": "Earnings",
@@ -800,6 +803,12 @@
     "exportMatches": "Export matches",
     "exportReports": "Export reports",
     "exportUsers": "Export users",
+    "exportVenues": "Export venues",
+    "exportPitches": "Export pitches",
+    "exportReviews": "Export reviews",
+    "exportYes": "Yes",
+    "exportNo": "No",
+    "thAddress": "Address",
     "bulkBan": "Ban selected",
     "bulkSuspend": "Suspend selected",
     "bulkSelectedCount": "{count, plural, =1 {1 user selected} other {# users selected}}",
@@ -940,7 +949,8 @@
     "reasonAccess": "Your account doesn't have permission for this. Ask an HQ admin for access.",
     "reasonGone": "It no longer exists. Close this panel and check the refreshed list.",
     "reasonServer": "The server couldn't complete the request. Wait a moment, then try again.",
-    "reasonNetwork": "The server couldn't be reached. Check your connection, then try again."
+    "reasonNetwork": "The server couldn't be reached. Check your connection, then try again.",
+    "exportCsvButton": "Export reviews"
   },
   "errors": {
     "conflict": "This change could not be applied because someone else updated it first. Refresh the page and try again.",

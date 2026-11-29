@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Loader2, MapPin, Pencil, Plus } from 'lucide-react';
+import { Download, Loader2, MapPin, Pencil, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
@@ -13,10 +13,15 @@ import PageHeader from '@/components/PageHeader';
 import StatusBadge from '@/components/StatusBadge';
 import VenueFormDrawer from '@/components/VenueFormDrawer';
 import LoadingState from '@/components/LoadingState';
+import { buildCsvExport } from '@/lib/csv-export';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import { trackEvent } from '@/providers/ObservabilityProvider';
+import * as Sentry from '@sentry/nextjs';
 
 export default function PartnerVenuesPage() {
   const t = useTranslations('partner.venues');
   const tc = useTranslations('common');
+  const tr = useTranslations();
   // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
   // storage). null = not permitted, so write buttons never flash.
   const [role, setRole] = useState<Role | null>(null);
@@ -28,22 +33,89 @@ export default function PartnerVenuesPage() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<PartnerVenueRow | null>(null);
 
+  // Whole-set CSV export (run #243): GET /partner/venues returns the partner's
+  // full venue list in one response (no server paging), so the export is the
+  // response itself — the same shape partner/earnings exports via runPrebuilt.
+  const exportFeedback = useExportFeedback();
+  const venueRows = data ?? [];
+  const exportDisabled = loading || !!error || venueRows.length === 0 || exportFeedback.exporting;
+
+  function onExport() {
+    const rowCount = venueRows.length;
+    try {
+      exportFeedback.runPrebuilt(
+        buildCsvExport({
+          columns: [
+            { key: 'name', header: t('phName'), value: (v: PartnerVenueRow) => v.name },
+            { key: 'city', header: tr('hq.thCity'), value: (v: PartnerVenueRow) => v.city },
+            { key: 'address', header: t('phAddressShort'), value: (v: PartnerVenueRow) => v.address },
+            {
+              key: 'pitches',
+              header: tr('hq.thPitches'),
+              value: (v: PartnerVenueRow) => String(v.pitch_count ?? 0),
+            },
+            {
+              key: 'openHour',
+              header: t('openHour'),
+              value: (v: PartnerVenueRow) => (v.open_hour !== undefined ? String(v.open_hour) : ''),
+            },
+            {
+              key: 'closeHour',
+              header: t('closeHour'),
+              value: (v: PartnerVenueRow) => (v.close_hour !== undefined ? String(v.close_hour) : ''),
+            },
+            {
+              key: 'approved',
+              header: tr('status.approved'),
+              value: (v: PartnerVenueRow) => (v.is_approved ? tr('hq.exportYes') : tr('hq.exportNo')),
+            },
+            { key: 'id', header: tr('hq.thId') },
+          ],
+          rows: venueRows,
+          filePrefix: 'koralink-partner-venues',
+          timestamp: new Date(),
+        }),
+        rowCount,
+      );
+      trackEvent('admin_csv_export', { page: 'partner.venues', rows: rowCount });
+    } catch (e) {
+      // Formatter throws land in the same failure envelope as runPrebuilt's
+      // internal catch (partner/earnings precedent).
+      Sentry.captureException(e, { tags: { area: 'admin-csv-export' } });
+      trackEvent('admin_csv_export_error', { page: 'partner.venues' });
+      exportFeedback.reportError();
+    }
+  }
+
   return (
     <div>
       <PageHeader
         title={t('titleMine')}
         subtitle={t('subtitleMine')}
         actions={
-          canCreateVenue && (
-          <button
-            onClick={() => setCreating(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            <Plus className="h-4 w-4" /> {t('addVenue')}
-          </button>
-          )
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onExport}
+              disabled={exportDisabled}
+              aria-label={tc('exportCsv')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" /> {t('exportCsvButton')}
+            </button>
+            {canCreateVenue && (
+            <button
+              onClick={() => setCreating(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+            >
+              <Plus className="h-4 w-4" /> {t('addVenue')}
+            </button>
+            )}
+          </div>
         }
       />
+
+      <ExportFeedbackNote feedback={exportFeedback} />
 
       <div className="space-y-6 p-8">
         {/* Create drawer */}

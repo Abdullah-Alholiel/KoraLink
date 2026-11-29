@@ -32,7 +32,7 @@ import {
   type CsvExportFile,
   type CsvExportOptions,
 } from '@/lib/csv-export';
-import { fetchAllForExport, EXPORT_ROW_CAP } from '@/lib/fetch-all-for-export';
+import { fetchAllForExport, fetchAllForExportOffset, EXPORT_ROW_CAP } from '@/lib/fetch-all-for-export';
 import * as Sentry from '@sentry/nextjs';
 import { trackEvent } from '@/providers/ObservabilityProvider';
 import { useTranslations } from 'next-intl';
@@ -62,6 +62,13 @@ export interface ExportFeedback {
   /** Fetches every filtered row from `url` (the page's current list query),
    * then exports them. Resolves to the exported row count, or null on failure. */
   runFullExport: <TPage, TRow>(opts: {
+    url: string;
+    rowKey: keyof TPage & string;
+    build: (rows: TRow[]) => CsvExportOptions<TRow>;
+  }) => Promise<number | null>;
+  /** Like runFullExport, for an endpoint that pages by limit/offset
+   * (partner matches, run #243) instead of page/perPage. */
+  runFullExportOffset: <TPage, TRow>(opts: {
     url: string;
     rowKey: keyof TPage & string;
     build: (rows: TRow[]) => CsvExportOptions<TRow>;
@@ -162,6 +169,50 @@ export function useExportFeedback(): ExportFeedback {
     [],
   );
 
+  // Offset-paged twin of runFullExport (partner matches pages by limit/offset,
+  // run #243). Identical envelope: one export at a time, abort on unmount,
+  // Sentry + analytics on failure, 'full'-mode notes with cap reporting.
+  const runFullExportOffset = useCallback(
+    async <TPage, TRow>(opts: {
+      url: string;
+      rowKey: keyof TPage & string;
+      build: (rows: TRow[]) => CsvExportOptions<TRow>;
+    }): Promise<number | null> => {
+      if (inFlightRef.current) return null; // one export at a time
+      const controller = new AbortController();
+      inFlightRef.current = controller;
+      setExporting(true);
+      setKind(null);
+      try {
+        const result = await fetchAllForExportOffset<TPage, TRow>({
+          url: opts.url,
+          rowKey: opts.rowKey,
+          signal: controller.signal,
+        });
+        exportCsv(opts.build(result.rows));
+        setMode('full');
+        setSeq((s) => s + 1);
+        setRows(result.rows.length);
+        setTotal(result.total);
+        setTruncated(result.truncated);
+        setKind('success');
+        return result.rows.length;
+      } catch (e) {
+        if (controller.signal.aborted) return null; // unmounted — nothing to show
+        Sentry.captureException(e, { tags: { area: 'admin-csv-export' } });
+        trackEvent('admin_csv_export_error', { mode: 'full' });
+        setMode('full');
+        setSeq((s) => s + 1);
+        setKind('error');
+        return null;
+      } finally {
+        inFlightRef.current = null;
+        if (!controller.signal.aborted) setExporting(false);
+      }
+    },
+    [],
+  );
+
   return {
     kind,
     rows,
@@ -174,6 +225,7 @@ export function useExportFeedback(): ExportFeedback {
     truncated,
     mode,
     runFullExport,
+    runFullExportOffset,
   };
 }
 
