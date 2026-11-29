@@ -30,11 +30,19 @@ const nextConfig = {
     } catch {
       // keep the localhost fallback
     }
+    // P2-418 (run #241): the doop design-sync canvas origin (:9460) is a
+    // DEV-ONLY tool surface — a production console must never whitelist it in
+    // script-src/connect-src. Gate on the BUILT-FOR env (NEXT_PHASE=phase-
+    // production-build is set by `next build` itself; runtime NODE_ENV in a
+    // container can be development for env-copy reasons — the build-time phase
+    // is the truthful signal for what got baked into the headers).
+    const isDevBuild = process.env.NEXT_PHASE !== 'phase-production-build';
     // CSP scheme matching has NO generic http→ws rule (only https→wss), so an
     // http API origin must list its ws:// form explicitly or Chrome silently
     // blocks the /lobby ops socket (t_8cdabf05 E2E: raw ws from the page was
     // refused while https deployments worked by the https→wss special case).
     const apiWsOrigin = apiOrigin.replace(/^http/, 'ws');
+    const designSyncOrigin = 'https://aa.tail2948f9.ts.net:9460';
     const connectSrc = [
       "'self'",
       'https://*.ingest.sentry.io',
@@ -44,7 +52,8 @@ const nextConfig = {
       apiOrigin,
       apiWsOrigin,
       // doop design-sync: POSTs DOM captures to the internal design canvas
-      'https://aa.tail2948f9.ts.net:9460',
+      // (dev builds only — see P2-418 above).
+      ...(isDevBuild ? [designSyncOrigin] : []),
     ].join(' ');
 
     return [
@@ -58,7 +67,15 @@ const nextConfig = {
             key: 'Content-Security-Policy',
             value: [
               "default-src 'self'",
-              "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://aa.tail2948f9.ts.net:9460",
+              // P2-418: design-sync origin is dev-build-only (see headers()
+              // above). KNOWN REMAINDER (documented rider, needs a real-browser
+              // CSP-violation pass before dropping — posthog-js/recharts sit in
+              // the bundle and may rely on eval variants): 'unsafe-eval' +
+              // 'unsafe-inline' stay for now; tracked as the P2-418b rider on
+              // the P2-371 Playwright harness.
+              isDevBuild
+                ? `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${designSyncOrigin}`
+                : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
               // The root layout loads Tajawal from Google Fonts (ar locale);
               // without these the stylesheet + font files are CSP-blocked.
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
