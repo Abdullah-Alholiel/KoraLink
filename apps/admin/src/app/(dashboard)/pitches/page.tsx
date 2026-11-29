@@ -197,7 +197,8 @@ export default function AdminPitchesPage() {
           {
             key: 'status',
             header: t('thStatus'),
-            value: (p: AdminPitchRow) => (p.is_active ? t('exportYes') : t('exportNo')),
+            value: (p: AdminPitchRow) =>
+              p.is_active ? hqLocale('exportYes') : hqLocale('exportNo'),
           },
           {
             key: 'owner',
