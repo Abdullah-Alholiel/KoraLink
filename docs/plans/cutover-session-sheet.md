@@ -1,5 +1,12 @@
 # Cutover Session Sheet — one page for the owner's A2–A5 session
 
+> **★ HISTORICAL — the A2–A5 session ran 2026-11-16; the planned restore was NOT
+> executed (owner decision 2026-11-29, the live database was a superset of the dump).
+> Keep for the record and for rollback archaeology only. NEVER run the restore steps
+> against the live `koralink-prod-pg`. Current truth: the STATUS block at the top of
+> `docs/plans/prod-on-vps.md` and the promote runbook
+> `docs/plans/environment-segregation/runbooks/promote-flow.md`.**
+
 **Purpose:** the paste order, env NAMES (values are owner-pasted — the factory never
 holds prod credentials), health URLs, and the in-session approvals. Companions:
 `docs/plans/prod-on-vps.md` (full plan + rollback table),
