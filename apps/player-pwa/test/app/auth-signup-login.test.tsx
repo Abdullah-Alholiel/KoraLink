@@ -118,8 +118,9 @@ describe('signup: ONE OTP, straight in (isNewUser path)', () => {
         fetcherMock.mockResolvedValueOnce(PROFILE);
 
         renderPage(<VerifyPage />);
+        // Auto-submit (2026-11-29): the 6th digit fires the verify request —
+        // no button click needed.
         fillBoxes(['1', '2', '3', '4', '5', '6']);
-        fireEvent.click(screen.getByRole('button', { name: /verify/i }));
 
         await waitFor(() => {
             expect(pushMock).toHaveBeenCalledWith('/en/complete-profile');
@@ -145,8 +146,9 @@ describe('signup: ONE OTP, straight in (isNewUser path)', () => {
         fetcherMock.mockResolvedValueOnce(PROFILE);
 
         renderPage(<VerifyPage />);
+        // Auto-submit (2026-11-29): the 6th digit fires the verify request —
+        // no button click needed.
         fillBoxes(['1', '2', '3', '4', '5', '6']);
-        fireEvent.click(screen.getByRole('button', { name: /verify/i }));
 
         await waitFor(() => {
             expect(pushMock).toHaveBeenCalledWith('/en/play');
@@ -160,8 +162,9 @@ describe('signup: ONE OTP, straight in (isNewUser path)', () => {
         fetcherMock.mockRejectedValueOnce(new Error('401'));
 
         renderPage(<VerifyPage />);
+        // Auto-submit (2026-11-29): the 6th digit fires the verify request —
+        // no button click needed.
         fillBoxes(['1', '2', '3', '4', '5', '6']);
-        fireEvent.click(screen.getByRole('button', { name: /verify/i }));
 
         await waitFor(() => {
             expect(screen.getByText(enMessages.verify.profileFetchError)).toBeInTheDocument();
@@ -180,8 +183,9 @@ describe('verify identifier self-heal (tab-discard restoration)', () => {
         fetcherMock.mockResolvedValueOnce(PROFILE);
 
         renderPage(<VerifyPage />);
+        // Auto-submit (2026-11-29): the 6th digit fires the verify request —
+        // no button click needed.
         fillBoxes(['1', '2', '3', '4', '5', '6']);
-        fireEvent.click(screen.getByRole('button', { name: /verify/i }));
 
         await waitFor(() => {
             expect(fetcherMock).toHaveBeenCalledWith(
@@ -200,8 +204,9 @@ describe('verify identifier self-heal (tab-discard restoration)', () => {
         fetcherMock.mockResolvedValueOnce(PROFILE);
 
         renderPage(<VerifyPage />);
+        // Auto-submit (2026-11-29): the 6th digit fires the verify request —
+        // no button click needed.
         fillBoxes(['1', '2', '3', '4', '5', '6']);
-        fireEvent.click(screen.getByRole('button', { name: /verify/i }));
 
         await waitFor(() => {
             expect(fetcherMock).toHaveBeenCalledWith(
