@@ -55,9 +55,12 @@ before registration vs after.
 | Vercel | **current prod PWA host** | prod web traffic | Global/US — retires at cutover |
 | Neon (US-West) | **current prod Postgres** | prod user DB | USA — retires at cutover |
 
-**Cutover note (verified):** the production cutover plan (docs/plans/prod-on-vps.md) moves
-prod API + DB onto the **Riyadh VPS**, retiring Render/Vercel/Neon. So "hosting inside the
-Kingdom" is **true post-cutover, false today for prod traffic**.
+**Cutover note (verified):** the production cutover plan (docs/plans/prod-on-vps.md) moved
+prod API + DB onto the **Riyadh VPS** (completed 2026-11-16, Coolify `release/v2`; confirmed
+live 2026-11-29). "Hosting inside the Kingdom" is now TRUE for prod traffic. Database,
+object storage and local backups live on the Riyadh VPS; the planned offsite backup copy
+(encrypted, private GitHub repository — owner item NEW-10) would be stored **outside the
+Kingdom**, so the lawyer should rule on that transfer. No legal conclusions here.
 
 ## 4. Product claims that are FALSE or unverifiable TODAY (TODO-lawyer each)
 
