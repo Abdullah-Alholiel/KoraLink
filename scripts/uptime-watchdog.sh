@@ -66,8 +66,11 @@ if [ -d "$BACKUP_DIR" ]; then
   fi
 fi
 
-# 4b. PROD backup freshness (P2-303, run #184): the Neon prod dumps land via
+# 4b. PROD backup freshness (P2-303, run #184): the prod dumps land via
 # koralink-backup-prod.timer (03:20 UTC → /home/ubuntu/backups/koralink-prod).
+# Since 2026-11-16 production runs on the VPS (Coolify koralink-prod-pg) and the
+# timer dumps THAT database (repo script default TARGET_MODE=vps / VPS-side
+# drop-in) — this check reads the same dir, so it is target-agnostic.
 # Section 4 only watches the STAGING dir — a silently dead prod timer would
 # never alarm here. Same threshold (nightly + slack); one shared literal.
 MAX_BACKUP_AGE_S=93600 # 26h

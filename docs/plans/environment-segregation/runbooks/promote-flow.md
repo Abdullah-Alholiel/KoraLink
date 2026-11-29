@@ -1,7 +1,10 @@
 # Promote Flow — staging → main (PRODUCTION RELEASE)
 
 > Tier **T2** under `devops-cycle` §2: needs Abdullah's explicit go on the PR.
-> `main` push = Render + Vercel ×2 deploy automatically. VPS is untouched.
+> **Post-cutover truth (2026-11-29):** production runs on the VPS in Coolify since
+> 2026-11-16 (release/v2). **No main push deploys anything.** Vercel skips main,
+> Render autoDeploy is off — deploys to the three Coolify apps are EXPLICIT and are
+> triggered by Claude or the owner in the panel after the tag push.
 
 ## Preconditions (all T0-verifiable)
 
@@ -10,34 +13,58 @@
 - [ ] working tree committed and pushed on `staging` (`git status` clean of YOUR work)
 - [ ] CI green on the PR (ci.yml builds + type-checks)
 - [ ] If migrations ship in this promotion: staging DB has them journaled AND the prod
-      migration runbook (`prod-migrations.md`) has been EXECUTED on Neon BEFORE the merge
+      migration runbook (`prod-migrations.md`) has been EXECUTED on the PRODUCTION
+      DATABASE (Coolify `koralink-prod-pg` container `pueuhjtpfzarvotzbpqtude4`,
+      via a throwaway container on the `coolify` network — owner or Claude) BEFORE the merge
 
-## Promote steps (agent does 1–4; step 5 is Abdullah's)
+## Promote steps (agent does 1–4; merge is Abdullah's go)
 
 ```bash
 cd /home/ubuntu/projects/koralink
 git checkout main && git pull --ff-only
 git merge --no-ff staging -m "chore(release): promote staging to main"   # or gh pr create staging
-git push origin main          # ← production release trigger
+git push origin main          # ← release marker ONLY — nothing deploys from this
 git checkout staging          # return to the working branch
 ```
 
 Preferred: `gh pr create --base main --head staging` and merge via the PR (CI gates it).
+If migrations ship: tag `release/v<N>` on the merge commit AFTER prod migrations are
+verified applied to `koralink-prod-pg`.
 
-## Post-release verification (cutover matrix, devops-cycle §6)
+## Production deploy (EXPLICIT, post-merge — nothing is automatic)
 
-1. Render deploy for the new SHA reaches `live`: check via Render API `/v1/services/srv-dadabif10e5c73e207bg/deploys`.
-2. `curl https://koralink-api.onrender.com/api/v1/health` → 200 (allow ~60s cold start).
-3. Vercel: both team projects show READY for the new SHA (`vercel ls kora-link-player-pwa`).
-4. Chunk-grep the prod bundles: API origin = `koralink-api.onrender.com`; dev-login markers
-   ABSENT (`NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=true` baked).
-5. CORS preflight from a Vercel origin → allowed; from staging origin → rejected (Contract 4, C3/C4).
-6. Sentry: new release visible, `environment=production`.
-7. Append ops-log entry (T2) with the SHA + matrix result.
+Deploy the three Coolify apps (`koralink-api`, `koralink-pwa`, `koralink-admin`) from
+the new tag — Claude's session or the owner in the Coolify panel. Takes ~3–5 min per
+app. The `release-verify` workflow on main sleeps 120 s before probing and has a
+retry budget on SHA mismatch (per run #217), so a deploy landing a few minutes late is
+still verified; if it goes red, re-run the workflow after the apps come up
+(workflow → release-verify → Re-run).
+
+## Post-release verification (production truth, per prod-on-vps §6)
+
+```bash
+scripts/release-verify.sh https://api.145.241.109.213.sslip.io/api/v1 \
+  https://app.145.241.109.213.sslip.io https://admin.145.241.109.213.sslip.io <SHA>
+```
+
+1. API `/api/v1/health` → 200 with `commit` == the released SHA (release-verify FAILs
+   on mismatch — this is the stale-build tripwire, P2-387).
+2. `/health` must show the production DB identity: the Coolify `koralink-prod-pg`
+   container (resolve via `docker ps --filter label=coolify.resourceName=...`, NEVER a
+   container-name grep — Coolify names containers by uuid; the "no koralink-prod
+   containers" run-report line was this exact trap).
+3. Chunk-grep the prod bundles: dev-login markers ABSENT
+   (`NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=true` baked).
+4. CORS preflight from the PWA origin → allowed; foreign origins → rejected.
+5. Sentry: new release visible, `environment=production`.
+6. Append ops-log entry (T2) with the SHA + verify result.
 
 ## Rollback
 
-- Frontends: Vercel dashboard → Deployments → previous → "Promote to Production" (or
-  `vercel rollback <url>`).
-- API: Render dashboard → Deploys → previous live deploy → Rollback.
-- Code: `git revert` on main + push (only if rollback-by-deploy is insufficient).
+- Apps: Coolify → app → Versions / redeploy previous tag (one click per app).
+- Database: the VPS database is on the `coolify` network only; any restore is into
+  `koralink-prod-pg` by the owner/Claude per `prod-on-vps.md` §4 (strict mode,
+  table-count verify). There is NO "flip DATABASE_URL back to Neon" rollback — Neon
+  is quota-dead and NOT production since the cutover.
+- Code: `git revert` on main + push, then an EXPLICIT Coolify redeploy of the
+  affected apps (a main push alone deploys nothing).
