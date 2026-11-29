@@ -15,6 +15,11 @@ import StatusBadge from '@/components/StatusBadge';
 import DataTable, { type ColumnDef } from '@/components/DataTable';
 import SortSelect from '@/components/SortSelect';
 import { trackEvent } from '@/providers/ObservabilityProvider';
+import LoadingState from '@/components/LoadingState';
+import { Download } from 'lucide-react';
+import { csvDate } from '@/lib/csv-export';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import * as Sentry from '@sentry/nextjs';
 
 const STATUS_OPTIONS = ['Open', 'Full', 'InProgress', 'Completed', 'Cancelled'];
 const PAGE_SIZE = 20;
@@ -29,6 +34,7 @@ interface PitchOption {
 export default function PartnerMatchesPage() {
   const t = useTranslations('partner.matches');
   const tl = useTranslations('list');
+  const tr = useTranslations();
   const router = useRouter();
   const [scope, setScope] = useState<'today' | 'upcoming'>('today');
   const [status, setStatus] = useState<string>('');
@@ -70,6 +76,53 @@ export default function PartnerMatchesPage() {
 
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // P2-147 semantics on this page too (run #243): export the FULL filtered set
+  // (scope/status/venue/pitch filters + sort the table shows). This endpoint
+  // pages by limit/offset, so the export walks the offset cursor.
+  const exportFeedback = useExportFeedback();
+  const matchRows = data?.matches ?? [];
+  const exportDisabled = loading || !!error || matchRows.length === 0 || exportFeedback.exporting;
+
+  async function onExport() {
+    const exported = await exportFeedback.runFullExportOffset<PartnerMatchList, PartnerMatchRow>({
+      url: path,
+      rowKey: 'matches',
+      build: (allRows) => ({
+        columns: [
+          { key: 'match', header: t('thMatch'), value: (m: PartnerMatchRow) => m.title },
+          { key: 'pitch', header: t('thPitch'), value: (m: PartnerMatchRow) => m.pitch_name ?? '' },
+          { key: 'venue', header: t('thVenue'), value: (m: PartnerMatchRow) => m.venue_name ?? '' },
+          {
+            key: 'host',
+            header: t('host'),
+            value: (m: PartnerMatchRow) => m.host_name ?? '',
+          },
+          { key: 'status', header: t('thStatus'), value: (m: PartnerMatchRow) => m.status },
+          {
+            key: 'time',
+            header: t('thTime'),
+            value: (m: PartnerMatchRow) => csvDate(m.scheduled_at),
+          },
+          {
+            key: 'players',
+            header: t('thPlayers'),
+            value: (m: PartnerMatchRow) => `${m.spots_filled}/${m.max_players}`,
+          },
+          {
+            key: 'noShows',
+            header: t('thNoShows'),
+            value: (m: PartnerMatchRow) => String(m.no_show_count ?? 0),
+          },
+          { key: 'id', header: tr('hq.thId') },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-partner-matches',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'partner.matches', rows: exported });
+  }
 
   return (
     <div>
@@ -149,10 +202,25 @@ export default function PartnerMatchesPage() {
               {t('showing', { count: data?.matches.length ?? 0, total })}
             </span>
           )}
+
+          <button
+            type="button"
+            onClick={onExport}
+            disabled={exportDisabled}
+            aria-label={tr('common.exportCsv')}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            {t('exportCsvButton')}
+          </button>
         </div>
 
+        {/* shared always-mounted live-region pair (success polite /
+           error assertive) — markup lives beside the hook */}
+        <ExportFeedbackNote feedback={exportFeedback} />
+
         {loading ? (
-          <div className="text-sm text-gray-500">{t('loading')}</div>
+          <LoadingState message={t('loading')} />
         ) : error ? (
           <LoadError error={error} onRetry={reload} className="my-10" />
         ) : (

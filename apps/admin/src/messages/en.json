@@ -16,6 +16,7 @@
     "filterFromDate": "From date",
     "filterToDate": "To date",
     "filterBySubject": "Filter by subject type",
+    "offlineActionTitle": "You're offline — reconnect to make changes.",
     "prev": "Prev",
     "next": "Next",
     "pageOf": "Page {page} of {pages}",
@@ -133,7 +134,8 @@
       "noShow": "No-show",
       "back": "Back to matches",
       "visibilityPublic": "Public",
-      "visibilityPrivate": "Private"
+      "visibilityPrivate": "Private",
+      "exportCsvButton": "Export matches"
     },
     "dashboard": {
       "title": "Venue Dashboard",
@@ -194,7 +196,8 @@
       "closedDay5": "Fri",
       "closedDay6": "Sat",
       "hoursSummary": "{open, number}–{close, number} open",
-      "hoursInvalid": "Closing time must be after opening time"
+      "hoursInvalid": "Closing time must be after opening time",
+      "exportCsvButton": "Export venues"
     },
     "pitches": {
       "title": "My Pitches",
@@ -239,7 +242,8 @@
       "deleteFailedValidation": "The server rejected deleting \"{name}\" — it may have bookings in progress. Refresh the page and try again.",
       "deleteFailedAccess": "Couldn't delete \"{name}\" — it wasn't found or your account doesn't have access. Refresh the page; if it persists, contact KoraLink support.",
       "deleteFailedServer": "Couldn't delete \"{name}\" — the server is busy or failed. Try again in a moment.",
-      "deleteFailedNetwork": "Couldn't delete \"{name}\" — connection problem. Check your connection and retry."
+      "deleteFailedNetwork": "Couldn't delete \"{name}\" — connection problem. Check your connection and retry.",
+      "exportCsvButton": "Export pitches"
     },
     "earnings": {
       "title": "Earnings",
@@ -273,6 +277,7 @@
       "noRevenueData": "No venue revenue to show yet.",
       "payoutRequestCta": "Request payout",
       "payoutRequesting": "Requesting…",
+      "payoutOfflineTitle": "You're offline — reconnect to make changes.",
       "payoutCtaTitle": "Payout request",
       "payoutCtaSubtitle": "Ask HQ to settle your unsettled completed bookings. HQ reviews and pays the pending settlement.",
       "payoutConfirmTitle": "Request payout from HQ?",
@@ -698,6 +703,7 @@
     "generateScopeLabel": "Generate scope",
     "generateScopeAll": "All venues (batch)",
     "auditTitle": "Audit Log",
+    "filterByActor": "Search by actor",
     "loadingAudit": "Loading audit log…",
     "thTime": "Time",
     "thAdmin": "Admin",
@@ -797,6 +803,12 @@
     "exportMatches": "Export matches",
     "exportReports": "Export reports",
     "exportUsers": "Export users",
+    "exportVenues": "Export venues",
+    "exportPitches": "Export pitches",
+    "exportReviews": "Export reviews",
+    "exportYes": "Yes",
+    "exportNo": "No",
+    "thAddress": "Address",
     "bulkBan": "Ban selected",
     "bulkSuspend": "Suspend selected",
     "bulkSelectedCount": "{count, plural, =1 {1 user selected} other {# users selected}}",
@@ -822,7 +834,11 @@
     "slaHoursLeft": "{h, plural, =0 {Deadline reached} other {{n}h left}}",
     "slaNone": "—",
     "refundSuccess": "Refund completed. The amount was credited back to the user's wallet.",
-    "refundFailed": "Refund failed — no money was moved. Check the transaction status and try again."
+    "refundFailed": "Refund failed — no money was moved. Check the transaction status and try again.",
+    "offlineNotice": "You are offline. Reconnect to sign in — nothing was sent.",
+    "offlineActionTitle": "You're offline — reconnect to make changes.",
+    "playerRedirect": "This console is for admins and venue owners only. Players use the KoraLink app.",
+    "otpNoToken": "Sign-in was verified, but no session token was returned. This console requires cookie sessions in production. Please try again."
   },
   "list": {
     "sortLabel": "Sort",
@@ -933,6 +949,19 @@
     "reasonAccess": "Your account doesn't have permission for this. Ask an HQ admin for access.",
     "reasonGone": "It no longer exists. Close this panel and check the refreshed list.",
     "reasonServer": "The server couldn't complete the request. Wait a moment, then try again.",
-    "reasonNetwork": "The server couldn't be reached. Check your connection, then try again."
+    "reasonNetwork": "The server couldn't be reached. Check your connection, then try again.",
+    "exportCsvButton": "Export reviews"
+  },
+  "errors": {
+    "conflict": "This change could not be applied because someone else updated it first. Refresh the page and try again.",
+    "validation": "Some of the values you entered are invalid. Check the highlighted fields and try again.",
+    "auth": "You are not allowed to do this, or your session has expired. Sign in again or ask an administrator for access.",
+    "notFound": "The item you are working with no longer exists — it may have been deleted. Refresh the page to see the latest data.",
+    "rate": "Too many requests were sent in a short time. Wait a moment, then try again.",
+    "server": "The server could not complete this action. Please try again in a moment.",
+    "network": "Could not reach the server — your connection may be offline. Check your connection and try again.",
+    "offline": "You're offline — reconnect to make changes. Nothing was sent.",
+    "generic": "Something went wrong and the action did not complete. Please try again; if it keeps happening, contact support.",
+    "failed": "The action failed and no changes were saved. Check your input and try again."
   }
 }

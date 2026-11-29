@@ -19,9 +19,15 @@ import {
 } from './common/utils/cors-origin';
 import { RedisIoAdapter } from './modules/gateway/redis-io.adapter';
 import { assertEnvFlags, isSwaggerEnabled } from './common/utils/env-flags';
+import { assertEmailDelivery } from './common/security/email-delivery';
+import { assertMoyasarLiveKeySafety } from './common/moyasar/moyasar.client';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  // F2 (run #223): buffer the raw request body so the Moyasar webhook
+  // controller can parse the EXACT bytes Moyasar sent (secret-echo auth reads
+  // the body; the parsed-object fallback stays for environments/specs without
+  // rawBody). No behavior change for JSON-only API consumers.
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, rawBody: true });
 
   // ── Structured JSON logger (OCI-ready) ──────────────────────────────────
   app.useLogger(app.get(Logger));
@@ -42,6 +48,20 @@ async function bootstrap(): Promise<void> {
   // COOKIE_SECURE=false in production (P2-241 invariant), kills the boot
   // instead of silently serving insecure defaults.
   assertEnvFlags(configService);
+
+  // ── D-20261119-02 (run #218): refuse to boot in a prod-like runtime when
+  // transactional email cannot actually deliver — an unset provider or key
+  // means OTP emails silently send nothing (user-facing auth outage).
+  // Prod-like = production OR staging (delivery fail-closed posture,
+  // env-flags.ts); local dev keeps the log-only dev mode.
+  assertEmailDelivery(configService);
+
+  // ── D-20261127-02: refuse to boot in ANY environment with a LIVE Moyasar
+  // secret key unless MOYASAR_LIVE_ALLOWED=true — going live is a deliberate
+  // owner flip, never an accidental env paste. NODE_ENV-independent on
+  // purpose (PR-Agent r2): the guard must not depend on the very env var it
+  // protects against mis-setting. Secret value is never logged.
+  assertMoyasarLiveKeySafety((k) => configService.get<string>(k));
 
   const playerUrls = configService
     .get<string>('PLAYER_URL', 'http://localhost:3000')

@@ -41,6 +41,18 @@ export class AdminAuditListService {
       const pattern = '%' + escapeLikePattern(dto.action) + '%';
       conds.push(sql`a.action ILIKE ${pattern} ESCAPE '\\'`);
     }
+    // P2-417c (run #241): free-text ACTOR search — an investigator who knows
+    // only the admin's name (or phone) must not need the 36-char admin id.
+    // Matches the LEFT-JOINed user's identity (u alias); same escaped-ILIKE
+    // shape as the action filter. Text-only comparison (house rule: never
+    // ::uuid). Purged actors (u.* NULL) simply don't match — correct, there
+    // is no identity left to search.
+    if (dto.actor) {
+      const actorPattern = '%' + escapeLikePattern(dto.actor) + '%';
+      conds.push(
+        sql`(u.full_name ILIKE ${actorPattern} ESCAPE '\\' OR u.phone ILIKE ${actorPattern} ESCAPE '\\')`
+      );
+    }
     // P2-335 (Reviewer B run #198): date-range filter for incident forensics.
     // from is inclusive; to is treated as "on/before that DAY" — implemented
     // as `< to::date + 1 day` so the boundary timestamp's time-of-day never
@@ -89,10 +101,12 @@ export class AdminAuditListService {
     // emptied) has no row to carry it and would report total 0, telling the
     // console there are no logs at all and collapsing pagination. The
     // legacy exact COUNT returns ONLY for this case; every populated page
-    // stays single-query.
+    // stays single-query. P2-417c: the fallback carries the SAME LEFT JOIN
+    // as the page query — the actor predicate references the `u` alias, so a
+    // join-less COUNT would throw (missing FROM-clause entry for "u").
     if (rows.length === 0) {
       const countRows = (await this.db.execute(
-        sql`SELECT COUNT(*)::int AS c FROM audit_logs a ${where}`
+        sql`SELECT COUNT(*)::int AS c FROM audit_logs a LEFT JOIN users u ON u.id = a.admin_id ${where}`
       )) as unknown as Array<{ c: number }>;
       total = countRows[0]?.c ?? 0;
     }

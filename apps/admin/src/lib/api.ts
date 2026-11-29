@@ -25,7 +25,12 @@ export function isAuthenticated(): boolean {
  * failures to localized copy instead of rendering raw backend text.
  */
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(
+    message: string,
+    readonly status: number,
+    /** Stable machine code from the API body (`{ message, code }`), if sent (P2-383). */
+    readonly code?: string,
+  ) {
     super(message);
     this.name = 'ApiError';
   }
@@ -42,6 +47,23 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...((options.headers as Record<string, string>) ?? {}),
   };
+
+  const writes = options.method != null && options.method !== 'GET';
+  // P2-412: offline guard for WRITE submits — an offline POST/PATCH/PUT/DELETE
+  // can never succeed, so reject it BEFORE fetch with a typed ApiError the
+  // surfaces already classify. GET stays unguarded: reads degrade through the
+  // normal classifier ('network' copy) and cached-browsing behavior is kept.
+  if (
+    writes &&
+    typeof navigator !== 'undefined' &&
+    navigator.onLine === false
+  ) {
+    throw new ApiError(
+      'You are offline. Reconnect to make changes.',
+      0,
+      'OFFLINE',
+    );
+  }
 
   // Abort a hung request after 30s so pages surface an error instead of
   // spinning forever (P2-24). The timeout is cleared once headers arrive;
@@ -71,7 +93,9 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
       // A caller-initiated abort is a cancellation, not a timeout —
       // rethrow it untouched so the caller's own handling sees it.
       if (options.signal?.aborted) throw err;
-      throw new Error('Request timed out. Check your connection and try again.');
+      // P2-410: typed status-0 ApiError (no code) so classifyApiError routes a
+      // timeout to the 'network' bucket like other no-response failures.
+      throw new ApiError('Request timed out. Check your connection and try again.', 0);
     }
     throw err;
   }
@@ -92,16 +116,23 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   }
 
   if (res.status === 403) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
+    const body = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
     throw new ApiError(
       body.message ?? 'You do not have permission to perform this action.',
       403,
+      // P2-413: carry the machine code here too — 401 and other statuses
+      // already do, and classifyApiError's code-first branch needs it.
+      typeof body.code === 'string' ? body.code : undefined,
     );
   }
 
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new ApiError(body.message ?? `Request failed (${res.status})`, res.status);
+    const body = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
+    throw new ApiError(
+      body.message ?? `Request failed (${res.status})`,
+      res.status,
+      typeof body.code === 'string' ? body.code : undefined,
+    );
   }
 
   // 204 / empty body → resolve undefined instead of throwing SyntaxError
@@ -162,4 +193,114 @@ export function getRole(): Role | null {
 /** Where to send a freshly-authenticated user based on their role. */
 export function defaultRoute(): string {
   return getRole() === 'VenueOwner' ? '/partner' : '/dashboard';
+}
+
+export type ApiErrorBucket =
+  | 'conflict'
+  | 'validation'
+  | 'auth'
+  | 'notFound'
+  | 'rate'
+  | 'server'
+  | 'network'
+  | 'offline'
+  | 'generic';
+
+/**
+ * Stable backend codes that mean "this change conflicts with current state"
+ * (optimistic-locking / already-done class): the remedy is a REFRESH, so they
+ * route to the state-race copy. Code-first so a known conflict can never be
+ * misfiled as payload validation (P2-413).
+ */
+const CONFLICT_CODES = new Set([
+  'DISPUTE_ALREADY_DECIDED',
+  'DISPUTE_NOT_DECIDED',
+]);
+
+/**
+ * Stable backend codes that mean "a value you submitted collides with an
+ * existing one" (PR-Agent r1 on PR #306: EMAIL_TAKEN under the state-race
+ * copy told admins to refresh — refreshing cannot free a taken email; the
+ * remedy is CHANGE THE INPUT, so these route to the validation copy).
+ * Unknown codes stay with their status bucket (fail-safe for future codes).
+ */
+const DUPLICATE_VALUE_CODES = new Set([
+  'EMAIL_TAKEN',
+]);
+
+function statusOf(e: unknown): number | null {
+  if (e instanceof ApiError) return e.status;
+  if (typeof e === 'object' && e !== null && 'status' in e) {
+    const s = (e as { status: unknown }).status;
+    if (typeof s === 'number' && Number.isFinite(s)) return s;
+  }
+  return null;
+}
+
+/** Classify a thrown value into a localized-copy bucket (never inspects message text for output). */
+export function classifyApiError(e: unknown): ApiErrorBucket {
+  // Code-first: a stable backend code beats any status heuristic (P2-283
+  // plumbing; the dispute fork proved the need, run #234 MINOR-2).
+  const code = e instanceof ApiError ? e.code : undefined;
+  if (code) {
+    // P2-412: the client-side offline guard stamps code 'OFFLINE' + status 0 —
+    // proactive rejection BEFORE fetch, distinct remedy copy ("reconnect").
+    if (code === 'OFFLINE') return 'offline';
+    if (CONFLICT_CODES.has(code)) return 'conflict';
+    if (DUPLICATE_VALUE_CODES.has(code)) return 'validation';
+  }
+
+  const status = statusOf(e);
+  if (status !== null) {
+    // Status 0 without the OFFLINE code = a no-response failure of unknown
+    // origin — 'network' is the fail-safe bucket (run #236 decision 3).
+    if (status === 0) return 'network';
+    if (status === 409) return 'conflict';
+    // 400/422 = the PAYLOAD is the problem ("check your entries"), distinct
+    // from 409 = state raced underneath you ("refresh the page") — a bare
+    // 400 no longer lands in the refresh-loop copy (run #234 MINOR-2).
+    if (status === 400 || status === 422) return 'validation';
+    if (status === 401 || status === 403) return 'auth';
+    if (status === 404) return 'notFound';
+    if (status === 429) return 'rate';
+    if (status >= 500 && status <= 599) return 'server';
+    return 'generic';
+  }
+  // fetch() rejects with a TypeError when the network is unreachable / CORS
+  // fails — those rejections carry stable BROWSER-ENGINE messages ("Failed to
+  // fetch" Chromium, "Load failed" Safari, "NetworkError when attempting to
+  // fetch resource" Firefox), so matching them is not the brittle backend-copy
+  // class. A TypeError thrown by a CLIENT bug (property of undefined, etc.)
+  // falls through to 'generic', which gets the dev-only diagnostics warn.
+  if (
+    e instanceof TypeError &&
+    /failed to fetch|load failed|networkerror/i.test(e.message ?? '')
+  ) {
+    return 'network';
+  }
+  return 'generic';
+}
+
+/**
+ * Map any thrown value to localized, user-facing copy (error-message standard:
+ * what happened + why + what to do next, EN+AR). NEVER returns raw backend
+ * text. `t` must be the ROOT translator (`useTranslations()`), since keys are
+ * resolved as `errors.<bucket>`. `fallbackKey` (a full root-relative key, e.g.
+ * 'slotManager.generationFailed') replaces `errors.generic` so a surface keeps
+ * its more specific copy when the failure can't be classified.
+ */
+export function apiErrorToMessage(
+  e: unknown,
+  t: (key: string) => string,
+  fallbackKey?: string,
+): string {
+  const bucket = classifyApiError(e);
+  // Diagnostics aid (PR-Agent r1 MINOR, PR #299): an unclassified error kept its
+  // message only in memory before; log it once so client bugs inside migrated
+  // try blocks stay diagnosable without ever surfacing raw text to the user.
+  if (bucket === 'generic' && process.env.NODE_ENV !== 'production') {
+    console.warn('[admin] unclassified error (shown as generic copy):', e);
+  }
+  if (bucket === 'generic' && fallbackKey) return t(fallbackKey);
+  return t(`errors.${bucket}`);
 }

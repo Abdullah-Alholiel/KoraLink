@@ -1,24 +1,39 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Loader2, Pencil, RotateCcw, XCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import { isStaleEditError } from '@/lib/edit-stale';
+import { useOnline } from '@/lib/use-online';
 import LoadError from '@/components/LoadError';
-import { api } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { AdminReportDetail } from '@/lib/types';
 import { formatDate } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
 import StatusBadge from '@/components/StatusBadge';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import LoadingState from '@/components/LoadingState';
 
 const CLOSED = new Set(['resolved', 'dismissed']);
 
 export default function ReportDetailPage() {
   const t = useTranslations('adminReports');
   const tc = useTranslations('common');
+  const tr = useTranslations();
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  // P2-412: offline guard for resolve/reopen submits (choke-point backstop in apiFetch).
+  const online = useOnline();
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canResolve = can(role, 'report.resolve');
+  const canReopen = can(role, 'report.reopen');
+  const canBan = can(role, 'user.ban');
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params?.id ?? '';
@@ -33,6 +48,9 @@ export default function ReportDetailPage() {
   const [confirmBan, setConfirmBan] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // P2-410: bumped on every failed save so the role="alert" <p> remounts
+  // (key change) and screen readers re-announce a repeated identical error.
+  const [saveSeq, setSaveSeq] = useState(0);
 
   // Edit-outcome mode (available in ANY status).
   const [editing, setEditing] = useState(false);
@@ -51,7 +69,8 @@ export default function ReportDetailPage() {
       setResolution('');
       setBanSubject(false);
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : t('failed'));
+      setSaveError(apiErrorToMessage(e, tr, 'adminReports.failed'));
+      setSaveSeq((s) => s + 1);
     } finally {
       setSaving(false);
     }
@@ -64,7 +83,8 @@ export default function ReportDetailPage() {
       await api.post(`/admin/reports/${id}/reopen`);
       reload();
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : t('failed'));
+      setSaveError(apiErrorToMessage(e, tr, 'adminReports.failed'));
+      setSaveSeq((s) => s + 1);
     } finally {
       setSaving(false);
       setConfirmReopen(false);
@@ -85,8 +105,9 @@ export default function ReportDetailPage() {
         setSaveError(tc('editStale'));
         reload();
       } else {
-        setSaveError(e instanceof Error ? e.message : t('failed'));
+        setSaveError(apiErrorToMessage(e, tr, 'adminReports.failed'));
       }
+      setSaveSeq((s) => s + 1);
     } finally {
       setSaving(false);
     }
@@ -96,7 +117,7 @@ export default function ReportDetailPage() {
     return (
       <div>
         <PageHeader title={t('title')} subtitle={t('loading')} />
-        <div className="p-8 text-sm text-gray-500">{t('loading')}</div>
+        <LoadingState message={t('loading')} />
       </div>
     );
   }
@@ -198,7 +219,7 @@ export default function ReportDetailPage() {
                   className="w-full rounded-lg border border-gray-300 p-2 text-sm"
                   rows={3}
                 />
-                {saveError && <p className="text-sm text-brand-red">{saveError}</p>}
+                {saveError && <p role="alert" key={`save-${saveSeq}`} className="text-sm text-brand-red">{saveError}</p>}
                 <div className="flex gap-2">
                   <button
                     onClick={() => setEditing(false)}
@@ -208,8 +229,10 @@ export default function ReportDetailPage() {
                   </button>
                   <button
                     onClick={saveEdit}
-                    disabled={saving}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
+                    disabled={saving || !online}
+                    title={!online ? tc('offlineActionTitle') : undefined}
+                    aria-disabled={!online}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                     {tc('saveChanges')}
@@ -220,23 +243,29 @@ export default function ReportDetailPage() {
               <div className="space-y-3">
                 <p className="text-sm text-gray-500">{t('closedAs', { status: statusLabel })}</p>
                 <div className="flex gap-2">
+                  {canReopen && (
                   <button
                     onClick={() => setConfirmReopen(true)}
-                    disabled={saving}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+                    disabled={saving || !online}
+                    title={!online ? tc('offlineActionTitle') : undefined}
+                    aria-disabled={!online}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <RotateCcw className="h-4 w-4" /> {t('reopen')}
                   </button>
+                  )}
+                  {canResolve && (
                   <button
                     onClick={startEdit}
                     className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
                   >
                     <Pencil className="h-4 w-4" /> {t('editOutcome')}
                   </button>
+                  )}
                 </div>
-                {saveError && <p className="text-sm text-brand-red">{saveError}</p>}
+                {saveError && <p role="alert" key={`save-${saveSeq}`} className="text-sm text-brand-red">{saveError}</p>}
               </div>
-            ) : (
+            ) : canResolve ? (
               <div className="space-y-3">
                 <div className="flex gap-2">
                   <button
@@ -247,6 +276,7 @@ export default function ReportDetailPage() {
                       // `dismissed` (the API then 400s the resolve POST).
                       setBanSubject(false);
                     }}
+                    aria-pressed={outcome === 'resolved'}
                     className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium ${
                       outcome === 'resolved' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-700'
                     }`}
@@ -258,6 +288,7 @@ export default function ReportDetailPage() {
                       setOutcome('dismissed');
                       setBanSubject(false);
                     }}
+                    aria-pressed={outcome === 'dismissed'}
                     className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium ${
                       outcome === 'dismissed' ? 'bg-red-600 text-white' : 'bg-gray-100 text-gray-700'
                     }`}
@@ -272,7 +303,7 @@ export default function ReportDetailPage() {
                   className="w-full rounded-lg border border-gray-300 p-2 text-sm"
                   rows={3}
                 />
-                {isUserSubject && outcome === 'resolved' && (
+                {isUserSubject && outcome === 'resolved' && canBan && (
                   <label className="flex items-center gap-2 text-sm text-gray-700">
                     <input
                       type="checkbox"
@@ -283,17 +314,19 @@ export default function ReportDetailPage() {
                     {t('banSubject')}
                   </label>
                 )}
-                {saveError && <p className="text-sm text-brand-red">{saveError}</p>}
+                {saveError && <p role="alert" key={`save-${saveSeq}`} className="text-sm text-brand-red">{saveError}</p>}
                 <button
                   onClick={() => (banSubject ? setConfirmBan(true) : resolve())}
-                  disabled={saving}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
+                  disabled={saving || !online}
+                  title={!online ? tc('offlineActionTitle') : undefined}
+                  aria-disabled={!online}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                   {t('submit')}
                 </button>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       </div>

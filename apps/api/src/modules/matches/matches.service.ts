@@ -10,7 +10,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
-import { eq, sql, and, inArray, isNull, gt, lt, or } from 'drizzle-orm';
+import { eq, sql, and, inArray, isNull, isNotNull, gt, lt, or } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { disputes, matches, match_messages, match_players, match_votes, match_waitlist, pitch_slots, pitches, transactions, users } from '../../database/schema';
@@ -21,6 +21,7 @@ import {
   moneyToNumber,
 } from '../../common/utils/money';
 import { reportFanOutError } from '../../common/utils/fanout';
+import * as Sentry from '@sentry/node';
 
 /** round to 2 d.p. (halves away from zero) for money amounts. */
 function roundMoney2(n: number): number {
@@ -212,6 +213,34 @@ const PLATFORM_MARGIN_SAR = 5;
 /** Round a SAR amount up to 2 decimal places (money-safe, never rounds down). */
 const round2 = (n: number): number => Math.ceil(n * 100) / 100;
 
+/** D-20261113-10 karma penalty per no-show mark (reversed on un-mark). */
+export const NO_SHOW_KARMA_PENALTY = 5;
+
+/** D-20261115-04 late-cancel window: 12h before scheduled kick-off. */
+export const LATE_CANCEL_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * Run #225 (D-20261115-04): is a host cancel "late" — i.e. the pitch cost is
+ * forfeit to the venue? True when the cancel is NOT at least 12h before
+ * kick-off: anything inside the final 12h, AND anything at/after the
+ * scheduled start (a match that never got started stays cancellable, and
+ * cancelling it after kick-off must not refund the venue's slot). Tier-C
+ * review fix: the old `now < start` form let a host dodge the forfeit by
+ * waiting until one minute after kick-off. The emergency exemption is
+ * separate — the CALLER refunds InProgress matches regardless of this flag
+ * (a mid-game emergency cancel is not a late cancel).
+ * A missing/unparseable scheduled_at is never late (fail toward the refund).
+ */
+export function isLateHostCancel(
+  scheduledAt: Date | string | null | undefined,
+  nowMs: number,
+): boolean {
+  if (!scheduledAt) return false;
+  const startMs = (scheduledAt instanceof Date ? scheduledAt : new Date(scheduledAt)).getTime();
+  if (Number.isNaN(startMs)) return false;
+  return startMs - nowMs < LATE_CANCEL_WINDOW_MS;
+}
+
 export interface NearbyMatchRow {
   id: string;
   title: string;
@@ -389,9 +418,19 @@ export class MatchesService {
           AND (SELECT COUNT(*)::int FROM match_players mp WHERE mp.match_id = ${matches.id})
                 < min_players
         )
+      RETURNING id, pitch_id, is_player_hosted
     `);
     const res = result as unknown as { count?: number; length?: number };
     const flipped = res.count ?? res.length ?? 0;
+    // P2-254 (run #237): the RETURNING rows are exactly the newly-completed
+    // matches — the review-prompt fan-out runs on these only (never on rows
+    // completed by an earlier tick). Defensive: partial mocks may return a
+    // bare { count } with no rows.
+    const newlyCompleted = (Array.isArray(result) ? (result as unknown[]) : []) as Array<{
+      id: string;
+      pitch_id: string | null;
+      is_player_hosted: boolean | null;
+    }>;
     // Slice 3 (player-host-responsibility): flip only changes status — release
     // each flipped player-hosted match's held payout (exactly-once per match;
     // state guard + per-match ledger key make re-runs no-ops). Failures are
@@ -473,6 +512,16 @@ export class MatchesService {
     // every tick. Zero-cost no-op when there are no stranded rows; the
     // bulk-complete equality signature keeps genuinely-played rows safe.
     const healedStranded = await this.healStrandedCompletedMatches();
+
+    // P2-254 (run #237): invite each newly-completed paid venue match's roster
+    // to rate the venue. Failure-isolated per match — the helper never throws,
+    // so the fan-out is safely concurrent (PR-Agent r1 MINOR: serial awaits
+    // would delay the scheduler tick N round-trips after a bulk completion).
+    await Promise.all(
+      newlyCompleted.map((row) =>
+        this.fireVenueReviewPrompt(row.id, row.pitch_id, row.is_player_hosted === true),
+      ),
+    );
 
     // Underfill net + bulk complete are both done — report all counters
     // (the scheduler logs; tests assert ordering net-before-complete).
@@ -783,6 +832,7 @@ export class MatchesService {
     const expiring = await this.db.execute(sql`
       SELECT m.id, m.title, m.host_id, m.booking_mode, m.booking_slot_id,
              m.pitch_cost_sar, m.min_players, m.is_player_hosted,
+             m.host_payout_state,
              (SELECT COUNT(*)::int FROM match_players mp WHERE mp.match_id = m.id)
                AS total_players
       FROM matches m
@@ -800,6 +850,7 @@ export class MatchesService {
       id: string; title: string; host_id: string; booking_mode: string;
       booking_slot_id: string | null; pitch_cost_sar: string | null;
       min_players: number; is_player_hosted: boolean | null; total_players: number;
+      host_payout_state: string | null;
     }>)) {
       try {
         if (await this.autoCancelExpiringRow(row)) {
@@ -843,6 +894,7 @@ export class MatchesService {
       id: string; title: string; host_id: string; booking_mode: string;
       booking_slot_id: string | null; pitch_cost_sar: string | null;
       min_players: number; is_player_hosted: boolean | null; total_players: number;
+      host_payout_state: string | null;
     },
     fromStatuses: string[] = ['Open', 'Full'],
   ): Promise<boolean> {
@@ -850,7 +902,8 @@ export class MatchesService {
     let releasedSlot = false;
     let refundedSar = 0;
     // P2-193 (run #155): refunded payers for the post-commit refund pushes.
-    let refundRecipients: Array<{ userId: string; amountSar: string }> = [];
+    // P2-262 (run #229): const — collected via push, never reassigned (lint).
+    const refundRecipients: Array<{ userId: string; amountSar: string }> = [];
     await this.db.transaction(async (tx) => {
       // Statuses are code-controlled enum literals (never user input), so
       // inlining them as SQL literals is safe. The heal path cancels FROM
@@ -923,9 +976,15 @@ export class MatchesService {
 
       // Slice 3: a cancelled player-hosted match must never pay out —
       // guarded flip held → cancelled (idempotent; no-op when not held,
-      // skipped entirely for venue-owned legacy rows).
+      // skipped entirely for venue-owned legacy rows). The guarded UPDATE is
+      // issued for EVERY player-hosted row (PR-Agent r2 run-#229: our SELECT
+      // snapshot can be STALE — a hold created between the sweep SELECT and
+      // this tx must still be caught by the WHERE clause, so the pre-check
+      // may NOT gate the statement). The lost-race alert, however, fires
+      // only when the snapshot said 'held' AND 0 rows affected — a true
+      // concurrent-release race, not a benign never-held no-op.
       if (row.is_player_hosted) {
-        await tx
+        const flip = await tx
           .update(matches)
           .set(withTimestamp({ host_payout_state: 'cancelled' }))
           .where(
@@ -934,6 +993,25 @@ export class MatchesService {
               eq(matches.host_payout_state, 'held'),
             ),
           );
+        const affected =
+          (flip as unknown as { rowCount?: number; count?: number }).rowCount ??
+          (flip as unknown as { count?: number }).count ??
+          1;
+        if (affected === 0 && row.host_payout_state === 'held') {
+          // Money anomaly, not routine noise: the hold we came to cancel was
+          // already gone (concurrent release), i.e. the host may have been
+          // paid while this match still cancels. Alert-grade (Claude tier-B
+          // run-#229): error-level Pino + Sentry so it surfaces.
+          this.logger.error(
+            `host_payout_hold_lost_race match=${row.id} — hold already flipped by a concurrent release; auto-cancel proceeds, payout stayed with the winner.`,
+          );
+          Sentry.captureException(
+            new Error(
+              `host_payout_hold_lost_race: concurrent release won the payout hold on match ${row.id} during auto-cancel`,
+            ),
+            { tags: { scope: 'api-money', event: 'host_payout_hold_lost_race' } },
+          );
+        }
       }
 
       // Release a koralink slot + refund the host exactly what he was
@@ -1070,6 +1148,7 @@ export class MatchesService {
     const overdue = await this.db.execute(sql`
       SELECT m.id, m.title, m.host_id, m.booking_mode, m.booking_slot_id,
              m.pitch_cost_sar, m.min_players, m.is_player_hosted,
+             m.host_payout_state,
              (SELECT COUNT(*)::int FROM match_players mp WHERE mp.match_id = m.id)
                AS total_players
       FROM matches m
@@ -1088,6 +1167,7 @@ export class MatchesService {
       id: string; title: string; host_id: string; booking_mode: string;
       booking_slot_id: string | null; pitch_cost_sar: string | null;
       min_players: number; is_player_hosted: boolean | null; total_players: number;
+      host_payout_state: string | null;
     }>)) {
       try {
         if (await this.autoCancelExpiringRow(row)) {
@@ -1150,6 +1230,7 @@ export class MatchesService {
     const stranded = await this.db.execute(sql`
       SELECT m.id, m.title, m.host_id, m.booking_mode, m.booking_slot_id,
              m.pitch_cost_sar, m.min_players, m.is_player_hosted,
+             m.host_payout_state,
              (SELECT COUNT(*)::int FROM match_players mp WHERE mp.match_id = m.id)
                AS total_players
       FROM matches m
@@ -1169,6 +1250,7 @@ export class MatchesService {
       id: string; title: string; host_id: string; booking_mode: string;
       booking_slot_id: string | null; pitch_cost_sar: string | null;
       min_players: number; is_player_hosted: boolean | null; total_players: number;
+      host_payout_state: string | null;
     }>)) {
       try {
         // Stranded rows are TERMINAL (Completed) — the heal must cancel FROM
@@ -3141,6 +3223,9 @@ export class MatchesService {
     let hostPayout = null as { paid: boolean; amountSar: string } | null;
     // P2-193 (run #155): host id hoisted for the post-commit payout push.
     let payoutHostId = '';
+    // P2-254 (run #237): venue-review prompt guards, captured in-tx.
+    let reviewPitchId = null as string | null;
+    let reviewPlayerHosted = false;
     await this.db.transaction(async (tx) => {
       const [match] = await tx
         .select({
@@ -3149,6 +3234,7 @@ export class MatchesService {
           status: matches.status,
           scheduled_at: matches.scheduled_at,
           duration_mins: matches.duration_mins,
+          pitch_id: matches.pitch_id,
           is_player_hosted: matches.is_player_hosted,
           host_payout_state: matches.host_payout_state,
           price_per_player: matches.price_per_player,
@@ -3200,6 +3286,8 @@ export class MatchesService {
           'Match is no longer completable (expected InProgress).',
         );
       }
+      reviewPitchId = match.pitch_id ?? null;
+      reviewPlayerHosted = match.is_player_hosted === true;
 
       // P1-17: a completed match can never seat its queue — clear it and
       // remember who was waiting for the post-commit notification.
@@ -3270,6 +3358,13 @@ export class MatchesService {
       }
     }
 
+    // P2-254 (run #237): post-commit venue review invite — fire-and-forget,
+    // NOT awaited (PR-Agent r2 MINOR: web-push sets no default send timeout;
+    // a stalled subscription endpoint must never delay the host's completion
+    // response — the commit is already durable here). The helper never
+    // rejects: every await inside it is wrapped in its own try/catch.
+    void this.fireVenueReviewPrompt(matchId, reviewPitchId, reviewPlayerHosted);
+
     try {
       this.appGateway.broadcastStatusUpdate(matchId, updatedMatch);
     } catch (err) {
@@ -3279,16 +3374,55 @@ export class MatchesService {
   }
 
   /**
+   * P2-254 (run #237): post-completion venue review prompt. Guards: skip
+   * player-hosted matches and matches without a pitch; fire only when ≥1
+   * roster row actually paid (fee_paid_sar IS NOT NULL). NEVER throws — a
+   * failure is logged + reported to Sentry and the completion stands.
+   */
+  private async fireVenueReviewPrompt(
+    matchId: string,
+    pitchId: string | null,
+    isPlayerHosted: boolean,
+  ): Promise<void> {
+    if (isPlayerHosted || !pitchId) return;
+    try {
+      const [venue] = await this.db
+        .select({ id: schema.venues.id, name: schema.venues.name })
+        .from(pitches)
+        .innerJoin(schema.venues, eq(schema.venues.id, pitches.venue_id))
+        .where(eq(pitches.id, pitchId))
+        .limit(1);
+      if (!venue) return;
+
+      const [paid] = await this.db
+        .select({ id: match_players.id })
+        .from(match_players)
+        .where(and(eq(match_players.match_id, matchId), isNotNull(match_players.fee_paid_sar)))
+        .limit(1);
+      if (!paid) return;
+
+      await this.notificationsService.sendReviewPromptNotification(matchId, venue.id, venue.name);
+    } catch (err) {
+      this.logger.error(`venue_review_prompt failed for ${matchId}: ${(err as Error).message}`);
+      Sentry.captureException(err, { extra: { matchId, pitchId, op: 'venue_review_prompt' } });
+    }
+  }
+
+  /**
    * Cancel a match: Open | Full → Cancelled. Only the host may transition.
    * In koralink mode, releases the booked slot and refunds the pitch cost.
    */
   async cancelMatch(userId: string, matchId: string) {
     let refundedSar = 0;
+    // Run #225 (D-20261115-04): pitch cost forfeited to the venue on a late
+    // (<12h before kick-off, not yet started) host cancel — never credited.
+    let forfeitedSar = 0;
     // P1-17: ex-queued players collected in-tx for the post-commit push.
     let queueUserIds: string[] = [];
     // P2-193 (run #155): refunded payers collected in-tx for the post-commit
     // refund pushes (money events get a voice — see push-text.ts refund_credited).
-    let refundRecipients: Array<{ userId: string; amountSar: string }> = [];
+    // P2-262 (run #229): const — collected via push, never reassigned (lint).
+    const refundRecipients: Array<{ userId: string; amountSar: string }> = [];
     await this.db.transaction(async (tx) => {
       // FOR UPDATE row lock — serializes against rescheduleMatch, which moves
       // booking_slot_id between this read and the release below. Without the
@@ -3298,7 +3432,7 @@ export class MatchesService {
       const [match] = await tx.execute(sql`
         SELECT id, host_id, status, booking_mode, booking_slot_id,
                pitch_cost_sar, price_per_player, max_players,
-               is_player_hosted, host_payout_state
+               is_player_hosted, host_payout_state, scheduled_at
         FROM matches
         WHERE id = ${matchId}::text
         FOR UPDATE
@@ -3307,6 +3441,7 @@ export class MatchesService {
         booking_mode: string; booking_slot_id: string | null;
         pitch_cost_sar: string | null; price_per_player: string; max_players: number;
         is_player_hosted: boolean; host_payout_state: string;
+        scheduled_at: Date | string | null;
       }>;
 
       if (!match) {
@@ -3367,7 +3502,7 @@ export class MatchesService {
       // Slice 3 (player-host-responsibility): a cancelled match must never pay
       // out. Guarded flip held → cancelled (idempotent; no-op when not held).
       if (match.is_player_hosted && match.host_payout_state === 'held') {
-        await tx
+        const flip = await tx
           .update(matches)
           .set(withTimestamp({ host_payout_state: 'cancelled' }))
           .where(
@@ -3376,6 +3511,28 @@ export class MatchesService {
               eq(matches.host_payout_state, 'held'),
             ),
           );
+        // Run #229 (Reviewer A residual + Claude tier-B round): the flip is
+        // safe-by-WHERE — and this tx already holds the match row's FOR UPDATE
+        // lock, so a concurrent release would normally have blocked behind us;
+        // the 0-affected read is defence-in-depth for exotic interleavings,
+        // not the expected path. If it ever fires, money already moved on the
+        // winner's side (host paid while this cancel proceeds) — alert-grade:
+        // error-level Pino + Sentry, not a routine warn.
+        const affected =
+          (flip as unknown as { rowCount?: number; count?: number }).rowCount ??
+          (flip as unknown as { count?: number }).count ??
+          1; // optimistic default: tests + drivers that don't report it
+        if (affected === 0) {
+          this.logger.error(
+            `host_payout_hold_lost_race match=${matchId} — hold already flipped by a concurrent release; cancel proceeds, payout stayed with the winner.`,
+          );
+          Sentry.captureException(
+            new Error(
+              `host_payout_hold_lost_race: concurrent release won the payout hold on match ${matchId} during cancelMatch`,
+            ),
+            { tags: { scope: 'api-money', event: 'host_payout_hold_lost_race' } },
+          );
+        }
       }
 
       // Slice 4 (player-host-responsibility): refund EVERY current-roster
@@ -3445,7 +3602,25 @@ export class MatchesService {
           // manual refund exactly like the auto-cancel twin (P2-244) and
           // every other credit path.
           const refundSar = moneyToNumber(match.pitch_cost_sar);
-          if (refundSar > 0) {
+          // Emergency exemption (tier-C review): an InProgress match keeps the
+          // full refund; an Open/Full match at/after kick-off does NOT —
+          // isLateHostCancel is true past the start, so waiting out the 12h
+          // window cannot dodge the forfeit.
+          const emergencyInProgress = match.status === 'InProgress';
+          if (
+            refundSar > 0 &&
+            !emergencyInProgress &&
+            isLateHostCancel(match.scheduled_at, Date.now())
+          ) {
+            // D-20261115-04: forfeit to the venue — stamp the match row
+            // (settlement-revenue.ts counts it like a completed booking) and
+            // credit the host nothing. Slot stays released; joiners whole.
+            forfeitedSar = refundSar;
+            await tx
+              .update(matches)
+              .set({ pitch_forfeited_sar: match.pitch_cost_sar })
+              .where(eq(matches.id, matchId));
+          } else if (refundSar > 0) {
             await creditWalletTx(
               tx,
               userId,
@@ -3467,7 +3642,10 @@ export class MatchesService {
     } catch (err) {
       this.logger.error(`WS broadcast error on cancelMatch: ${(err as Error).message}`);
     }
-    this.logger.log(`match_cancelled matchId=${matchId} refundSar=${refundedSar}`, MatchesService.name);
+    this.logger.log(
+      `match_cancelled matchId=${matchId} refundSar=${refundedSar} forfeitedSar=${forfeitedSar}`,
+      MatchesService.name,
+    );
 
     // P1-17: tell ex-queued players the match was cancelled (localized).
     if (queueUserIds.length > 0) {
@@ -3505,6 +3683,19 @@ export class MatchesService {
         });
       } catch (err) {
         this.logger.error(`refund_credited (pitch) push failed for ${matchId}: ${(err as Error).message}`);
+      }
+    }
+    // Run #225 (D-20261115-04): late-cancel forfeit — tell the host why no
+    // refund arrived (replaces refund_credited; never both).
+    if (forfeitedSar > 0) {
+      try {
+        await this.notificationsService.sendPushToUsers([userId], {
+          key: 'pitch_forfeit',
+          vars: { title: updatedMatch.title, amount: forfeitedSar.toFixed(2) },
+          data: { type: 'pitch-forfeit', matchId },
+        });
+      } catch (err) {
+        this.logger.error(`pitch_forfeit push failed for ${matchId}: ${(err as Error).message}`);
       }
     }
 
@@ -3875,6 +4066,9 @@ export class MatchesService {
       throw new BadRequestException('You cannot mark yourself as a no-show.');
     }
     let wasFlagged = false; // player's no_show state BEFORE this call
+    // Run #225 (D-20261113-10): money event for the post-commit log line.
+    type NoShowFeeEvent = { mpId: string; amountSar: number; kind: 'charged' | 'reversed' };
+    let noShowFeeEvent = null as NoShowFeeEvent | null;
     await this.db.transaction(async (tx) => {
       const [match] = await tx
         .select({
@@ -3882,6 +4076,7 @@ export class MatchesService {
           host_id: matches.host_id,
           status: matches.status,
           scheduled_at: matches.scheduled_at,
+          price_per_player: matches.price_per_player,
         })
         .from(matches)
         .where(eq(matches.id, matchId))
@@ -3917,7 +4112,11 @@ export class MatchesService {
       }
 
       const [player] = await tx
-        .select({ id: schema.match_players.id, no_show: schema.match_players.no_show })
+        .select({
+          id: schema.match_players.id,
+          no_show: schema.match_players.no_show,
+          fee_paid_sar: schema.match_players.fee_paid_sar,
+        })
         .from(schema.match_players)
         .where(
           and(
@@ -3942,6 +4141,37 @@ export class MatchesService {
       // reputation). Only adjust when the flag actually flips so repeated
       // host actions stay idempotent.
       if (player.no_show !== noShow) {
+        // Run #225 (D-20261113-10, tier-C review fix): the karma penalty is
+        // clamped by the floor at mark time, so the un-mark must reverse the
+        // amount ACTUALLY applied — stored per roster episode in
+        // no_show_karma_applied (NULL = legacy row marked pre-column, fall
+        // back to the constant). Without this, players at the 0 floor lose
+        // nothing on mark but GAIN +5 on un-mark.
+        let karmaApplied = NO_SHOW_KARMA_PENALTY;
+        if (noShow) {
+          const [karmaRow] = await tx
+            .select({ karma_score: schema.users.karma_score })
+            .from(schema.users)
+            .where(eq(schema.users.id, targetUserId))
+            .limit(1);
+          const current = karmaRow ? karmaRow.karma_score : 0;
+          karmaApplied = Math.min(NO_SHOW_KARMA_PENALTY, current);
+          await tx
+            .update(schema.match_players)
+            .set({ no_show_karma_applied: karmaApplied })
+            .where(eq(schema.match_players.id, player.id));
+        } else {
+          const [appliedRow] = await tx
+            .select({ applied: schema.match_players.no_show_karma_applied })
+            .from(schema.match_players)
+            .where(eq(schema.match_players.id, player.id))
+            .limit(1);
+          // PR-Agent r2 (run #225): NULL = the row was marked BEFORE this
+          // feature existed — no karma was ever deducted (pre-PR marks touched
+          // no_show_count only), so a legacy un-mark restores 0, not the
+          // constant. Phantom +5 grants stay impossible.
+          karmaApplied = appliedRow?.applied ?? 0;
+        }
         await tx
           .update(schema.users)
           .set(
@@ -3949,9 +4179,105 @@ export class MatchesService {
               no_show_count: noShow
                 ? sql`${schema.users.no_show_count} + 1`
                 : sql`GREATEST(${schema.users.no_show_count} - 1, 0)`,
+              // Karma: subtract exactly what the mark took (floored), restore
+              // exactly that on un-mark (capped at 100). Symmetric by
+              // construction now.
+              karma_score: noShow
+                ? sql`GREATEST(${schema.users.karma_score} - ${karmaApplied}, 0)`
+                : sql`LEAST(${schema.users.karma_score} + ${karmaApplied}, 100)`,
             }),
           )
           .where(eq(schema.users.id, targetUserId));
+
+        // PR-Agent r4 (run #225): an un-marked roster row must carry NULL —
+        // the schema contract is "NULL = no standing mark" (also what legacy
+        // pre-column rows look like), so clear the stamp AFTER the restore
+        // read above consumed it.
+        if (!noShow) {
+          await tx
+            .update(schema.match_players)
+            .set({ no_show_karma_applied: null })
+            .where(eq(schema.match_players.id, player.id));
+        }
+
+        // Run #225 (D-20261113-10): no-show fee on a PAID seat. Same tx as
+        // the flag write — an unaffordable fee (chargeMatchFeeTx 400) rolls
+        // the whole mark back, so nothing half-applies.
+        // PR-Agent r2 (run #225): the fee key is per CHARGE INSTANCE, not per
+        // episode — a legal un-mark reverses the fee, so a re-mark must be
+        // able to charge again (a single episode key would make the re-mark a
+        // free replay while karma still applies). All keys of this roster
+        // episode share the prefix `noshow-fee:<mpId>:` with suffixes
+        // `<n>` (fee instance n) and `r<n>` (its reversal), so one LIKE
+        // fetches the family and instance pairing is parseable. Sequential
+        // retries replay on the same instance key; concurrent marks collide
+        // on the UNIQUE key → 409 → the client retry replays. (mpId is a
+        // UUID — no LIKE wildcards in it.)
+        const feePrefix = `noshow-fee:${player.id}:`;
+        const feeRows = await tx
+          .select({ key: transactions.idempotency_key, amount: transactions.amount })
+          .from(transactions)
+          .where(
+            and(
+              eq(transactions.user_id, targetUserId),
+              sql`${transactions.idempotency_key} LIKE ${`${feePrefix}%`}`,
+            ),
+          );
+        const feeInstances = new Set<number>();
+        const reversedInstances = new Set<number>();
+        for (const r of feeRows) {
+          const suffix = r.key.slice(feePrefix.length);
+          if (/^r\d+$/.test(suffix)) {
+            reversedInstances.add(Number.parseInt(suffix.slice(1), 10));
+          } else if (/^\d+$/.test(suffix)) {
+            feeInstances.add(Number.parseInt(suffix, 10));
+          }
+        }
+        if (noShow) {
+          // PR-Agent r1 (run #225): charge the player's OWN paid share
+          // snapshot (fee_paid_sar) — never the match's current
+          // price_per_player, which can drift after a reschedule and
+          // overcharge vs what the seat actually cost. This branch only runs
+          // when fee_paid_sar > 0, so the snapshot is always the basis.
+          const fee = moneyToNumber(player.fee_paid_sar);
+          if (fee > 0) {
+            const instance = feeInstances.size + 1;
+            const charged = await chargeMatchFeeTx(
+              tx,
+              targetUserId,
+              matchId,
+              fee,
+              `${feePrefix}${instance}`,
+            );
+            if (charged !== 'REPLAYED') {
+              noShowFeeEvent = { mpId: player.id, amountSar: fee, kind: 'charged' };
+            }
+          }
+        } else {
+          // Reverse the LATEST standing fee instance (one without its
+          // reversal row). An already-reversed instance is skipped, so a
+          // second un-mark never claims money that did not move (PR-Agent r3).
+          const standing = [...feeInstances]
+            .filter((n) => !reversedInstances.has(n))
+            .sort((a, b) => b - a)[0];
+          if (standing !== undefined) {
+            const feeRow = feeRows.find(
+              (r) => r.key === `${feePrefix}${standing}`,
+            );
+            const reversal = feeRow ? moneyToNumber(feeRow.amount) : 0;
+            if (reversal > 0) {
+              await creditWalletTx(
+                tx,
+                targetUserId,
+                reversal,
+                `${feePrefix}r${standing}`,
+                'REFUND',
+                matchId,
+              );
+              noShowFeeEvent = { mpId: player.id, amountSar: reversal, kind: 'reversed' };
+            }
+          }
+        }
 
         if (noShow) {
           // The mark itself auto-opens a dispute so it lands in the admin
@@ -4012,6 +4338,14 @@ export class MatchesService {
         }
       }
     });
+
+    const feeEvent: NoShowFeeEvent | null = noShowFeeEvent;
+    if (feeEvent) {
+      this.logger.log(
+        `noshow_fee ${feeEvent.kind} matchId=${matchId} mpId=${feeEvent.mpId} userId=${targetUserId} amountSar=${feeEvent.amountSar.toFixed(2)}`,
+        MatchesService.name,
+      );
+    }
 
     const updatedMatch = await this.findOne(matchId);
     try {

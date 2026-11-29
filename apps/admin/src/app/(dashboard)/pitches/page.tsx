@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { CalendarClock, Loader2, Search } from 'lucide-react';
+import { CalendarClock, Download, Loader2, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
 import EmptyState from '@/components/EmptyState';
-import { api } from '@/lib/api';
+import { api, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { AdminPitchList, AdminPitchRow, AdminVenueListRow, PartnerSlot } from '@/lib/types';
 import { formatMoney } from '@/lib/utils';
 import { weekEnd, weekStart } from '@/lib/week';
@@ -18,6 +19,9 @@ import ScheduleDrawer from '@/components/ScheduleDrawer';
 import DataTable, { type ColumnDef } from '@/components/DataTable';
 import RecordDrawer from '@/components/RecordDrawer';
 import type { PitchFormResult } from '@/components/PitchFormDrawer';
+import { csvAmount } from '@/lib/csv-export';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import { trackEvent } from '@/providers/ObservabilityProvider';
 
 interface SlotsResponse {
   slots: PartnerSlot[];
@@ -32,6 +36,17 @@ export default function AdminPitchesPage() {
   const t = useTranslations('adminPitches');
   const ts = useTranslations('status');
   const tc = useTranslations('common');
+  // hq namespace reuse for CSV export headers that adminPitches doesn't define
+  // (city/phone/ID — run #243). Same pattern as venues page using ts() for the
+  // approved column header.
+  const hqLocale = useTranslations('hq');
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canEditPitch = can(role, 'pitch.edit');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -159,6 +174,53 @@ export default function AdminPitchesPage() {
     },
   ];
 
+  // P2-147 semantics on this page too (run #243): export the FULL filtered
+  // search set, not just the rendered page.
+  const exportFeedback = useExportFeedback();
+  const pitchRows = data?.pitches ?? [];
+  const exportDisabled = loading || !!error || pitchRows.length === 0 || exportFeedback.exporting;
+
+  async function onExport() {
+    const exported = await exportFeedback.runFullExport<AdminPitchList, AdminPitchRow>({
+      url: `/admin/pitches?${qs.toString()}`,
+      rowKey: 'pitches',
+      build: (allRows) => ({
+        columns: [
+          { key: 'pitch', header: t('thPitch'), value: (p: AdminPitchRow) => p.name },
+          { key: 'venue', header: t('thVenue'), value: (p: AdminPitchRow) => p.venue_name },
+          { key: 'city', header: hqLocale('thCity'), value: (p: AdminPitchRow) => p.venue_city },
+          {
+            key: 'rate',
+            header: t('thRate'),
+            value: (p: AdminPitchRow) => csvAmount(p.hourly_rate),
+          },
+          {
+            key: 'status',
+            header: t('thStatus'),
+            value: (p: AdminPitchRow) =>
+              p.is_active ? hqLocale('exportYes') : hqLocale('exportNo'),
+          },
+          {
+            key: 'owner',
+            header: t('thOwner'),
+            value: (p: AdminPitchRow) => p.owner_name ?? '',
+          },
+          {
+            key: 'phone',
+            header: hqLocale('thPhone'),
+            value: (p: AdminPitchRow) => p.owner_phone ?? '',
+          },
+          { key: 'size', header: t('thSize'), value: (p: AdminPitchRow) => p.size },
+          { key: 'id', header: hqLocale('thId') },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-pitches',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'admin.pitches', rows: exported });
+  }
+
   return (
     <div>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
@@ -174,6 +236,20 @@ export default function AdminPitchesPage() {
               className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
             />
           </div>
+        </div>
+
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <ExportFeedbackNote feedback={exportFeedback} />
+          <button
+            type="button"
+            onClick={onExport}
+            disabled={exportDisabled}
+            aria-label={tc('exportCsv')}
+            className="inline-flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download className="h-4 w-4" />
+            {t('exportPitches')}
+          </button>
         </div>
 
         {loading && !data ? (
@@ -245,6 +321,8 @@ export default function AdminPitchesPage() {
                 >
                   <CalendarClock className="h-3.5 w-3.5" /> {t('scheduleBtn')}
                 </button>
+                {canEditPitch && (
+                <>
                 <button
                   onClick={() => toggleActive(selected)}
                   aria-label={selected.is_active ? ts('inactive') : ts('active')}
@@ -258,6 +336,8 @@ export default function AdminPitchesPage() {
                 >
                   {tc('edit')}
                 </button>
+                </>
+                )}
               </div>
             )
           ) : undefined

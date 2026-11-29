@@ -2,14 +2,16 @@
 
 import { useTranslations } from 'next-intl';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Ban, CheckCircle2, Download, Loader2, RotateCcw, Search, TimerOff } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
+import { useOnline } from '@/lib/use-online';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { AdminUser, ListResponse } from '@/lib/types';
 import { formatDate, formatMoney } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
@@ -22,6 +24,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import { trackEvent } from '@/providers/ObservabilityProvider';
 import { csvAmount, csvDate } from '@/lib/csv-export';
 import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import LoadingState from '@/components/LoadingState';
 
 type UsersResponse = ListResponse<AdminUser> & { users: AdminUser[] };
 
@@ -66,6 +69,18 @@ export default function UsersPage() {
   const ts = useTranslations('status');
   const tl = useTranslations('list');
   const tc = useTranslations('common');
+  const tr = useTranslations();
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  // (`role` below is the list's role filter — hence viewerRole.)
+  const [viewerRole, setViewerRole] = useState<Role | null>(null);
+  // P2-412: offline guard for ban/suspend/setRole submits (choke-point backstop in apiFetch).
+  const online = useOnline();
+  useEffect(() => {
+    setViewerRole(getRole());
+  }, []);
+  const canBan = can(viewerRole, 'user.ban');
+  const canSuspend = can(viewerRole, 'user.suspend');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
@@ -153,7 +168,7 @@ export default function UsersPage() {
       clearSelectionIds();
       reload();
     } catch (e) {
-      setActionError(e instanceof Error ? e.message : ts('failed'));
+      setActionError(apiErrorToMessage(e, tr, 'errors.failed'));
     } finally {
       setBulkRunning(false);
     }
@@ -178,9 +193,10 @@ export default function UsersPage() {
       reload();
       setSelected(null);
     } catch (e) {
-      // API copy is plain (400/409): mirror the act() convention of showing
-      // the API reason instead of a generic failure.
-      setActionError(e instanceof Error ? e.message : t('restoreFailed'));
+      // Localized bucket copy now (P2-401): the API's plain 400/409 reason no
+      // longer reaches the screen; specific restore-failed key kept for the
+      // generic bucket via fallbackKey.
+      setActionError(apiErrorToMessage(e, tr, 'hq.restoreFailed'));
     } finally {
       setBusyId(null);
     }
@@ -229,7 +245,7 @@ export default function UsersPage() {
       // What + why + next: surface the API reason (e.g. last-admin guard)
       // instead of silently swallowing the rejection — the banner stays until
       // the next attempt.
-      setActionError(e instanceof Error ? e.message : ts('failed'));
+      setActionError(apiErrorToMessage(e, tr, 'errors.failed'));
     } finally {
       setBusyId(null);
     }
@@ -414,22 +430,30 @@ export default function UsersPage() {
                 <span className="ms-2 font-normal text-red-600">{t('bulkCapNote', { cap: BULK_CAP })}</span>
               )}
             </span>
+            {canBan && (
             <button
               type="button"
-              disabled={bulkRunning || overCap}
+              disabled={bulkRunning || overCap || !online}
+              title={!online ? t('offlineActionTitle') : undefined}
+              aria-disabled={!online}
               onClick={() => setBulkAction('ban')}
               className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Ban className="h-3.5 w-3.5" /> {t('bulkBan')}
             </button>
+            )}
+            {canSuspend && (
             <button
               type="button"
-              disabled={bulkRunning || overCap}
+              disabled={bulkRunning || overCap || !online}
+              title={!online ? t('offlineActionTitle') : undefined}
+              aria-disabled={!online}
               onClick={() => setBulkAction('suspend')}
               className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <TimerOff className="h-3.5 w-3.5" /> {t('bulkSuspend')}
             </button>
+            )}
             {bulkRunning && <Loader2 className="h-4 w-4 animate-spin text-gray-400" />}
             <button
               type="button"
@@ -451,7 +475,7 @@ export default function UsersPage() {
       <ExportFeedbackNote feedback={exportFeedback} />
 
       {loading ? (
-        <div className="px-8 py-10 text-sm text-gray-500">{t('loadingUsers')}</div>
+        <LoadingState message={t('loadingUsers')} />
       ) : error ? (
         <LoadError error={error} onRetry={reload} className="mx-8 my-10" />
       ) : (
@@ -561,7 +585,7 @@ export default function UsersPage() {
               })()
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                {userStatus(selected) === 'banned' ? (
+                {canBan && (userStatus(selected) === 'banned' ? (
                   <button
                     onClick={() => act(selected.id, { banned: false })}
                     className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100"
@@ -575,8 +599,8 @@ export default function UsersPage() {
                   >
                     <Ban className="h-3.5 w-3.5" /> {t('banAction')}
                   </button>
-                )}
-                {userStatus(selected) === 'suspended' ? (
+                ))}
+                {canSuspend && (userStatus(selected) === 'suspended' ? (
                   <button
                     onClick={() => act(selected.id, { suspendedUntil: null })}
                     className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100"
@@ -594,7 +618,7 @@ export default function UsersPage() {
                   >
                     <TimerOff className="h-3.5 w-3.5" /> {t('suspendAction')}
                   </button>
-                )}
+                ))}
               </div>
             )
           )

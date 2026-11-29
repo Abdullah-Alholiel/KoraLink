@@ -6,9 +6,11 @@ import { useEffect, useState } from 'react';
 import { Ban, Download, Loader2, Send } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
+import { useOnline } from '@/lib/use-online';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { Settlement, ListResponse } from '@/lib/types';
 import { formatDate, formatMoney } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
@@ -21,6 +23,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import { trackEvent } from '@/providers/ObservabilityProvider';
 import { csvAmount, csvDate } from '@/lib/csv-export';
 import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import LoadingState from '@/components/LoadingState';
 
 type SettlementsResponse = ListResponse<Settlement> & { settlements: Settlement[] };
 
@@ -29,6 +32,17 @@ export default function SettlementsPage() {
   const ts = useTranslations('status');
   const tl = useTranslations('list');
   const tc = useTranslations('common');
+  // P2-412: offline guard — write submits are blocked client-side while the
+  // browser is offline (choke-point guard in apiFetch is the backstop).
+  const online = useOnline();
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canPay = can(role, 'settlement.pay');
+  const canGenerate = can(role, 'settlement.generate');
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState('');
   const [page, setPage] = useState(1);
@@ -274,6 +288,7 @@ export default function SettlementsPage() {
         <SortSelect value={sort} options={sortOptions} onChange={onSortChange} />
         {/* P2-284 (run #179): optional generate scope — pick one venue to
             settle just that batch member; '' = all venues (default). */}
+        {canGenerate && (
         <select
           aria-label={t('generateScopeLabel')}
           value={generateVenue}
@@ -287,6 +302,7 @@ export default function SettlementsPage() {
             </option>
           ))}
         </select>
+        )}
         <button
           type="button"
           onClick={onExport}
@@ -297,14 +313,18 @@ export default function SettlementsPage() {
           <Download className="h-4 w-4" />
           {t('exportSettlements')}
         </button>
+        {canGenerate && (
         <button
           onClick={generate}
-          disabled={generating}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+          disabled={generating || !online}
+          title={online ? undefined : t('offlineActionTitle')}
+          aria-disabled={!online}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           {t('generatePayouts')}
         </button>
+        )}
       </div>
 
       {/* shared always-mounted live-region pair (success polite /
@@ -323,7 +343,7 @@ export default function SettlementsPage() {
       </p>
 
       {loading ? (
-        <div className="px-8 py-10 text-sm text-gray-500">{t('loadingSettlements')}</div>
+        <LoadingState message={t('loadingSettlements')} />
       ) : error ? (
         <LoadError error={error} onRetry={reload} className="mx-8 my-10" />
       ) : (
@@ -379,7 +399,7 @@ export default function SettlementsPage() {
             : []
         }
         actions={
-          selected && selected.status === 'pending' ? (
+          selected && selected.status === 'pending' && canPay ? (
             <>
               {/* P2-267: pay failure alert INSIDE the drawer (the button's
                   surface) — mounts on failure so role=alert announces it;
@@ -409,13 +429,19 @@ export default function SettlementsPage() {
                 <>
                   <button
                     onClick={() => pay(selected.id)}
-                    className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100"
+                    disabled={!online}
+                    title={online ? undefined : t('offlineActionTitle')}
+                    aria-disabled={!online}
+                    className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" /> {t('payAction')}
                   </button>
                   <button
                     onClick={() => setConfirmVoid(true)}
-                    className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+                    disabled={!online}
+                    title={online ? undefined : t('offlineActionTitle')}
+                    aria-disabled={!online}
+                    className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Ban className="h-3.5 w-3.5" /> {t('voidAction')}
                   </button>

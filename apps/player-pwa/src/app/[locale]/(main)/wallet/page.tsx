@@ -8,7 +8,7 @@ import { formatMoney } from '@/lib/format';
 import {
     ArrowLeft,
     Plus,
-    ArrowUpRight,
+    Info,
     CreditCard,
     Trophy,
     Wallet,
@@ -219,7 +219,7 @@ export default function WalletPage() {
                 <div className="flex items-center gap-3">
                     <button
                         onClick={() => router.back()}
-                        className="w-10 h-10 flex items-center justify-center"
+                        className="w-10 h-10 min-h-hit min-w-hit flex items-center justify-center"
                         aria-label={t('common.back')}
                     >
                         <ArrowLeft className="w-5 h-5 text-brand-black rtl:-scale-x-100" strokeWidth={2} />
@@ -300,7 +300,9 @@ export default function WalletPage() {
             <div className="flex justify-center gap-6 mt-6 px-4">
                 {[
                     { icon: Plus, label: t('wallet.topUp'), active: true, onClick: () => setShowTopupSheet(true) },
-                    { icon: ArrowUpRight, label: t('wallet.withdraw'), active: false, onClick: () => showToast(t('wallet.comingSoon'), 'info') },
+                    // D-20261127-02: balance is in-app credit only — no cash-out exists, so this
+                    // slot explains the credit terms instead of advertising a withdrawal.
+                    { icon: Info, label: t('wallet.credit'), active: false, onClick: () => showToast(t('wallet.creditNote'), 'info') },
                     { icon: CreditCard, label: t('wallet.cards'), active: false, onClick: () => showToast(t('wallet.comingSoon'), 'info') },
                     { icon: Download, label: t('wallet.export'), active: false, onClick: () => setShowExportSheet(true) },
                 ].map((action) => (
@@ -477,7 +479,7 @@ export default function WalletPage() {
                         <button
                             onClick={closeExportSheet}
                             aria-label={t('wallet.closeModal')}
-                            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100"
+                            className="w-8 h-8 min-h-hit min-w-hit flex items-center justify-center rounded-full hover:bg-gray-100"
                         >
                             <X className="w-5 h-5 text-gray-500" strokeWidth={2} />
                         </button>

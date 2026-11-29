@@ -407,7 +407,7 @@ export default function ProfilePage() {
                     <span className="flex-1 text-start text-sm font-medium text-brand-black">
                         {t('profile.language')}
                     </span>
-                    <LanguageToggle size="md" ariaLabel={t('profile.language')} />
+                    <LanguageToggle ariaLabel={t('profile.language')} />
                 </div>
                 {/* PR-Agent r1 (run #104): the anchor div must exist at SSR
                     time — deep links from the Settings hub land here BEFORE
@@ -622,7 +622,7 @@ export default function ProfilePage() {
                 <MenuItem
                     icon={<Headphones className="h-5 w-5" strokeWidth={1.5} />}
                     label={t('profile.contactSupport')}
-                    href="mailto:hello@koralink.sa"
+                    href={`/${locale}/contact`}
                 />
                 <div className="h-px bg-gray-100 ms-[60px]" />
                 <MenuItem

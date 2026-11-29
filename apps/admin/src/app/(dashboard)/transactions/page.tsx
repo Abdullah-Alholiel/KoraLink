@@ -2,13 +2,15 @@
 
 import { useTranslations } from 'next-intl';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Loader2, RotateCcw } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
+import { useOnline } from '@/lib/use-online';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api } from '@/lib/api';
+import { api, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { AdminTransaction, ListResponse } from '@/lib/types';
 import { formatDate, formatMoney } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
@@ -22,6 +24,7 @@ import { trackEvent } from '@/providers/ObservabilityProvider';
 import * as Sentry from '@sentry/nextjs';
 import { csvAmount, csvDate } from '@/lib/csv-export';
 import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import LoadingState from '@/components/LoadingState';
 
 type TxResponse = ListResponse<AdminTransaction> & { transactions: AdminTransaction[] };
 
@@ -31,6 +34,15 @@ export default function TransactionsPage() {
   const ts = useTranslations('status');
   const tl = useTranslations('list');
   const tc = useTranslations('common');
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so the refund button never flashes.
+  const [role, setRole] = useState<Role | null>(null);
+  // P2-412: offline guard for the refund submit (choke-point backstop in apiFetch).
+  const online = useOnline();
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canRefund = can(role, 'transaction.refund');
   const [status, setStatus] = useState('');
   const [type, setType] = useState('');
   const [sort, setSort] = useState('');
@@ -250,7 +262,7 @@ export default function TransactionsPage() {
       </p>
 
       {loading ? (
-        <div className="px-8 py-10 text-sm text-gray-500">{hq('loadingTransactions')}</div>
+        <LoadingState message={hq('loadingTransactions')} />
       ) : error ? (
         <LoadError error={error} onRetry={reload} className="mx-8 my-10" />
       ) : (
@@ -288,13 +300,16 @@ export default function TransactionsPage() {
             : []
         }
         actions={
-          selected && selected.type === 'DEBIT' && selected.status === 'Completed' ? (
+          selected && selected.type === 'DEBIT' && selected.status === 'Completed' && canRefund ? (
             busyId === selected.id ? (
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
               <button
                 onClick={() => setConfirmTarget(selected)}
-                className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100"
+                disabled={!online}
+                title={online ? undefined : hq('offlineActionTitle')}
+                aria-disabled={!online}
+                className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RotateCcw className="h-3.5 w-3.5" /> {hq('refundAction')}
               </button>

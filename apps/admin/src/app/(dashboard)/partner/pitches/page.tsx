@@ -4,9 +4,11 @@ import { useEffect, useState } from 'react';
 import { Loader2, Pencil, Plus, Trash2, Zap } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useLiveAdminData } from '@/lib/use-live-data';
+import { useOnline } from '@/lib/use-online';
 import LoadError from '@/components/LoadError';
 import EmptyState from '@/components/EmptyState';
-import { api } from '@/lib/api';
+import { api, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import { pitchActionFailure, type PitchActionFailure } from '@/lib/blackout';
 import type { PartnerPitch, PartnerSlot, PartnerVenueRow } from '@/lib/types';
 import { formatMoney } from '@/lib/utils';
@@ -16,6 +18,12 @@ import StatusBadge from '@/components/StatusBadge';
 import PitchFormDrawer, { type PitchFormResult } from '@/components/PitchFormDrawer';
 import ScheduleDrawer from '@/components/ScheduleDrawer';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import LoadingState from '@/components/LoadingState';
+import { Download } from 'lucide-react';
+import { buildCsvExport, csvAmount } from '@/lib/csv-export';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import { trackEvent } from '@/providers/ObservabilityProvider';
+import * as Sentry from '@sentry/nextjs';
 
 /** Enriched slot bundle fetched per pitch when its schedule drawer opens. */
 interface SlotsResponse {
@@ -25,6 +33,17 @@ interface SlotsResponse {
 export default function MyPitchesPage() {
   const t = useTranslations('partner.pitches');
   const tc = useTranslations('common');
+  const tr = useTranslations();
+  // P2-412: offline guard for pitch create/edit/delete/availability submits.
+  const online = useOnline();
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canCreatePitch = can(role, 'pitch.create');
+  const canEditPitch = can(role, 'pitch.edit');
   const { data, loading, error, reload } = useLiveAdminData<PartnerPitch[]>('/partner/pitches', ['venues']);
   const venues = useLiveAdminData<PartnerVenueRow[]>('/partner/venues', ['venues']);
 
@@ -141,20 +160,89 @@ export default function MyPitchesPage() {
     }
   }
 
+  // Whole-set CSV export (run #243): GET /partner/pitches returns the partner's
+  // full pitch list in one response (no server paging) — same shape as
+  // partner/venues (runPrebuilt precedent from partner/earnings).
+  const exportFeedback = useExportFeedback();
+  const pitchRows = data ?? [];
+  const exportDisabled = loading || !!error || pitchRows.length === 0 || exportFeedback.exporting;
+
+  function onExport() {
+    const rowCount = pitchRows.length;
+    try {
+      exportFeedback.runPrebuilt(
+        buildCsvExport({
+          columns: [
+            { key: 'name', header: t('phPitchName'), value: (p: PartnerPitch) => p.name },
+            {
+              key: 'venue',
+              header: tr('hq.thVenue'),
+              value: (p: PartnerPitch) => p.venue_name ?? '',
+            },
+            { key: 'size', header: t('size'), value: (p: PartnerPitch) => p.size },
+            { key: 'surface', header: t('surface'), value: (p: PartnerPitch) => p.surface_type },
+            {
+              key: 'environment',
+              header: t('environment'),
+              value: (p: PartnerPitch) => p.environment,
+            },
+            {
+              key: 'rate',
+              header: t('hourlyRate'),
+              value: (p: PartnerPitch) => csvAmount(p.hourly_rate),
+            },
+            {
+              key: 'active',
+              header: tr('status.approved'),
+              value: (p: PartnerPitch) => (p.is_active ? tr('hq.exportYes') : tr('hq.exportNo')),
+            },
+            { key: 'id', header: tr('hq.thId') },
+          ],
+          rows: pitchRows,
+          filePrefix: 'koralink-partner-pitches',
+          timestamp: new Date(),
+        }),
+        rowCount,
+      );
+      trackEvent('admin_csv_export', { page: 'partner.pitches', rows: rowCount });
+    } catch (e) {
+      // Formatter throws land in the same failure envelope as runPrebuilt's
+      // internal catch (partner/earnings precedent).
+      Sentry.captureException(e, { tags: { area: 'admin-csv-export' } });
+      trackEvent('admin_csv_export_error', { page: 'partner.pitches' });
+      exportFeedback.reportError();
+    }
+  }
+
   return (
     <div>
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
         actions={
-          <button
-            onClick={() => setCreating(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
-          >
-            <Plus className="h-4 w-4" /> {t('addNewPitch')}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onExport}
+              disabled={exportDisabled}
+              aria-label={tc('exportCsv')}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Download className="h-4 w-4" /> {t('exportCsvButton')}
+            </button>
+            {canCreatePitch && (
+            <button
+              onClick={() => setCreating(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+            >
+              <Plus className="h-4 w-4" /> {t('addNewPitch')}
+            </button>
+            )}
+          </div>
         }
       />
+
+      <ExportFeedbackNote feedback={exportFeedback} />
 
       <div className="space-y-6 p-8">
         {/* Create drawer */}
@@ -228,7 +316,7 @@ export default function MyPitchesPage() {
 
         {/* Pitch cards */}
         {loading ? (
-          <div className="py-10 text-sm text-gray-500">{t('loading')}</div>
+          <LoadingState message={t('loading')} />
         ) : error ? (
           <LoadError error={error} onRetry={reload} className="my-10" />
         ) : (
@@ -272,10 +360,14 @@ export default function MyPitchesPage() {
                       <Zap className="h-4 w-4" /> {t('manageSchedule')}
                     </button>
                     <div className="flex gap-2">
+                      {canEditPitch && (
+                      <>
                       <button
                         onClick={() => toggleActive(p)}
-                        disabled={busy}
-                        className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                        disabled={busy || !online}
+                        title={!online ? tc('offlineActionTitle') : undefined}
+                        aria-disabled={!online}
+                        className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {busy ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : p.is_active ? t('setUnavailable') : t('setAvailable')}
                       </button>
@@ -287,6 +379,9 @@ export default function MyPitchesPage() {
                           <Pencil className="h-3.5 w-3.5" /> {tc('edit')}
                         </span>
                       </button>
+                      </>
+                      )}
+                      {canEditPitch && (
                       <button
                         onClick={() => setDeleting(p)}
                         disabled={busy}
@@ -295,6 +390,7 @@ export default function MyPitchesPage() {
                       >
                         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>

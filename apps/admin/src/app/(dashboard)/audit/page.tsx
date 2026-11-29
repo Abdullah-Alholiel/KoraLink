@@ -55,11 +55,21 @@ export default function AuditPage() {
     const id = setTimeout(() => setActionQuery(action), 300);
     return () => clearTimeout(id);
   }, [action]);
+  // P2-417c: free-text ACTOR search (admin name or phone) — investigators
+  // rarely know the 36-char admin id. Same 300ms debounce as the action
+  // search; rides `qs`, so the full-set CSV export inherits it.
+  const [actor, setActor] = useState('');
+  const [actorQuery, setActorQuery] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => setActorQuery(actor), 300);
+    return () => clearTimeout(id);
+  }, [actor]);
   const [selected, setSelected] = useState<AuditLog | null>(null);
 
   const qs = new URLSearchParams({ page: String(page), perPage: '50' });
   if (entityType) qs.set('entityType', entityType);
   if (actionQuery) qs.set('action', actionQuery);
+  if (actorQuery) qs.set('actor', actorQuery);
   if (from) qs.set('from', from);
   if (to) qs.set('to', to);
 
@@ -167,6 +177,18 @@ export default function AuditPage() {
             setPage(1);
           }}
           placeholder={tc('filterByAction')}
+          className="w-56 rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        />
+        <input
+          type="search"
+          aria-label={t('filterByActor')}
+          value={actor}
+          onChange={(e) => {
+            setActor(e.target.value);
+            setPage(1);
+          }}
+          placeholder={t('filterByActor')}
+          maxLength={100}
           className="w-56 rounded-lg border border-gray-300 px-3 py-2 text-sm"
         />
         {/* P2-335: date-range forensics filter (UTC day bounds; API treats

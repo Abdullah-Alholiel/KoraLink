@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
@@ -8,7 +8,9 @@ import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
 import LoadingState from '@/components/LoadingState';
 import EmptyState from '@/components/EmptyState';
-import { api } from '@/lib/api';
+import { useOnline } from '@/lib/use-online';
+import { api, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { AdminVenueDetail } from '@/lib/types';
 import { formatMoney } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
@@ -25,6 +27,15 @@ export default function VenueDetailPage() {
   const t = useTranslations('venueDetail');
   const tHQ = useTranslations('hq');
   const tc = useTranslations('common');
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  // P2-412: offline guard for approve/reject submits.
+  const online = useOnline();
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canApprove = can(role, 'venue.approve');
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = params?.id ?? '';
@@ -156,21 +167,25 @@ export default function VenueDetailPage() {
                     </dd>
                   </div>
                 </dl>
-                {!data.is_approved && (
+                {!data.is_approved && canApprove && (
                   <div className="mt-4">
                     <div className="flex gap-2">
                       <button
                         onClick={() => decide('approve')}
-                        disabled={busy}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:opacity-50"
+                        disabled={busy || !online}
+                        title={online ? undefined : tHQ('offlineActionTitle')}
+                        aria-disabled={!online}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-green-600 px-3 py-2 text-sm font-medium text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                         {tHQ('approveAction')}
                       </button>
                       <button
                         onClick={() => decide('reject')}
-                        disabled={busy}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
+                        disabled={busy || !online}
+                        title={online ? undefined : tHQ('offlineActionTitle')}
+                        aria-disabled={!online}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <XCircle className="h-4 w-4" /> {tHQ('rejectAction')}
                       </button>

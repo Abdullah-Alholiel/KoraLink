@@ -34,7 +34,8 @@ import { useWalletBalance } from '@/hooks/useWallet';
 import { useAppStore, selectUser } from '@/store/useAppStore';
 import { env } from '@/env.mjs';
 import { shareOrCopy } from '@/lib/share';
-import { formatClockTime, formatCount, formatMoney, formatShortDate, type AppLocale } from '@/lib/format';
+import { formatAmount, formatClockTime, formatCount, formatMoney, formatShortDate, type AppLocale } from '@/lib/format';
+import { getRealtime } from '@/lib/realtime';
 import {
     matchHasStarted,
     matchHasEnded,
@@ -51,6 +52,7 @@ import PaymentSheet from '@/components/payment/PaymentSheet';
 import TeamLineup from '@/components/matches/TeamLineup';
 import PushNudgeCard from '@/components/push/PushNudgeCard';
 import MatchRulesSheet from '@/components/matches/MatchRulesSheet';
+import { FloatingCta } from '@/components/matches/FloatingCta';
 import CancelMatchSheet from '@/components/matches/CancelMatchSheet';
 import RescheduleSheet from '@/components/matches/RescheduleSheet';
 import EmergencyCancelSheet from '@/components/matches/EmergencyCancelSheet';
@@ -133,6 +135,38 @@ export default function MatchDetailPage({
     const showWaitlistCTA = isFullMatch && !isJoined && !isUserHost && !isQueued;
     const showQueuedState = isFullMatch && !isJoined && isQueued;
 
+    // ── P2-357: waitlist auto-promotion transition ──
+    // When the host frees a spot, the API promotes the queue head (charging
+    // their wallet): a roster-update { promoted } room broadcast drives
+    // useMatch's refetch (waitlisted viewers are admitted to the match room
+    // for exactly this), and a PERSONAL-room 'waitlist-promoted'
+    // { matchId, chargedSar } event carries the private charge detail to the
+    // promoted user only (PR-Agent r1: the amount must not ride the room
+    // broadcast). The matchId guard means a socket lingering in another
+    // match's room can never toast the wrong match. Refs keep the
+    // subscription stable (keyed on currentUserId only) while the handler
+    // reads the latest queued state / locale.
+    const isQueuedRef = useRef(isQueued);
+    isQueuedRef.current = isQueued;
+    const promotionToastRef = useRef<(chargedSar: number | null) => void>(() => undefined);
+    promotionToastRef.current = (chargedSar) => {
+        if (chargedSar != null && Number.isFinite(chargedSar)) {
+            showToast(t('waitlist.promotedCharged', { amount: formatAmount(chargedSar, numeralLocale) }), 'success');
+        } else {
+            showToast(t('waitlist.promoted'), 'success');
+        }
+    };
+    useEffect(() => {
+        if (!currentUserId) return;
+        const rt = getRealtime();
+        return rt.on('waitlist-promoted', (payload: unknown) => {
+            const p = payload as { matchId?: unknown; chargedSar?: unknown } | null | undefined;
+            if (!p || p.matchId !== id) return;
+            if (!isQueuedRef.current) return;
+            promotionToastRef.current(typeof p.chargedSar === 'number' ? p.chargedSar : null);
+        });
+    }, [currentUserId, id]);
+
     const [showPayment, setShowPayment] = useState(false);
     const [showRules, setShowRules] = useState(false);
     const [showCancelSheet, setShowCancelSheet] = useState(false);
@@ -207,6 +241,13 @@ export default function MatchDetailPage({
     const heroTranslateY = scrollY * 0.4;
 
     const handleJoinClick = () => {
+        // P2-384: joining (free mutate or PaymentSheet charge) needs the
+        // network — block offline with the localized notice instead of
+        // opening a sheet that can only fail. Online path is unchanged.
+        if (!isOnline) {
+            showToast(t('matchDetail.offlineNotice'), 'error');
+            return;
+        }
         if (isMatchStarted || match?.status === 'in_progress') {
             setShowOngoingJoinSheet(true);
             return;
@@ -272,7 +313,14 @@ export default function MatchDetailPage({
 
     return (
         <MobileFrame>
-            <OfflineBanner isOffline={!isOnline} className="mx-4 mt-2" />
+            {/* P2-384: with cached match data the generic "showing cached data"
+                strip is accurate; with NO data (cold load / fetch failed while
+                offline) say what to do instead. */}
+            <OfflineBanner
+                isOffline={!isOnline}
+                message={match ? undefined : t('matchDetail.offlineNotice')}
+                className="mx-4 mt-2"
+            />
             <div
                 ref={scrollRef}
                 className="flex-1 overflow-y-auto scroll-container bg-brand-bg relative"
@@ -295,7 +343,9 @@ export default function MatchDetailPage({
                             <AlertTriangle className="w-8 h-8 text-brand-red" strokeWidth={1.5} />
                         </div>
                         <h3 className="text-lg font-bold text-brand-black mb-6">
-                            {t(errorKey(classifyError(error)))}
+                            {isOnline
+                                ? t(errorKey(classifyError(error)))
+                                : t('matchDetail.offlineNotice')}
                         </h3>
                         <button
                             onClick={() => refetch()}
@@ -339,12 +389,13 @@ export default function MatchDetailPage({
                     >
                         <button
                             onClick={() => router.back()}
-                            className="w-10 h-10 rounded-full bg-black/30 backdrop-blur-sm flex items-center justify-center"
+                            className="w-10 h-10 min-h-hit min-w-hit rounded-full bg-black/30 backdrop-blur-sm flex items-center justify-center"
+                            aria-label={t('common.back')}
                         >
                             <ArrowLeft className="w-5 h-5 text-white rtl:-scale-x-100" strokeWidth={2} />
                         </button>
-                        <button className="w-10 h-10 rounded-full bg-black/30 backdrop-blur-sm flex items-center justify-center"
-                            aria-label={isJoined ? t('messages.title') : t('matchDetail.shareAria')}
+                        <button className="w-10 h-10 min-h-hit min-w-hit rounded-full bg-black/30 backdrop-blur-sm flex items-center justify-center"
+                            aria-label={isJoined ? t('chatSheet.openAria') : t('matchDetail.shareAria')}
                             onClick={() => {
                                 if (isJoined) {
                                     setShowChatSheet(true);
@@ -777,7 +828,7 @@ export default function MatchDetailPage({
 
                             {/* WhatsApp Invite CTA (Sticky at bottom) — hidden once the game ends */}
                             {!isMatchEnded && (
-                            <div className="fixed bottom-[var(--floating-cta-bottom)] inset-x-0 max-w-md md:max-w-lg mx-auto px-5 z-40">
+                            <FloatingCta>
                                 <a
                                     href={`https://wa.me/?text=${encodeURIComponent(
                                         t('matchDetail.whatsAppShareText', { ...shareParams(match), url: shareUrl })
@@ -800,7 +851,7 @@ export default function MatchDetailPage({
                                         </span>
                                     </div>
                                 </a>
-                            </div>
+                            </FloatingCta>
                             )}
                         </div>
                     ) : (
@@ -948,7 +999,7 @@ export default function MatchDetailPage({
                             )}
 
                             {showJoin && (
-                            <div className="fixed bottom-[var(--floating-cta-bottom)] inset-x-0 max-w-md md:max-w-lg mx-auto px-5 z-40">
+                            <FloatingCta>
                                 <div className="max-w-xl mx-auto">
                                     <button
                                         onClick={handleJoinClick}
@@ -969,12 +1020,12 @@ export default function MatchDetailPage({
                                         </span>
                                     </button>
                                 </div>
-                            </div>
+                            </FloatingCta>
                             )}
 
                             {/* P1-17: full-match waitlist CTA / queued state */}
                             {showWaitlistCTA && (
-                            <div className="fixed bottom-[var(--floating-cta-bottom)] inset-x-0 max-w-md md:max-w-lg mx-auto px-5 z-40">
+                            <FloatingCta>
                                 <div className="max-w-xl mx-auto">
                                     <button
                                         onClick={() => joinWaitlist.mutate(id, {
@@ -1008,11 +1059,11 @@ export default function MatchDetailPage({
                                         </span>
                                     </button>
                                 </div>
-                            </div>
+                            </FloatingCta>
                             )}
 
                             {showQueuedState && (
-                            <div className="fixed bottom-[var(--floating-cta-bottom)] inset-x-0 max-w-md md:max-w-lg mx-auto px-5 z-40">
+                            <FloatingCta>
                                 <div className="max-w-xl mx-auto">
                                     <div
                                         data-testid="waitlist-queued-state"
@@ -1046,7 +1097,7 @@ export default function MatchDetailPage({
                                         </button>
                                     </div>
                                 </div>
-                            </div>
+                            </FloatingCta>
                             )}
                         </div>
                     )}

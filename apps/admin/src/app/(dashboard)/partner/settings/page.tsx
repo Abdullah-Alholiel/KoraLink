@@ -1,18 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2, Save } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import LiveBadge from '@/components/LiveBadge';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api } from '@/lib/api';
+import { api, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { PartnerVerificationRow } from '@/lib/types';
 import PageHeader from '@/components/PageHeader';
 import StatusBadge from '@/components/StatusBadge';
+import LoadingState from '@/components/LoadingState';
 
 export default function PartnerSettingsPage() {
   const t = useTranslations('partner.settings');
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canSubmit = can(role, 'verification.submit');
   const { data, loading, error, reload, live, stale } = useLiveAdminData<PartnerVerificationRow[]>('/partner/verification', ['venues']);
   const [selected, setSelected] = useState<string>('');
   const [saving, setSaving] = useState(false);
@@ -64,7 +73,7 @@ export default function PartnerSettingsPage() {
 
       <div className="max-w-2xl p-8">
         {loading ? (
-          <div className="text-sm text-gray-500">{t('loading')}</div>
+          <LoadingState message={t('loading')} />
         ) : error ? (
           <LoadError error={error} onRetry={reload} className="my-10" />
         ) : !data?.length ? (
@@ -152,6 +161,7 @@ export default function PartnerSettingsPage() {
                   />
                 </div>
               </div>
+              {canSubmit && (
               <button
                 onClick={submit}
                 disabled={saving || !form.legal_entity_name}
@@ -160,6 +170,7 @@ export default function PartnerSettingsPage() {
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                 {t('submitVerification')}
               </button>
+              )}
             </div>
           </div>
         )}

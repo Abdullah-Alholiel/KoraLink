@@ -2,14 +2,16 @@
 
 import { useTranslations } from 'next-intl';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CheckCircle2, Loader2, Pencil, Search, UserCog, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, Pencil, Search, UserCog, XCircle } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
+import { useOnline } from '@/lib/use-online';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { AdminVenue, ListResponse, PartnerVenueRow } from '@/lib/types';
 import PageHeader from '@/components/PageHeader';
 import StatusBadge from '@/components/StatusBadge';
@@ -18,13 +20,27 @@ import DataTable, { type ColumnDef } from '@/components/DataTable';
 import RecordDrawer from '@/components/RecordDrawer';
 import VenueTransferDrawer from '@/components/VenueTransferDrawer';
 import VenueFormDrawer from '@/components/VenueFormDrawer';
+import LoadingState from '@/components/LoadingState';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import { trackEvent } from '@/providers/ObservabilityProvider';
 
 type VenuesResponse = ListResponse<AdminVenue> & { venues: AdminVenue[] };
 
 export default function VenuesPage() {
   const t = useTranslations('hq');
+  const tr = useTranslations();
   const ts = useTranslations('status');
   const tc = useTranslations('common');
+  // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
+  // storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  // P2-412: offline guard for approve/reject/transfer submits.
+  const online = useOnline();
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canApprove = can(role, 'venue.approve');
+  const canTransfer = can(role, 'venue.transfer');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
@@ -33,6 +49,8 @@ export default function VenuesPage() {
   const [transferring, setTransferring] = useState<AdminVenue | null>(null);
   const [editing, setEditing] = useState<PartnerVenueRow | null>(null);
   const [selected, setSelected] = useState<AdminVenue | null>(null);
+  // P2-412 r1: approve/reject failure surface (previously silent unhandled rejection).
+  const [decisionError, setDecisionError] = useState<string | null>(null);
 
   const qs = new URLSearchParams({ page: String(page), perPage: '20' });
   if (search) qs.set('search', search);
@@ -42,10 +60,15 @@ export default function VenuesPage() {
 
   async function decide(id: string, decision: 'approve' | 'reject') {
     setBusyId(id);
+    setDecisionError(null);
     try {
       await api.post(`/admin/venues/${id}/decision`, { decision });
       reload();
       setSelected(null);
+    } catch (e) {
+      // P2-412 r1: the offline guard (and any other failure) now lands here —
+      // previously a bare try/finally leaked unhandled rejections silently.
+      setDecisionError(apiErrorToMessage(e, tr, 'errors.failed'));
     } finally {
       setBusyId(null);
     }
@@ -114,6 +137,47 @@ export default function VenuesPage() {
     },
   ];
 
+  // P2-147 semantics on this page too (run #243): export the FULL filtered set
+  // (same search/status filters the table shows), not just the rendered page.
+  const exportFeedback = useExportFeedback();
+  const rows = data?.venues ?? [];
+  const exportDisabled = loading || !!error || rows.length === 0 || exportFeedback.exporting;
+
+  async function onExport() {
+    const exported = await exportFeedback.runFullExport<VenuesResponse, AdminVenue>({
+      url: `/admin/venues?${qs.toString()}`,
+      rowKey: 'venues',
+      build: (allRows) => ({
+        columns: [
+          { key: 'venue', header: t('thVenue'), value: (v: AdminVenue) => v.name },
+          { key: 'address', header: t('thAddress'), value: (v: AdminVenue) => v.address },
+          { key: 'city', header: t('thCity'), value: (v: AdminVenue) => v.city },
+          { key: 'owner', header: t('thOwner'), value: (v: AdminVenue) => v.owner_name ?? '' },
+          {
+            key: 'pitches',
+            header: t('thPitches'),
+            value: (v: AdminVenue) => String(v.pitch_count ?? 0),
+          },
+          {
+            key: 'verification',
+            header: t('thVerification'),
+            value: (v: AdminVenue) => v.verification_status ?? 'pending',
+          },
+          {
+            key: 'approved',
+            header: ts('approved'),
+            value: (v: AdminVenue) => (v.is_approved ? t('exportYes') : t('exportNo')),
+          },
+          { key: 'id', header: t('thId') },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-venues',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'admin.venues', rows: exported });
+  }
+
   return (
     <div>
       <PageHeader title={t('venuesTitle')} subtitle={t('venuesSubtitle')} actions={<LiveBadge live={live} stale={stale} />} />
@@ -155,10 +219,25 @@ export default function VenuesPage() {
           <option value="pending">{ts('pending')}</option>
           <option value="rejected">{ts('rejected')}</option>
         </select>
+
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exportDisabled}
+          aria-label={tc('exportCsv')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Download className="h-4 w-4" />
+          {t('exportVenues')}
+        </button>
       </div>
 
+      {/* shared always-mounted live-region pair (success polite /
+           error assertive) — markup lives beside the hook */}
+      <ExportFeedbackNote feedback={exportFeedback} />
+
       {loading ? (
-        <div className="px-8 py-10 text-sm text-gray-500">{t('loadingVenues')}</div>
+        <LoadingState message={t('loadingVenues')} />
       ) : error ? (
         <LoadError error={error} onRetry={reload} className="mx-8 my-10" />
       ) : (
@@ -166,7 +245,7 @@ export default function VenuesPage() {
           <div className="px-8">
             <DataTable
               columns={columns}
-              rows={data?.venues ?? []}
+              rows={rows}
               rowKey={(v) => v.id}
               onRowClick={(v) => setSelected(v)}
               empty={<EmptyState message={tc('noData')} />}
@@ -200,34 +279,49 @@ export default function VenuesPage() {
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                {!selected.is_approved && (
+                {!selected.is_approved && canApprove && (
                   <>
                     <button
                       onClick={() => decide(selected.id, 'approve')}
-                      className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100"
+                      disabled={!online}
+                      title={online ? undefined : t('offlineActionTitle')}
+                      aria-disabled={!online}
+                      className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-medium text-green-700 hover:bg-green-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> {t('approveAction')}
                     </button>
                     <button
                       onClick={() => decide(selected.id, 'reject')}
-                      className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100"
+                      disabled={!online}
+                      title={online ? undefined : t('offlineActionTitle')}
+                      aria-disabled={!online}
+                      className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <XCircle className="h-3.5 w-3.5" /> {t('rejectAction')}
                     </button>
+                    {decisionError && (
+                      <p role="alert" className="mt-2 w-full text-xs text-red-600">
+                        {decisionError}
+                      </p>
+                    )}
                   </>
                 )}
+                {canTransfer && (
                 <button
                   onClick={() => setTransferring(selected)}
                   className="inline-flex items-center gap-1 rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-white hover:bg-gray-700"
                 >
                   <UserCog className="h-3.5 w-3.5" /> {t('transferAction')}
                 </button>
+                )}
+                {canTransfer && (
                 <button
                   onClick={() => startEdit(selected)}
                   className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
                 >
                   <Pencil className="h-3.5 w-3.5" /> {tc('edit')}
                 </button>
+                )}
               </div>
             )
           ) : undefined

@@ -209,7 +209,7 @@ function ClubsContent() {
                             if (e.key === 'Escape') dismiss();
                         }}
                         placeholder={t('clubs.searchPlaceholder')}
-                        className="flex-1 text-sm text-brand-black placeholder:text-gray-400 outline-none bg-transparent"
+                        className="flex-1 min-h-hit text-sm text-brand-black placeholder:text-gray-400 outline-none bg-transparent"
                         aria-label={t('clubs.searchPlaceholder')}
                     />
                     {searchQuery && (
@@ -281,11 +281,11 @@ function ClubsContent() {
                     role="status"
                     className="flex items-center justify-between gap-3 mx-5 mb-4 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3"
                 >
-                    <p className="text-sm text-amber-900">{t('clubs.favoritesError')}</p>
+                    <p className="text-sm text-amber-900 min-w-0">{t('clubs.favoritesError')}</p>
                     <button
                         type="button"
                         onClick={() => refetchFavIds()}
-                        className="text-sm font-bold text-brand-green active:scale-95 transition-transform whitespace-nowrap"
+                        className="text-sm font-bold text-brand-green active:scale-95 transition-transform whitespace-nowrap flex-shrink-0"
                     >
                         {t('common.retry')}
                     </button>
@@ -415,7 +415,7 @@ function ClubsContent() {
                                         },
                                     );
                                 }}
-                                className="absolute top-3 end-3 z-10 w-9 h-9 rounded-full bg-white/90 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
+                                className="absolute top-3 end-3 z-10 w-9 h-9 min-h-hit min-w-hit rounded-full bg-white/90 shadow-sm flex items-center justify-center active:scale-90 transition-transform"
                             >
                                 <Heart
                                     className={`w-[18px] h-[18px] transition-colors ${

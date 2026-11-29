@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Eye, EyeOff, Loader2, Trash2 } from 'lucide-react';
+import { Download } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import DataTable, { type ColumnDef } from '@/components/DataTable';
 import EmptyState from '@/components/EmptyState';
@@ -11,11 +12,16 @@ import LoadError from '@/components/LoadError';
 import PageHeader from '@/components/PageHeader';
 import Pagination from '@/components/Pagination';
 import RecordDrawer from '@/components/RecordDrawer';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, type Role } from '@/lib/api';
+import { can, getRole } from '@/lib/rbac';
 import type { ListResponse, VenueReview, VenueReviewMutation } from '@/lib/types';
 import { useLiveAdminData } from '@/lib/use-live-data';
+import { useOnline } from '@/lib/use-online';
 import { cn, formatDate } from '@/lib/utils';
 import { trackEvent } from '@/providers/ObservabilityProvider';
+import LoadingState from '@/components/LoadingState';
+import { csvDate } from '@/lib/csv-export';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
 
 type ReviewsResponse = ListResponse<VenueReview> & { reviews: VenueReview[] };
 type ReviewAction = 'hide' | 'restore' | 'delete';
@@ -25,6 +31,9 @@ const PER_PAGE = 25;
 
 function failureReason(err: unknown): FailureReason {
   if (!(err instanceof ApiError)) return 'network';
+  // P2-412: the offline guard throws ApiError(0, 'OFFLINE') — a no-response
+  // failure must never read as a server rejection.
+  if (err.status === 0) return 'network';
   if (err.status === 401) return 'auth';
   if (err.status === 403) return 'access';
   if (err.status === 404) return 'gone';
@@ -42,6 +51,16 @@ function Stars({ rating, label }: { rating: number; label: string }) {
 
 export default function ReviewsPage() {
   const t = useTranslations('reviews');
+  const tr = useTranslations();
+  // RBAC (P2-400, run #228): resolve the role once on mount (getRole() reads
+  // browser storage). null = not permitted, so write buttons never flash.
+  const [role, setRole] = useState<Role | null>(null);
+  // P2-412: offline guard for hide/restore/delete submits.
+  const online = useOnline();
+  useEffect(() => {
+    setRole(getRole());
+  }, []);
+  const canModerate = can(role, 'review.moderate');
   const [venueId, setVenueId] = useState('');
   const [hidden, setHidden] = useState('');
   // P2-336 (run #199): rating filter + sort controls ('' = all).
@@ -179,6 +198,41 @@ export default function ReviewsPage() {
   const busy = !!selected && busyId === selected.id;
   const selectedFailure = selected && failure?.id === selected.id ? failure : null;
 
+  // P2-147 semantics on this page too (run #243): export the FULL filtered set
+  // (venue/status/rating filters + sort the table shows), not just the page.
+  const exportFeedback = useExportFeedback();
+  const exportDisabled = loading || !!error || rows.length === 0 || exportFeedback.exporting;
+
+  async function onExport() {
+    const exported = await exportFeedback.runFullExport<ReviewsResponse, VenueReview>({
+      url: `/admin/venue-reviews?${qs.toString()}`,
+      rowKey: 'reviews',
+      build: (allRows) => ({
+        columns: [
+          { key: 'venue', header: t('thVenue'), value: (r: VenueReview) => r.venue_name },
+          { key: 'author', header: t('thAuthor'), value: (r: VenueReview) => r.author_name ?? '' },
+          { key: 'rating', header: t('thRating'), value: (r: VenueReview) => String(r.rating) },
+          { key: 'comment', header: t('thComment'), value: (r: VenueReview) => r.comment ?? '' },
+          {
+            key: 'status',
+            header: t('thStatus'),
+            value: (r: VenueReview) => (r.hidden_at ? t('hidden') : t('visible')),
+          },
+          {
+            key: 'updated',
+            header: t('thUpdated'),
+            value: (r: VenueReview) => csvDate(r.updated_at),
+          },
+          { key: 'id', header: tr('hq.thId') },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-reviews',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'admin.reviews', rows: exported });
+  }
+
   return (
     <div>
       <PageHeader
@@ -262,10 +316,25 @@ export default function ReviewsPage() {
             {dir === 'desc' ? t('sortDirDesc') : t('sortDirAsc')}
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exportDisabled}
+          aria-label={tr('common.exportCsv')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Download className="h-4 w-4" />
+          {t('exportCsvButton')}
+        </button>
       </div>
 
+      {/* shared always-mounted live-region pair (success polite /
+           error assertive) — markup lives beside the hook */}
+      <ExportFeedbackNote feedback={exportFeedback} />
+
       {loading ? (
-        <div className="px-8 py-10 text-sm text-gray-500">{t('loading')}</div>
+        <LoadingState message={t('loading')} />
       ) : error ? (
         <LoadError error={error} onRetry={reload} className="mx-8 my-10" />
       ) : (
@@ -341,11 +410,14 @@ export default function ReviewsPage() {
               )}
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
-              ) : (
+              ) : canModerate ? (
                 <>
                   <button
                     onClick={() => run(selected, selected.hidden_at ? 'restore' : 'hide')}
-                    className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    disabled={!online}
+                    title={!online ? tr('hq.offlineActionTitle') : undefined}
+                    aria-disabled={!online}
+                    className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {selected.hidden_at ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                     {selected.hidden_at ? t('restore') : t('hide')}
@@ -357,14 +429,14 @@ export default function ReviewsPage() {
                     <Trash2 className="h-3.5 w-3.5" /> {t('delete')}
                   </button>
                 </>
-              )}
+              ) : undefined}
             </>
           ) : undefined
         }
       />
 
       <ConfirmDialog
-        open={confirmDelete}
+        open={confirmDelete && canModerate}
         danger
         title={t('deleteConfirmTitle')}
         message={t('deleteConfirmMessage')}

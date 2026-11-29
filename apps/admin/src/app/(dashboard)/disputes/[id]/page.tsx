@@ -6,13 +6,16 @@ import { ArrowLeft, CheckCircle2, Loader2, Pencil, RotateCcw, XCircle } from 'lu
 import { useTranslations } from 'next-intl';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import { isStaleEditError } from '@/lib/edit-stale';
+import { useOnline } from '@/lib/use-online';
 import LoadError from '@/components/LoadError';
-import { api, ApiError, type Role } from '@/lib/api';
+import { api, type Role } from '@/lib/api';
+import { disputeActionFailure } from '@/lib/dispute-errors';
 import { can, getRole } from '@/lib/rbac';
 import { formatDate } from '@/lib/utils';
 import PageHeader from '@/components/PageHeader';
 import StatusBadge from '@/components/StatusBadge';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import LoadingState from '@/components/LoadingState';
 
 interface DisputeDetail {
   id: string;
@@ -38,28 +41,8 @@ function parseEvidence(evidence: unknown): { action?: string; reason?: string; a
 
 const CLOSED = new Set(['resolved', 'rejected']);
 
-// P2-283: ApiError→bucket mapping for the dispute actions (settlements
-// moneyActionFailure pattern); raw backend text is never rendered. Unlike
-// settlements, 400 needs a message check (PR-Agent r1 #199): the service
-// answers a state race ("already been decided", "Only decided disputes can
-// be reopened") with 400 → 'conflict', while every OTHER 400 is payload
-// validation (e.g. an over-long note) → 'invalid', so the admin gets
-// "check your entries" instead of a refresh loop.
-type DisputeActionFailure = 'auth' | 'access' | 'conflict' | 'invalid' | 'server' | 'network';
-function disputeActionFailure(err: unknown): DisputeActionFailure {
-  if (!(err instanceof ApiError)) return 'network';
-  const status = err.status;
-  if (status === 401) return 'auth';
-  if (status === 403 || status === 404) return 'access';
-  if (status === 409) return 'conflict';
-  if (status === 400) {
-    return /already been decided|Only decided disputes can be reopened/.test(err.message)
-      ? 'conflict'
-      : 'invalid';
-  }
-  if (status === 429 || status >= 500) return 'server';
-  return 'network';
-}
+// Dispute action ApiError→bucket mapping (code-first, P2-383) lives in
+// lib/dispute-errors.ts so it is unit-testable (page files can't export it).
 
 export default function DisputeDetailPage() {
   const t = useTranslations('adminDisputes');
@@ -75,6 +58,8 @@ export default function DisputeDetailPage() {
   // mount (layout.tsx pattern). null (SSR / pre-mount) = not permitted, so
   // privileged actions never flash and server/client markup never diverges.
   const [role, setRole] = useState<Role | null>(null);
+  // P2-412: offline guard for resolve/reopen/saveEdit submits.
+  const online = useOnline();
   useEffect(() => {
     setRole(getRole());
   }, []);
@@ -235,7 +220,7 @@ export default function DisputeDetailPage() {
     return (
       <div>
         <PageHeader title={t('title')} subtitle={t('loading')} />
-        <div className="p-8 text-sm text-gray-500">{t('loading')}</div>
+        <LoadingState message={t('loading')} />
       </div>
     );
   }
@@ -399,8 +384,10 @@ export default function DisputeDetailPage() {
                 <span className="text-xs text-gray-400">{reply.length}/2000</span>
                 <button
                   onClick={sendReply}
-                  disabled={replySending || reply.trim().length === 0}
-                  className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
+                  disabled={replySending || reply.trim().length === 0 || !online}
+                  title={!online ? tc('offlineActionTitle') : undefined}
+                  aria-disabled={!online}
+                  className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {replySending ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                   {replySending ? t('replySending') : t('replySend')}
@@ -440,8 +427,10 @@ export default function DisputeDetailPage() {
                   </button>
                   <button
                     onClick={saveEdit}
-                    disabled={saving}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
+                    disabled={saving || !online}
+                    title={!online ? tc('offlineActionTitle') : undefined}
+                    aria-disabled={!online}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                     {tc('saveChanges')}
@@ -455,8 +444,10 @@ export default function DisputeDetailPage() {
                   {canReopen && (
                     <button
                       onClick={() => setConfirmReopen(true)}
-                      disabled={saving}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+                      disabled={saving || !online}
+                      title={!online ? tc('offlineActionTitle') : undefined}
+                      aria-disabled={!online}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <RotateCcw className="h-4 w-4" /> {t('reopen')}
                     </button>
@@ -535,8 +526,10 @@ export default function DisputeDetailPage() {
                 {saveError && <p role="alert" key={`save-${saveSeq}`} className="text-sm text-brand-red">{saveError}</p>}
                 <button
                   onClick={resolve}
-                  disabled={saving}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
+                  disabled={saving || !online}
+                  title={!online ? tc('offlineActionTitle') : undefined}
+                  aria-disabled={!online}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                   {t('submit')}
