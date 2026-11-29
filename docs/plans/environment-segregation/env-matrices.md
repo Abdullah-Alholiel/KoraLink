@@ -37,7 +37,7 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | CORS effect | allows ONLY Vercel prod origins | — | — |
 | `NEXT_PUBLIC_API_URL` | — | `https://koralink-api.onrender.com/api/v1` | `https://koralink-api.onrender.com/api/v1` |
 | `NEXT_PUBLIC_APP_URL` | — | `https://kora-link-player-pwa.vercel.app` | `https://kora-link-admin.vercel.app` |
-| `NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR` | — | `true` (REQUIRED — tree-shakes bar, Strix P0-7) | `true` (harmless; admin has no dev-login UI) |
+| `NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR` | — | `true` (REQUIRED — tree-shakes bar, Strix P0-7) | `true` (REQUIRED for admin too since Card 3, 2026-11-29: gates the login page's "Sign in (dev)" button at build time; the earlier "harmless" note was wrong — the button shipped in release/v2 because admin's Dockerfile lacked the ARG and the page never read the flag) |
 | `NEXT_PUBLIC_SENTRY_ENV` | — | `production` | `production` |
 | Sentry `environment` | via `NODE_ENV=production` | `NEXT_PUBLIC_SENTRY_ENV` | `NEXT_PUBLIC_SENTRY_ENV` |
 | `UNIFONIC_APP_SID` | empty until Abdullah provides → then via Render env-var API, then flip `DEV_LOGIN_ENABLED=false` | — | — |

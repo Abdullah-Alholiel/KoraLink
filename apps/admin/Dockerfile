@@ -24,17 +24,22 @@ RUN mkdir -p public
 # READS — an undeclared one is silently absent from the bundle even when
 # passed as a build arg. Readers: src/lib/api.ts, src/lib/use-live-data.ts,
 # src/lib/ops-realtime.ts, src/components/VenueFormDrawer.tsx,
-# src/providers/ObservabilityProvider.tsx, sentry.client.config.ts.
+# src/providers/ObservabilityProvider.tsx, sentry.client.config.ts,
+# src/app/login/page.tsx (NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR — Card 3,
+# post-cutover brief 2026-11-29: Coolify sets it true for prod; the missing
+# ARG is why the release/v2 image still rendered "Sign in (dev)").
 ARG NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_POSTHOG_KEY
 ARG NEXT_PUBLIC_POSTHOG_HOST
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_ENV
+ARG NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_POSTHOG_KEY=$NEXT_PUBLIC_POSTHOG_KEY \
     NEXT_PUBLIC_POSTHOG_HOST=$NEXT_PUBLIC_POSTHOG_HOST \
     NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
     NEXT_PUBLIC_SENTRY_ENV=$NEXT_PUBLIC_SENTRY_ENV \
+    NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=$NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR \
     NEXT_TELEMETRY_DISABLED=1
 
 # KORALINK_NO_RESTART: the postbuild hook (sync-standalone.mjs) restarts the
