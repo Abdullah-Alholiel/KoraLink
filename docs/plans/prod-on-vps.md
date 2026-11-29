@@ -44,7 +44,7 @@ agent, Coolify's proxy panel will show it anyway.
         
    koralink-prod-pg (NEW Postgres+PostGIS container, memory-capped, 
    creds owner-held; factory agents NEVER receive them)
-   migration source: Neon (Render DATABASE_URL ep-rapid-mud) via dump/restore
+   migration source: the PRESERVED Neon-era dump (see §4 — live Neon is quota-dead)
 ```
 
 - Prod DB lives **in Docker on the VPS** (PDPL data-residency driver).
@@ -109,10 +109,15 @@ and confirm the container boots before wiring Coolify.
 
 ## 4. Migration path Neon → VPS Postgres (one-time, owner-executed)
 
-1. Owner runs dump from prod Neon (helper exists: `scripts/db-backup-prod.sh` pattern —
-   PG17 client against the Render-resolved `DATABASE_URL`). Verify: `gzip -t` +
-   CREATE-TABLE floor count = 32 tables (run-#227 F9 canary restore counted 32 in the
-   2026-11-20 dump; the older 29-table figure predates migrations 0057+).
+1. **NO Neon dump — Neon is quota-dead.** Restore the PRESERVED dump
+   `~/backups/koralink-prod-preserved/koralink-prod-20261120-032325.sql.gz`
+   (12,087 bytes; `gzip -t` verified by the run-#239 `scripts/a2-preflight.sh` drill —
+   run the drill once more the morning of the session). The nightly Neon backup has been
+   failing since 2026-11-20/21 (quota), so this preserved file is the newest good prod
+   snapshot. Verify: `gzip -t` + CREATE-TABLE floor count = 32 relations in `public`
+   (run-#227 F9 canary restore counted 32 incl. the 2 PostGIS views — 30 base tables,
+   matching the drill's `EXPECT_TABLES=30`; the older 29-table figure predates
+   migrations 0057+).
 2. Owner restores into `koralink-prod-pg` (strict mode: any restore error aborts
    loudly instead of leaving a partial DB — Life-OS worker D-20261125-02):
    `gunzip -c dump.sql.gz | docker exec -i koralink-prod-pg psql -v ON_ERROR_STOP=1 -U <owner> -d koralink`
@@ -131,9 +136,14 @@ and confirm the container boots before wiring Coolify.
    2026-11-03, reconcile against the actual live count, never the doc number.
    Verify: helper prints the expected N/N + table/object spot-checks.
 4. Point the api-app `DATABASE_URL` at the new container, restart, hit
-   `/api/v1/health` + one authed endpoint from the PWA. **Rollback:** flip
-   `DATABASE_URL` back to the Neon/Render URI and restart the Render service (still
-   live during the 2-week window).
+   `/api/v1/health` + one authed endpoint from the PWA. **Rollback:** re-restore the same
+   preserved dump into a FRESH container (`koralink-prod-pg` recreated from the image,
+   strict mode) and repoint `DATABASE_URL` — or hold DNS on Render while diagnosing
+   (Render serves the pre-cutover build; it no longer talks to a writable Neon).
+   **Data-loss line (owner accepts):** the restore basis is the 2026-11-20 03:23Z dump —
+   any writes to the prod-pg container after cutover are lost in this rollback; writes
+   between 2026-11-20 03:23Z and the cutover itself were already lost when Neon went
+   quota-dead.
 
 ## 5. Public URLs + DNS (sslip now, real domain later)
 
@@ -165,8 +175,8 @@ and confirm the container boots before wiring Coolify.
 |---|---|---|---|
 | C1 | Coolify: create 3 apps + prod-pg from this plan (owner) | containers `Up (healthy)` in Coolify UI | delete apps/DB (nothing public yet) |
 | C2 | Wire webhook + tag `release/v<initial>` | Coolify builds green, images listed | rebuild previous tag |
-| C3 | Neon → prod-pg restore (§4) | restore = 32 tables, journal 60 → migrate 0059–0061 → 62 (recount at restore) | Neon stays authoritative; point api back |
-| C4 | Flip api `DATABASE_URL` → prod-pg; restart | health 200 + authed smoke via PWA | flip back to Neon URI |
+| C3 | Restore PRESERVED dump → prod-pg (§4) — basis = koralink-prod-20261120-032325.sql.gz; **writes after 2026-11-20 03:23Z are lost, owner accepts** (Neon quota-dead since 11-20/21) | restore = 32 relations, journal 60 → migrate 0059–0061 → 62 (recount at restore) | hold DNS on Render; prod-pg stays non-authoritative |
+| C4 | Flip api `DATABASE_URL` → prod-pg; restart | health 200 + authed smoke via PWA | re-restore into a FRESH prod-pg container and repoint (no Neon to flip back to) |
 | C5 | Repoint/remove stale demo route; confirm sslip URLs | `release-verify.sh` all-ok on sslip URLs | remove labels, Funnel links unchanged |
 | C6 | Announce/demo on sslip URLs (Momentum-style launch order unchanged) | owner manual pass | Render/Vercel still live — swap DNS/links back |
 | C7 | Nightly backup retarget to prod-pg + offsite | watchdog §4b green 2 nights | re-arm Neon timer (kept 2 weeks) |
@@ -226,9 +236,16 @@ retention trivial) — 42 GiB free is ample.
   - `NEXT_PUBLIC_POSTHOG_KEY=` (leave empty unless prod analytics is wanted).
   - Same-day-with-DB-move line: **retarget `db-backup-prod.sh` to prod-pg the day
     DATABASE_URL moves** (§7-C7; watchdog §8 alarms on a stale dump).
+
+  **Before the session:** run `bash scripts/a2-preflight.sh` once — it restores the
+  preserved dump into a throwaway PG17 container and migrates to the repo head, proving
+  the entire A4 restore path works BEFORE the owner sits down. The exact single-commit
+  change list for the cutover commit lives in `docs/plans/cutover-flip-checklist.md`.
+  One-page session order: `docs/plans/cutover-session-sheet.md`.
 - **A3** — Wire the GitHub webhook + first tag build (C2).
-- **A4** — Owner-executed Neon dump → restore → journal reconcile (§4, C3) — prod-DB
-  action, owner-only per DECISIONS.md 2026-11-03.
+- **A4** — Owner-executed PRESERVED-dump restore → journal reconcile (§4, C3; restore
+  basis = `koralink-prod-20261120-032325.sql.gz` — Neon is quota-dead, NO dump happens) —
+  prod-DB action, owner-only per DECISIONS.md 2026-11-03.
 - **A5** — sslip URL cutover + stale demo-route repoint/removal (C5) — includes the
   exact sslip host-form confirmation.
 - **A6** — Public go-live on sslip URLs (C6) — NOT before A5 verify is green + OTP

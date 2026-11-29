@@ -47,9 +47,14 @@ docker exec -e PGURL="$MIGRATE_DATABASE_URL" "$CLIENT_CONTAINER" \
 chmod 600 "$TMP"
 
 # Integrity: gzip decodes cleanly, non-trivial size, contains schema DDL.
+# Size floor 4096: real prod dumps run ~12 KB gzipped (a2-preflight.sh:73-77; the
+# preserved 2026-11-20 dump is 12,087 bytes). The old 10000-byte floor false-FAILed a
+# healthy SMALL prod DB as "suspiciously small" (Life-OS worker D-20261129-02); 4 KB
+# still catches the corrupt/truncated class (0-100 bytes). Pinned by
+# apps/api/src/database/db-backup-floor.spec.ts.
 gzip -t "$TMP"
 SIZE=$(stat -c%s "$TMP")
-if [ "$SIZE" -lt 10000 ]; then
+if [ "$SIZE" -lt 4096 ]; then
   echo "BACKUP FAIL: dump suspiciously small ($SIZE bytes) — tmp discarded, final name untouched" >&2
   exit 1
 fi
