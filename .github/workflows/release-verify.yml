@@ -17,14 +17,23 @@ permissions:
   contents: read
   statuses: write
 
-# D-20261121-01 (run #221): hosts become workflow INPUTS so the Coolify
-# cutover commit (D-20261106-01) re-points them without a code dive — the
-# worker brief pins release-verify.yml:33-35 as a required flip. Defaults are
-# the CURRENT prod hosts; nothing changes for existing releases.
+# D-20261121-01 (run #221): hosts are workflow INPUTS. 2026-11-29 cutover
+# card 1 (checklist §2.1): production moved to the owner's Coolify VPS on
+# 2026-11-16 (release/v2, region me-riyadh-1) — the three sslip hosts below
+# are the production surfaces now. Render/Vercel defaults retired.
+#
+# Deploy-timing behavior: Coolify auto-deploy is OFF — a merge to main does
+# NOT deploy anything. The three apps are deployed by hand (Claude or the
+# owner in the panel) and take ~3-5 min per app. The probes below retry the
+# SHA match for up to ~2 min (5 x 20s in release-verify.sh step 1), which
+# covers a deploy already in flight but NOT a deploy triggered later — if
+# the run goes red with "SERVING STALE BUILD", re-run the failed workflow
+# from Actions after deploying the three apps (runbook:
+# docs/plans/environment-segregation/runbooks/promote-flow.md).
 env:
-  API_BASE: https://koralink-api.onrender.com/api/v1
-  PWA_BASE: https://kora-link-player-pwa.vercel.app
-  ADMIN_BASE: https://kora-link-admin.vercel.app
+  API_BASE: https://api.145.241.109.213.sslip.io/api/v1
+  PWA_BASE: https://app.145.241.109.213.sslip.io
+  ADMIN_BASE: https://admin.145.241.109.213.sslip.io
 
 jobs:
   verify:
@@ -32,9 +41,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Wait for platform deploys (Render + Vercel)
-        run:
-          sleep 420   # Render FREE cold-builds ~5-8 min after the merge
+      - name: Grace window for a Coolify deploy already in flight
+        run: |
+          # Hand-triggered Coolify deploys take ~3-5 min per app; the script's
+          # own retry budget (~2 min) then keeps polling the SHA up to ~2 min.
+          sleep 120
 
       - name: Cutover matrix (public probes)
         run: |

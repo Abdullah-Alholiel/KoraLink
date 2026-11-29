@@ -5,15 +5,16 @@ import { resolve } from 'node:path';
 // Run #218 (D-20261119-02, Life-OS worker request D-20261118-02): the legal
 // drafts go to a lawyer NOW (launch critical path) — every claim that is false
 // as of today must stay out of these pages. This tripwire bans the known
-// false-today phrasings so a copy revert cannot silently reintroduce them:
-//   - prod hosting is OUTSIDE the Kingdom today (moves inside at Coolify
-//     cutover — D-20261106-01);
+// false-today phrasings so a copy revert cannot silently reintroduce them.
+// Cutover flip (2026-11-29 card 1, cutover-flip-checklist §1): production has
+// run on the Riyadh VPS inside the Kingdom since 2026-11-16, so the hosting
+// pins INVERTED — the OLD "outside now, moves at launch" phrasings are banned
+// and the inside-Kingdom truth is REQUIRED (flip + pins live in the SAME
+// commit, owner decision D-20261106-01). The remaining pins are unchanged:
 //   - login is phone OR email OTP (email OTP live since run #46) — a
 //     Saudi-phone-only claim is false today;
 //   - the auth cookie is Secure only when COOKIE_SECURE=true (guaranteed in
 //     production; unconditional "Secure" overclaims for staging).
-// When hosting actually moves inside the Kingdom, flip the hosting pins in the
-// SAME commit as the cutover (owner decision D-20261106-01, not before).
 
 // This spec lives in test/ (NOT test/lib/) — one level up = the PWA package root.
 const ROOT = resolve(__dirname, '..');
@@ -25,16 +26,39 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
   const en = JSON.parse(enRaw).legal;
   const ar = JSON.parse(arRaw).legal;
 
-  it('EN legal ns never claims hosting inside the Kingdom as a present-today fact', () => {
-    expect(enRaw).not.toMatch(/servers inside the Kingdom and/);
-    expect(en.privacyTransfersBody1).toMatch(/currently run outside the Kingdom/);
-    expect(en.privacyTransfersBody1).toMatch(/move inside the Kingdom at launch/);
+  it('EN legal ns states the post-cutover hosting truth (inside the Kingdom, Riyadh)', () => {
+    expect(en.privacySharingBody1).toContain('servers inside the Kingdom (Riyadh)');
+    expect(en.privacyTransfersBody1).toContain('run on servers inside the Kingdom (Riyadh)');
+    expect(en.privacyTransfersBody1).not.toContain('currently run outside the Kingdom');
+    expect(en.privacyTransfersBody1).not.toContain('move inside the Kingdom at launch');
+    // Full-file bans: the pre-cutover "moves at launch" phrasings must not
+    // reappear anywhere in the legal copy.
+    expect(enRaw).not.toMatch(/outside the Kingdom; at launch/);
+    // Scoped to hosting-outside context (PR-Agent r1): a generic "currently
+    // runs …" status banner elsewhere in the app copy must NOT trip this pin.
+    expect(enRaw).not.toMatch(/currently (?:run|hosts?)[a-z ]{0,20}outside the Kingdom/);
+    expect(enRaw).not.toMatch(/move inside the Kingdom at launch/);
+    expect(enRaw).not.toMatch(/planned to move inside the Kingdom/);
   });
 
-  it('AR legal ns mirrors the hosting truth (currently outside, moves at launch)', () => {
-    expect(arRaw).not.toContain('بما في ذلك خوادم داخل المملكة');
-    expect(ar.privacyTransfersBody1).toContain('حالياً خارج المملكة');
-    expect(ar.privacyTransfersBody1).toContain('عند الإطلاق');
+  it('AR legal ns mirrors the post-cutover hosting truth (داخل المملكة, الرياض)', () => {
+    expect(ar.privacySharingBody1).toContain('على خوادم داخل المملكة (الرياض)');
+    expect(ar.privacyTransfersBody1).toContain('على خوادم داخل المملكة (الرياض)');
+    expect(ar.privacyTransfersBody1).not.toContain('حالياً خارج المملكة');
+    expect(ar.privacyTransfersBody1).not.toContain('عند الإطلاق');
+    // Full-file bans: "currently outside the Kingdom" and the launch-move
+    // phrasing must not reappear anywhere in the Arabic legal copy. The bare
+    // phrase عند الإطلاق stays LEGAL elsewhere (termsPaymentsBody3 carries
+    // "لا تتوفر خدمة السحب عند الإطلاق" until the §4.5 go-live flip rides its
+    // own release) — only the hosting phrasings are banned here.
+    // PR-Agent r1 hardening: match on a diacritic-stripped copy so a revert
+    // pasted in the alternate tanween encoding (fathatan on the ya vs after
+    // the alef — renders identically) cannot evade the ban; the semicolon
+    // between phrases is optional and ASCII-tolerant.
+    const arBare = arRaw.replace(/[\u064B-\u065F\u0670]/g, '');
+    expect(arBare).not.toMatch(/حاليا\s*خارج المملكة/);
+    expect(arBare).not.toMatch(/خارج المملكة[؛;]?\s*(وتنتقل|ومن المخطط)/);
+    expect(arRaw).not.toMatch(/عند الإطلاق إلى خوادم داخل المملكة/);
   });
 
   it('EN never claims Saudi-phone-only signup (email OTP exists)', () => {
