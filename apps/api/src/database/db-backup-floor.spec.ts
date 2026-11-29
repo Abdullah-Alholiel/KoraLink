@@ -45,6 +45,9 @@ describe('db-backup-prod.sh dump-quality floors (D-20261129-02, run #242)', () =
     const promoteIdx = src.indexOf('mv "$TMP" "$OUT"');
     expect(sizeFailIdx).toBeGreaterThan(-1);
     expect(tablesFailIdx).toBeGreaterThan(-1);
+    // promotion must come after BOTH guards (PR-Agent r1, run #242: a reorder
+    // that promoted before the size floor would otherwise still pass)
+    expect(promoteIdx).toBeGreaterThan(sizeFailIdx);
     expect(promoteIdx).toBeGreaterThan(tablesFailIdx);
   });
 });
