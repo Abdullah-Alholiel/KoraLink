@@ -6,7 +6,7 @@
 - Promote state: last promote = PR #317 (2026-11-29, `086f625c`, tag `release/v2`, Coolify apps deployed + verified). Deploys are EXPLICIT (Coolify auto-deploy off; Vercel skips main). Runbook: `docs/plans/environment-segregation/runbooks/promote-flow.md`.
 - Services: API :3001 health 200, PWA :3000 + admin :3002 active; journalctl err = zero entries across all 3 (run #243 snapshot). Tailscale funnels :9450/:8443/:10000 still DOWN (owner re-auth pending). Disk 87% (WARN — A2 image builds need headroom; flag before O1).
 - **DONE (#242): D-20261129-01/-02 (cutover docs de-Neon'd + session sheet + backup floor 4096) and PR #315 post-merge proofs — executed + grep-proven; removed from the waiting list.**
-- Owner decisions waiting: NEW-10 (F9 repo + age-key escrow) + NEW-11 (P2-411 wallet withdrawal shape — NEW run #234, launch-blocking before real payments). Standing below re-labeled per Rule 1 (D-20261122-02).
+- Owner decisions waiting: NEW-10 (F9 offsite — corrupt first push RECOVERED by PR #321; Claude activates the timer, age-key escrow still required) + NEW-11 (P2-411 wallet withdrawal shape — NEW run #234, launch-blocking before real payments). Standing below re-labeled per Rule 1 (D-20261122-02).
 
 
 ## Active owner actions
@@ -17,10 +17,11 @@
 - **Close line:** "P2-411: option <a/b/c>" (+"min <N> SAR" if a).
 - **Deadline:** before go-live (D-20261114-03 permits post-launch, but terms copy must land first if deferred).
 
-### NEW-10. F9 — Create the private offsite backup repo + escrow the age key (NEW run #227)
-- **What:** The offsite backup pipeline is BUILT and verified (run #227: age-encrypt → decrypt round-trip → canary restore 32 tables OK; push fails loud until the repo exists). Two owner steps remain: (1) create a PRIVATE GitHub repo for backups (suggested name `koralink-backups`, empty, private) — the factory PAT already has Contents:write so NO deploy key is needed; (2) escrow the age PRIVATE key `~/.config/koralink/koralink-offsite.key` somewhere OFF this VPS (password manager / printed) — losing it loses every backup.
-- **Close line:** "F9 repo created <owner/repo>" → factory sets `GH_BACKUP_REPO` in offsite.env and re-runs the push to confirm end-to-end (remote-blob decrypt verification included).
-- **Deadline:** Before launch (launch condition 5 needs a tested offsite restore; local restore-test already PASSES).
+### NEW-10. F9 — Offsite backup: corrupt first push RECOVERED; activate the daily timer (UPDATED run #244, PR #321)
+- **What changed (PR #321, merged to staging `2bcd1bb5`):** the first real push (2026-11-29) uploaded a CORRUPT blob (jq `--rawfile` read binary age output as UTF-8 → U+FFFD replacements → undecryptable 23,374-byte blob). Fixed: body is built binary-safe (`base64 -w0` outside jq), and a corrupt remote blob is now auto-overwritten once + re-verified. The corrupt `2026/11/koralink-prod-20261129-170403.sql.gz.age` was ALREADY RECOVERED during verification: new commit `4aa8ed36`, remote blob 12,987 bytes, decrypts byte-identical to the source dump. The 2026-11-20 dump was also pushed and verified (both via opt-in test seams — no owner files, no real state touched). New unit spec pins the fix (`db-offsite-body-builder.spec.ts`).
+- **Your part (Claude, via owner):** in the staging checkout set `GH_BACKUP_REPO=Abdullah-Alholiel/koralink-backups` in `~/.config/koralink/offsite.env` (it is still the `OWNER-STEP-PENDING/…` placeholder), run `scripts/db-offsite-push.sh` once (expect `SKIP push: … decrypts byte-identical` / `SKIP: already pushed` — the good state), then `systemctl --user enable --now koralink-offsite.timer`. Age key escrow off-VPS stays REQUIRED.
+- **Close line:** "F9: timer enabled, first timed push OK" (or report any blocker).
+- **Deadline:** Before launch (launch condition 5 needs a tested offsite restore; remote round-trip is now proven — the local restore-test already PASSES).
 
 ### NEW-9. F1 — Arm Cloudflare Turnstile on staging (NEW run #212)
 - **What:** F1 OTP bot protection is built and LIVE, but flag-off by default (`TURNSTILE_ENABLED=false`). The PWA only renders the widget when `/api/v1/health` advertises a site key. Cloudflare dummy keys exist for CI/staging short-circuit; real keys are needed for actual protection.
