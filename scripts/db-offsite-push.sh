@@ -45,8 +45,13 @@ BACKUP_DIR="/home/ubuntu/backups/koralink-prod"
 AGE_BIN="/home/ubuntu/.local/bin/age"
 KEY_FILE="/home/ubuntu/.config/koralink/koralink-offsite.key"
 PUB_FILE="/home/ubuntu/.config/koralink/koralink-offsite.pub"
-ENV_FILE="/home/ubuntu/.config/koralink/offsite.env"
-STATE_DIR="/home/ubuntu/backups/koralink-prod/.offsite"
+# Testability seams (defaults are the real production paths — unchanged):
+# OFFSITE_ENV_FILE / OFFSITE_STATE_DIR let an end-to-end test run against a
+# scratch backup repo and a scratch state dir WITHOUT touching any
+# owner-managed file under ~/.config/koralink or the real .offsite state
+# (a scratch-run digest mark would make the REAL push SKIP its dump).
+ENV_FILE="${OFFSITE_ENV_FILE:-/home/ubuntu/.config/koralink/offsite.env}"
+STATE_DIR="${OFFSITE_STATE_DIR:-/home/ubuntu/backups/koralink-prod/.offsite}"
 DB_CONTAINER="koralink-postgres"
 FINAL_DB="offsite_restore_check"
 MAX_CIPHER_BYTES=$((95 * 1024 * 1024))   # GitHub hard-rejects blobs >100MB
