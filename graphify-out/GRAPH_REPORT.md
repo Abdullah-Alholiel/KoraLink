@@ -1,25 +1,25 @@
-# Graph Report - koralink  (2026-11-28)
+# Graph Report - koralink  (2026-11-29)
 
 ## Corpus Check
-- 2172 files · ~2,094,819 words
+- 2177 files · ~2,098,432 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 14740 nodes · 21332 edges · 1182 communities (1018 shown, 164 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 544 edges (avg confidence: 0.77)
+- 14774 nodes · 21369 edges · 1156 communities (1007 shown, 149 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 545 edges (avg confidence: 0.77)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `917bbade`
+- Built from commit: `61a08323`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - Database Schema and Migrations
-- matches
+- matches.join-leave-lock.spec.ts
 - MatchWaitlistController
 - HermesKanban
-- ChatSheet.test.tsx
+- useAppStore.ts
 - Slice 1 — P0-C1 Restore-Flow Auth Fix
 - HostOnboarding.tsx
 - PartnerService
@@ -29,7 +29,7 @@
 - iOS Native & Scalability — Gate 2 Architecture (Path C: HTTPS + PWA Hardening)
 - Item 1 — P1-47: Banned/suspended localized blocked-account UX
 - Gate 2 — Architecture
-- useWallet.ts
+- wallet/page.tsx
 - Gate 3 — Program Design (contracts)
 - KoraLink API Standards
 - Gate 3 — Program Design (CONTRACT GATE) — REVISED 2026-09-09
@@ -41,27 +41,27 @@
 - matches/matches.service.ts
 - 01 — Product Spec v2: Environment Segregation
 - format.ts
-- CurrentUser
-- player-pwa/src/providers/ObservabilityProvider.tsx
-- jwt-cookie.strategy.ts
+- MatchesController
+- trackEvent
+- JwtCookieStrategy
 - fetcher
 - Auth Login Revamp — Gate 1 Product Spec (2026-09-17)
-- PartnerController
-- index.ts
+- CurrentUser
+- api-adapter.ts
 - apiErrorToMessage
 - locale-store.ts
 - verify/page.tsx
 - Cycle run23 — Gates 1–3 (single compact doc)
-- AdminPitchesController
+- CreateSlotDto
 - FollowsService
 - Run #151 — P2-231 Program Design (Gates 1-3 compact)
 - devDependencies
-- auth.controller.ts
-- profile/page.tsx
+- auth.service.ts
+- fetcher.ts
 - devDependencies
 - PWA offline URL restore — Cycle Retrospective (Gate 0)
 - ListTransactionsDto
-- email-otp.service.ts
+- auth.module.ts
 - Gate 1 — Product Spec: Play Screen Fixes & Player of the Match
 - 4-Gate Software Factory
 - formatDate
@@ -75,9 +75,9 @@
 - KoraLink Review Workflow
 - Gates 1–3 (compact) — Admin partner-portal scope (P1-6) + markNoShow 500 fix
 - Run #7 — Program Design: DM send idempotency (P1-11)
-- auth.module.ts
+- TurnstileService
 - (main)/reports/page.tsx
-- api-adapter.ts
+- HostMatchForm.tsx
 - Run #19 — Gate 0 Retrospective (15:16Z, Aug 30 2026)
 - Gate 2 — Architecture: Host Match Dual Mode
 - Cycle: private-match-access-control — Program Design (Gates 1-3 compact)
@@ -666,7 +666,7 @@
 - Factory Run #108 — 2026-10-06T15:18Z
 - Factory Run #120 — 2026-10-10T15:15Z (PWA screens lane, 120%4=0)
 - Factory Run #109 — 2026-10-07T01:18Z (API lane, 109%4=1)
-- conversations.controller.ts
+- conversations.service.ts
 - Factory Run #123 — 2026-10-11T16:16Z (started 15:16Z, finished ~16:30Z)
 - Run #103 — Cycle: p2-88-snapshot-chain-rebuild
 - Factory Run #96 — 2026-10-02T15:15Z (finished ~16:50Z)
@@ -680,7 +680,7 @@
 - Run #96 — Gates 1-3 Compact (P2-138 re-scoped: per-surface isolation + route loading skeletons)
 - Run #98 — P1 Decision Brief: AdminAuthGuard fine-grained RBAC
 - Run #116 — P2-107 admin bulk moderation — Gate 0 + Gates 1-3 (compact)
-- disputes.controller.ts
+- ResolveDisputeDto
 - Run #110 — Program Design (Gates 1–3 compact)
 - route-boundaries.test.ts
 - boundary-copy-i18n.test.ts
@@ -707,7 +707,7 @@
 - Factory Run #112 — 2026-10-08T01:16Z
 - Run #109 — API lane (109%4=1) — P2-161 venue favorites + unblock truth-flag rider
 - Factory Run #111 — 2026-10-07T15:19Z
-- RealtimeBanner.test.tsx
+- GetMatchesDto
 - Contracts (Gate 3 checklist)
 - Factory Run #129 — 2026-10-13T15:18Z
 - Factory Run #115 — 2026-10-09T01:16Z
@@ -717,7 +717,7 @@
 - Item 1 — P2-227: DM send serialization (API hardening)
 - ListAuditDto
 - Factory Run #127 — 2026-10-13T01:17Z
-- SlotPicker.tsx
+- wallet.service.ts
 - admin-param-validation.spec.ts
 - host-offline.test.ts
 - @nestjs/core
@@ -737,7 +737,7 @@
 - Factory Run #198 — 2026-11-10T01:17Z
 - Factory Run #188 — 2026-11-05T10:20Z
 - Run #117 — P1-55 Venue Reviews (booking-verified stars+text) — Gates 0–3
-- auth.service.ts
+- cors-origin.ts
 - Factory Run #122 — Cycle Docs (ADMIN lane, 122%4=2)
 - Factory Run #132 — 2026-10-14T15:18Z
 - Factory Run #133 — 2026-10-15T01:19Z
@@ -918,7 +918,7 @@
 - Run #189 — Gate 0 Retrospective (2026-11-05 15:20Z)
 - audit-list.lift.spec.ts
 - Run #180 Cycle — 00 Retro + Program Design (PWA screens lane)
-- ListDisputesDto
+- AdminDisputesService
 - Factory Run #200 — 2026-11-11T01:18Z (slot 01:15 UTC)
 - Retire legacy dummy top-up (P2-331) — compact gates 0–3 (run #197)
 - ResolveReportDto
@@ -941,11 +941,11 @@
 - verify-topup-form.mjs
 - Run #232 — Gates 1-3 Compact: P2-383 stable error codes
 - Run #207 — Launch lane: F6 rate-limit review + two Life OS worker requests
-- env-flags.ts
+- pitches/pitches.controller.ts
 - Run #190 — Program Design (Gates 1-3 compact)
 - Factory Run #217 — 2026-11-19T15:16Z
 - Factory Run #225 — 2026-11-23T15:16Z
-- .sendEmailOtp
+- email-auth.controller.ts
 - Run #230 — P2-391 Top-Band Overlay Stacking — Gates 0–3
 - Factory Run #224 — 2026-11-23T01:17Z
 - Factory Run #239 — 2026-11-28 12:15 UTC slot
@@ -965,7 +965,7 @@
 - wallet.topup.service.ts
 - ListVenuesDto
 - NotificationSheet.loadMore.test.tsx
-- p2384-match-offline.test.tsx
+- FilterBar.tsx
 - Run #204 — Cycle: residual numerals + bell pagination
 - Run #204 — Program Design (Gates 1–3 compact)
 - t
@@ -974,9 +974,9 @@
 - GetVenuesDto
 - Factory Run #218 — 2026-11-20T01:18Z
 - Run #210 — Error-copy hardening (P2-372, P2-373, P2-343)
-- auth-signup-login.test.tsx
+- useMatchChatPagination.test.tsx
 - Factory Run #226 — 2026-11-24T01:17Z
-- useAuth.ts
+- usePushNotifications.test.tsx
 - MediaService
 - Factory Run #222 — 2026-11-22T01:17Z
 - Run #205 — Launch lane F4 (PDPL legal drafts) + P1-72 Swagger guard
@@ -995,7 +995,7 @@
 - Coolify Cutover — Flip Checklist (single-commit change list)
 - Factory Run #238 — 2026-11-28 01:15 UTC (overnight slot)
 - @nestjs/swagger
-- UpdateVenueAdminDto
+- Factory Run #241 — 2026-11-29T01:15Z (01:15 slot)
 - Factory Run #227 — 2026-11-24T12:17Z
 - users/page.tsx
 - fallback-ce627215c0e4a9af.js
@@ -1003,7 +1003,7 @@
 - GenerateSlotsDto
 - WalletWebhookController
 - JwtCookieAuthGuard
-- BulkModerateUsersDto
+- topup-callback-messages.ts
 - Run #233 — Gate 0 Retrospective (launch-copy batch P2-404..407)
 - Run #227 — F9 Offsite Encrypted Backup: Gates 0–3 compact
 - P2-371 Playwright layout audit — Gate 0 retro (run #220)
@@ -1037,7 +1037,7 @@
 - GATE.md
 - Run #229 — Gate 0–3 compact (P2-344 + API hardening bundle)
 - run227-p2-400c/00-retro.md
-- wallet.webhook.controller.spec.ts
+- wallet.reconcile.service.ts
 - Run #226 — Gate 0 Retrospective (admin-consistency + P2-397 riders)
 - offsite-freshness.sh
 - p2-371-playwright-audit/00-status.md
@@ -1045,7 +1045,7 @@
 - Run #234 — P2-408 Admin offline affordance + login localization (4-Gate compact)
 - matches/matches.controller.ts
 - Run #228 — Cycle: P2-357 waitlist promotion live transition + reviews RBAC gate
-- UpdatePushPreferencesDto
+- users/users.controller.ts
 - Run #226 — Program Design (Gates 1-3 compact)
 - HIG: Feedback
 - run228/00-retro.md
@@ -1053,58 +1053,33 @@
 - run229-cycle/00-status.md
 - earnings/page.tsx
 - ApiOperation
-- venue-hours.ts
+- Run #241 — Audit actor search (P2-417c residual) — Gate 0 Retro + Gates 1–3
 - venues.reviews.spec.ts
 - VenuesService
-- RescheduleSheet.test.tsx
-- UnifonicService
+- useDiscussions.test.tsx
+- audit-actor-filter.test.ts
 - Run #234 — P2-414 sectionForPath unvalidated partner cast (compact)
 - WalletReconcileService
-- p218-login-host-offline.test.tsx
+- usePwaInstall.test.tsx
 - Run #235 — P2-416 Push re-subscribe identity re-bind (compact gates)
-- users/users.restore.spec.ts
+- Run #241 — withTimestamp hardening candidate (Reviewer A run-#241 IMPORTANT-2) — REFUTED, nothing to build
 - contact/page.tsx
 - id-shape-scan.ts
 - partner.service.ts
 - player-pwa/package.json
 - Run #237 — P2-254 Post-match venue review prompt (API notification leg)
-- settings.controller.ts
-- BlockedCard.tsx
 - auth-flow-persistence.test.tsx
 - VenuesController
-- common/LanguageToggle.tsx
-- verify-otp-ux.test.tsx
-- service-worker-updater.test.tsx
 - Run #238 — Program Design (Gates 1–3 compact): P2-410 admin a11y slice
-- TopupIntentDto
-- login-sms-unavailable.test.tsx
-- useAuth.test.tsx
-- UsersScheduler
 - play/page.test.tsx
 - ServiceWorkerUpdater.tsx
 - venue-hours-hint.test.ts
 - loading-state-census.test.ts
 - Run #238 — Gate 0 Retrospective (P2-410 admin a11y slice)
 - next-intl
-- eslint
-- eslint-config-next
-- husky
-- jsdom
-- postcss
-- tailwindcss
-- tailwindcss-logical
-- @testing-library/react
-- @testing-library/user-event
-- @types/react-dom
-- @typescript-eslint/eslint-plugin
-- @typescript-eslint/parser
-- @vitejs/plugin-react
-- Turnstile.tsx
 - QueryProvider.tsx
 - storage.module.ts
 - .uploadVenueImage
-- login-language-toggle.test.tsx
-- users.handle-guard.spec.ts
 - d20261127-wallet-credit-truth-pins.test.ts
 - a2-preflight.sh
 - tailwind-merge
@@ -1151,15 +1126,15 @@
 - **Launch-to-Onboarding Experience Flow** — docs_skills_apple_design_references_hig_launching, docs_skills_apple_design_references_hig_loading, docs_skills_apple_design_references_hig_onboarding [INFERRED 0.80]
 - **Social Discovery & Location Flow** — docs_plans_social_discovery_01_product_location_services, docs_plans_social_discovery_01_product_follow_dm, apps_api_src_modules_activities_activities_service_record, apps_api_src_modules_matches_matches_service_findnearby [INFERRED 0.85]
 
-## Communities (1182 total, 164 thin omitted)
+## Communities (1156 total, 149 thin omitted)
 
 ### Community 0 - "Database Schema and Migrations"
 Cohesion: 0.00
 Nodes (3): "drizzle"."__drizzle_migrations", "public"."app_settings", "public"."__drizzle_migrations"
 
-### Community 1 - "matches"
-Cohesion: 0.03
-Nodes (67): disputes, match_players, match_votes, match_waitlist, matches, DbRecorder, makeDb(), handle() (+59 more)
+### Community 1 - "matches.join-leave-lock.spec.ts"
+Cohesion: 0.33
+Nodes (3): makeTx(), SelectRecord, thenable()
 
 ### Community 2 - "MatchWaitlistController"
 Cohesion: 0.13
@@ -1169,9 +1144,9 @@ Nodes (14): MatchWaitlistController, ApiCookieAuth, ApiCreatedResponse, ApiOkRes
 Cohesion: 0.08
 Nodes (19): CompletedProcess, Connection, Bridge, epoch(), HermesKanban, main(), Multica, now_iso() (+11 more)
 
-### Community 4 - "ChatSheet.test.tsx"
-Cohesion: 0.29
-Nodes (4): baseProps, mockUseMatchChat, mockUseNow, routerPushMock
+### Community 4 - "useAppStore.ts"
+Cohesion: 0.05
+Nodes (47): NotificationBell(), Toast(), GeoCoords, GeolocationState, GeoStatus, isSupported(), NOTE: geolocation requires a secure context (HTTPS or localhost). On plain, readCache() (+39 more)
 
 ### Community 5 - "Slice 1 — P0-C1 Restore-Flow Auth Fix"
 Cohesion: 0.06
@@ -1182,12 +1157,12 @@ Cohesion: 0.09
 Nodes (11): HostMatchPage(), HostFormSkeleton(), HOST_ONBOARDING_SEEN_KEY, HostOnboarding(), readHostOnboardingSeen(), STEP_DEFS, StepDef, StepKey (+3 more)
 
 ### Community 7 - "PartnerService"
-Cohesion: 0.05
-Nodes (20): makeService(), mockedCredit, updateChain(), DisputesScheduler, Cron, Injectable, AdminDisputesService, makeService() (+12 more)
+Cohesion: 0.06
+Nodes (16): BulkModerateUsersDto, ApiProperty, ArrayMaxSize, IsArray, IsIn, IsUUID, AdminReportsService, Injectable (+8 more)
 
 ### Community 8 - "BlocksService"
-Cohesion: 0.09
-Nodes (21): ApiNotFoundResponse, BlocksController, ApiBadRequestResponse, ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags (+13 more)
+Cohesion: 0.08
+Nodes (25): ApiNotFoundResponse, BlocksController, ApiBadRequestResponse, ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags (+17 more)
 
 ### Community 9 - "Gate 3 — Program Design (CONTRACTS): User→User Messaging (Profile → Message)"
 Cohesion: 0.04
@@ -1209,9 +1184,9 @@ Nodes (17): Admin state check (MANDATORY), Run #56 — Gate 0 Retrospective (PWA
 Cohesion: 0.05
 Nodes (39): Baseline Verification (Gate 0 entry evidence), Classification → user stories cascade, Cycle: Match Visibility, Host Form Locking, Interactive Feed, Full Notifications & Messaging, Finding H1 — CRITICAL: `format` is decoupled from selected pitch, Finding H2 — IMPORTANT: Date/time not locked when a pitch (self mode) is chosen, Finding H3 — MINOR: Mode switch resets venue/pitch/slot/date/time but not format sync, Finding N1 — CRITICAL: No notification icon or unread surface anywhere, Finding N2 — CRITICAL: Notifications are feed_items rows only — no per-notification read state at scale (+31 more)
 
-### Community 14 - "useWallet.ts"
+### Community 14 - "wallet/page.tsx"
 Cohesion: 0.06
-Nodes (35): getTransactionIcon(), groupTransactionsByDay(), WalletPage(), fetchWalletHistoryPage(), useFetchAllWalletHistory(), useWalletHistory(), WALLET_EXPORT_MAX_PAGES, WalletHistoryArgs (+27 more)
+Nodes (40): getTransactionIcon(), groupTransactionsByDay(), WalletPage(), useLatestTopupIntent(), useTopupConfig(), fetchWalletHistoryPage(), useFetchAllWalletHistory(), useWalletHistory() (+32 more)
 
 ### Community 15 - "Gate 3 — Program Design (contracts)"
 Cohesion: 0.05
@@ -1226,8 +1201,8 @@ Cohesion: 0.05
 Nodes (38): Admin-state check (mandatory when touching admin surface), Explicit user-visible consequence of doing nothing, Findings classification, Full-stack audit of the host-pays / joiner-pays money chain (traced end-to-end), Gate 0 — Retrospective & Full-Stack Connectivity Audit, Pre-flight (all green), Recent-cycle pattern (last 15 commits), Recommendation (+30 more)
 
 ### Community 18 - "NotificationSheet.tsx"
-Cohesion: 0.05
-Nodes (36): CommunityFeedPage(), ActivityCard(), ActivityCardProps, VERB_ICON, VERB_LABEL, PullToRefresh(), PullToRefreshProps, BadgeHydrator() (+28 more)
+Cohesion: 0.07
+Nodes (29): ActivityCard(), ActivityCardProps, VERB_ICON, VERB_LABEL, BadgeHydrator(), NotificationSheet(), NotificationSheetProps, VERB_ICON (+21 more)
 
 ### Community 19 - "Gate 3 — Program Design (CONTRACTS): shots.so-style install landing + PWA activation"
 Cohesion: 0.04
@@ -1238,52 +1213,52 @@ Cohesion: 0.07
 Nodes (24): Admin-state check, Audit baseline, CRITICAL (money/identity flows), Error Message Standards — Gate 0 Retrospective, Findings (audited against live code, 2026-09-06), IMPORTANT, Mapping to user stories, MINOR (+16 more)
 
 ### Community 21 - "match/[id]/page.tsx"
-Cohesion: 0.06
-Nodes (57): MatchDetailPage(), AttendanceBanner(), AttendanceBannerProps, FloatingCta(), LocationMap(), LocationMapProps, MatchRulesSheet(), MatchRulesSheetProps (+49 more)
+Cohesion: 0.04
+Nodes (69): MatchDetailPage(), BottomSheet(), BottomSheetProps, AttendanceBanner(), AttendanceBannerProps, AttendanceSheet(), AttendanceSheetProps, CancelMatchSheet() (+61 more)
 
 ### Community 22 - "admin.module.ts"
 Cohesion: 0.03
-Nodes (66): escapeLikePattern(), SortDirection, whitelistedOrderBy(), venues, ActivitiesService, ActivityVerb, DB, DIRECTED_VERBS (+58 more)
+Nodes (69): escapeLikePattern(), SortDirection, whitelistedOrderBy(), venues, ActivitiesService, ActivityVerb, DB, DIRECTED_VERBS (+61 more)
 
 ### Community 23 - "matches/matches.service.ts"
 Cohesion: 0.03
-Nodes (50): REFUND_WINDOW_HOURS, reportFanOutError(), centsFromMoneyString(), centsToMoneyString(), moneyToNumber(), quantizeMoney2dpString(), RIYADH_TIME_ZONE, riyadhDateKey() (+42 more)
+Nodes (49): REFUND_WINDOW_HOURS, reportFanOutError(), centsFromMoneyString(), centsToMoneyString(), moneyToNumber(), quantizeMoney2dpString(), RIYADH_TIME_ZONE, riyadhDateKey() (+41 more)
 
 ### Community 24 - "01 — Product Spec v2: Environment Segregation"
 Cohesion: 0.05
 Nodes (35): 00 — Retrospective v2: Environment Segregation (2026-09-08, redone under devops-cycle), Corrections to v1 (what the first pass got wrong or soft-pedaled), Findings, Recommendation, Verified-good (no action), Decisions log, Environment Segregation — Cycle Status (v2, under devops-cycle), Slices (+27 more)
 
 ### Community 25 - "format.ts"
-Cohesion: 0.05
-Nodes (45): CostFooter(), CostFooterProps, PublishWarningSheet(), PublishWarningSheetProps, GameDetails(), GameDetailsProps, MatchCard(), MatchCardProps (+37 more)
+Cohesion: 0.04
+Nodes (52): BlockedCard(), BlockedCardProps, BlockedReason, extractSuspendedUntil(), ICONS, CostFooter(), CostFooterProps, GameDetails() (+44 more)
 
-### Community 26 - "CurrentUser"
-Cohesion: 0.17
-Nodes (18): CurrentUser, MatchesController, ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags, Body (+10 more)
+### Community 26 - "MatchesController"
+Cohesion: 0.14
+Nodes (17): MatchesController, ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags, Body, Controller (+9 more)
 
-### Community 27 - "player-pwa/src/providers/ObservabilityProvider.tsx"
+### Community 27 - "trackEvent"
 Cohesion: 0.03
-Nodes (57): GlobalError(), i18n, GlobalError(), i18n, CallbackInner(), Phase, AuthBootstrap(), BoundaryVariant (+49 more)
+Nodes (74): GlobalError(), i18n, GlobalError(), i18n, CallbackInner(), Phase, BoundaryVariant, ErrorBoundary (+66 more)
 
-### Community 28 - "jwt-cookie.strategy.ts"
-Cohesion: 0.21
-Nodes (7): PDPL_GRACE_DAYS, AuthenticatedUser, JwtCookieStrategy, JwtPayload, requestPathOf(), Inject, Injectable
+### Community 28 - "JwtCookieStrategy"
+Cohesion: 0.25
+Nodes (4): JwtCookieStrategy, requestPathOf(), Inject, Injectable
 
 ### Community 29 - "fetcher"
-Cohesion: 0.02
-Nodes (84): FollowButton(), FollowButtonProps, HostPayoutReceipt(), Props, PlayerProfileSheet(), PomResultsSheet(), PomResultsSheetProps, PostMatchSection() (+76 more)
+Cohesion: 0.04
+Nodes (52): FollowButton(), FollowButtonProps, HostPayoutReceipt(), Props, PlayerProfileSheet(), BlockDtoApi, BlockStatusApi, useBlockActions() (+44 more)
 
 ### Community 30 - "Auth Login Revamp — Gate 1 Product Spec (2026-09-17)"
 Cohesion: 0.07
 Nodes (23): Auth Login Revamp — Gate 0 Retrospective (2026-09-17), Decision, F1 — CRITICAL: new-user signup requires a SECOND OTP (both channels), F2 — CRITICAL: "back from OTP clears the field" is NOT fixed on real devices, F3 — IMPORTANT: channel switch affordance is invisible, F4 — MINOR: verify "Contact support" is dead UI, Findings, Recent auth-flow commit train (what we keep re-touching) (+15 more)
 
-### Community 31 - "PartnerController"
-Cohesion: 0.07
-Nodes (17): CreatePitchDto, ApiProperty, IsIn, IsNumber, IsString, Min, PartnerController, Body (+9 more)
+### Community 31 - "CurrentUser"
+Cohesion: 0.15
+Nodes (12): CurrentUser, PartnerController, Body, Controller, Delete, Get, Param, Patch (+4 more)
 
-### Community 32 - "index.ts"
+### Community 32 - "api-adapter.ts"
 Cohesion: 0.04
-Nodes (40): BottomSheet(), BottomSheetProps, AttendanceSheet(), AttendanceSheetProps, CancelMatchSheet(), CancelMatchSheetProps, ChatSheet(), ChatSheetProps (+32 more)
+Nodes (76): groupDiscussions(), MessagesPage(), isVotingOpen(), MyGamesPage(), mockStore, navState, useUserState, DiscussionCard() (+68 more)
 
 ### Community 33 - "apiErrorToMessage"
 Cohesion: 0.05
@@ -1294,16 +1269,16 @@ Cohesion: 0.05
 Nodes (46): metadata, LanguageToggle(), AdminI18nProvider(), MESSAGES, ADMIN_LOCALE_KEY, ADMIN_LOCALES, AdminLocale, applyDocumentLocale() (+38 more)
 
 ### Community 35 - "verify/page.tsx"
-Cohesion: 0.22
-Nodes (23): LoginPage(), normalizeDigits(), VerifyContent(), DevLoginBar(), DevLoginBarInner(), useSendEmailOtp(), useSendOtp(), useVerifyEmailOtp() (+15 more)
+Cohesion: 0.04
+Nodes (76): CompleteProfilePage(), FIELD_ERROR_KINDS, LoginPage(), normalizeDigits(), VerifyContent(), VerifyPage(), CommunityFeedPage(), SettingsPage() (+68 more)
 
 ### Community 36 - "Cycle run23 — Gates 1–3 (single compact doc)"
 Cohesion: 0.11
 Nodes (16): Classification, Cycle run23 — Gate 0 Retrospective (2026-08-31T20:15Z, run #23), Full-stack connectivity audit (findings → board), Proceed to Gate 1? YES — two small vertical slices, both finishable in budget., Recent commit pattern (last 15), Scope touched this cycle, Feature — Cycle Status (run23-fresh-migrate-verbs-en-offline), API JSON shapes (+8 more)
 
-### Community 37 - "AdminPitchesController"
-Cohesion: 0.17
-Nodes (12): AdminPitchesController, AdminSlotsController, Body, Controller, Delete, Get, Param, Patch (+4 more)
+### Community 37 - "CreateSlotDto"
+Cohesion: 0.14
+Nodes (13): AdminPitchesController, AdminSlotsController, Body, Controller, Delete, Get, Param, Patch (+5 more)
 
 ### Community 38 - "FollowsService"
 Cohesion: 0.12
@@ -1317,17 +1292,17 @@ Nodes (14): Area audit (what we touch), DECISIONS.md check (owner-standards doct
 Cohesion: 0.05
 Nodes (37): devDependencies, drizzle-kit, eslint, jest, @nestjs/cli, @nestjs/schematics, @nestjs/testing, ts-jest (+29 more)
 
-### Community 41 - "auth.controller.ts"
-Cohesion: 0.08
-Nodes (21): DevLoginDto, ApiProperty, ApiPropertyOptional, IsIn, IsOptional, IsPhoneNumber, SendOtpDto, ApiProperty (+13 more)
+### Community 41 - "auth.service.ts"
+Cohesion: 0.06
+Nodes (35): HANDLE_MAX_LENGTH, HandleLikeRow, PgCodedError, pgUniqueViolationCode(), pickFreeHandle(), slugifyHandle(), DB, SURFACE_ROLES (+27 more)
 
-### Community 42 - "profile/page.tsx"
+### Community 42 - "fetcher.ts"
 Cohesion: 0.03
-Nodes (85): PersonalInfoPage(), POSITIONS, ProfilePage(), AppBar(), AppBarProps, ChangePhoneSheet(), ChangePhoneSheetProps, ChangePhoneStep (+77 more)
+Nodes (92): PersonalInfoPage(), POSITIONS, ProfilePage(), AuthBootstrap(), AuthGuard(), AvatarUpload(), onFile(), ChangePhoneSheet() (+84 more)
 
 ### Community 43 - "devDependencies"
-Cohesion: 0.13
-Nodes (15): devDependencies, autoprefixer, lint-staged, @testing-library/jest-dom, @types/node, @types/react, typescript, vitest (+7 more)
+Cohesion: 0.05
+Nodes (41): devDependencies, autoprefixer, eslint, eslint-config-next, husky, jsdom, lint-staged, postcss (+33 more)
 
 ### Community 44 - "PWA offline URL restore — Cycle Retrospective (Gate 0)"
 Cohesion: 0.14
@@ -1337,9 +1312,9 @@ Nodes (11): Area audit (what this cycle touches), Gate 0 verdict, PWA offline UR
 Cohesion: 0.09
 Nodes (19): ListTransactionsDto, ApiPropertyOptional, IsIn, IsInt, IsOptional, IsString, Max, MaxLength (+11 more)
 
-### Community 46 - "email-otp.service.ts"
-Cohesion: 0.10
-Nodes (16): assertNoSecrets(), deliveryUnavailable(), maskEmail(), maskPhone(), BrevoService, parseFromAddress(), Injectable, DB (+8 more)
+### Community 46 - "auth.module.ts"
+Cohesion: 0.08
+Nodes (20): assertNoSecrets(), deliveryUnavailable(), maskEmail(), maskPhone(), BrevoService, parseFromAddress(), Injectable, DB (+12 more)
 
 ### Community 47 - "Gate 1 — Product Spec: Play Screen Fixes & Player of the Match"
 Cohesion: 0.08
@@ -1355,7 +1330,7 @@ Nodes (20): DisputeDetailPage(), failureCopy(), reopen(), resolve(), saveEdit(),
 
 ### Community 50 - "main.ts"
 Cohesion: 0.08
-Nodes (25): AppModule, Module, AllExceptionsFilter, assertBootstrapSecrets(), BootstrapSecretCheck, isPlaceholderSecret(), PLACEHOLDER_MARKERS, resolveTrustProxyConfig() (+17 more)
+Nodes (20): AppModule, Module, AllExceptionsFilter, assertMoyasarLiveKeySafety(), assertBootstrapSecrets(), BootstrapSecretCheck, isPlaceholderSecret(), PLACEHOLDER_MARKERS (+12 more)
 
 ### Community 51 - "ListVenueReviewsDto"
 Cohesion: 0.07
@@ -1393,17 +1368,17 @@ Nodes (18): Context restored, CRITICAL (→ board, NOT built this run), fix:feat
 Cohesion: 0.10
 Nodes (18): Area under audit, Contract audit of the DM send path, Proceed, Recent commits (context), Run #7 — Gate 0 Retrospective: DM send idempotency (P1-11), Schema diff vs match_messages, Tech-debt classification, Run #7 — Cycle Status: DM send idempotency (P1-11) (+10 more)
 
-### Community 60 - "auth.module.ts"
-Cohesion: 0.07
-Nodes (21): CaptchaModule, Module, Injectable, TurnstileService, CfgStub, VerifyCaptchaOptions, verifyCaptchaOrThrow(), EmailAuthController (+13 more)
+### Community 60 - "TurnstileService"
+Cohesion: 0.08
+Nodes (16): CaptchaModule, Module, Injectable, TurnstileService, CfgStub, VerifyCaptchaOptions, verifyCaptchaOrThrow(), ROUTES (+8 more)
 
 ### Community 61 - "(main)/reports/page.tsx"
-Cohesion: 0.12
-Nodes (14): DISPUTE_STATUS_STYLE, ReportsPage(), STATUS_STYLE, useMyDisputes(), useMyReports(), DISPUTE_LIFECYCLE_KEYS, disputeLifecycleKey(), DisputeLifecycleStatus (+6 more)
+Cohesion: 0.11
+Nodes (15): DISPUTE_STATUS_STYLE, ReportsPage(), STATUS_STYLE, useMyDisputes(), MyReportApi, useMyReports(), DISPUTE_LIFECYCLE_KEYS, disputeLifecycleKey() (+7 more)
 
-### Community 62 - "api-adapter.ts"
-Cohesion: 0.03
-Nodes (93): mockStore, navState, useUserState, DateTimeOverlayInput(), DateTimeOverlayInputProps, HostMatchForm(), REPEAT_OPTIONS, Format (+85 more)
+### Community 62 - "HostMatchForm.tsx"
+Cohesion: 0.04
+Nodes (53): DateTimeOverlayInput(), DateTimeOverlayInputProps, HostMatchForm(), REPEAT_OPTIONS, Format, FORMAT_OPTIONS, GENDER_I18N_MAP, GENDER_OPTIONS (+45 more)
 
 ### Community 63 - "Run #19 — Gate 0 Retrospective (15:16Z, Aug 30 2026)"
 Cohesion: 0.12
@@ -1458,7 +1433,7 @@ Cohesion: 0.18
 Nodes (11): 0. Shared types, 2.1 `formatDateSection` helper, 2.2 `MatchDateSections` component, 2.3 `play/page.tsx` state contract, 2. Track B — Play screen rich first-look, 5. i18n key contract (both locales — full additions), 6. Contract verification checklist (run at Gate 3 → 4), `ar.json` (+3 more)
 
 ### Community 76 - "AuthController"
-Cohesion: 0.16
+Cohesion: 0.15
 Nodes (15): AuthController, ApiBadRequestResponse, ApiCookieAuth, ApiOkResponse, ApiOperation, ApiTags, Body, Controller (+7 more)
 
 ### Community 77 - "Factory Run #177 — 2026-10-30T01:20Z (UTC)"
@@ -1570,12 +1545,12 @@ Cohesion: 0.11
 Nodes (17): name, private, scripts, build, build-deploy, db:enable-postgis, db:generate, db:migrate (+9 more)
 
 ### Community 104 - "useConversations.ts"
-Cohesion: 0.05
-Nodes (46): ConversationApi, ConversationCreatedApi, ConversationsResponse, ConversationSummary, isNetworkOnline(), mapMessage(), mergePersonalMessages(), MessageApi (+38 more)
+Cohesion: 0.06
+Nodes (44): ConversationApi, ConversationCreatedApi, ConversationsResponse, ConversationSummary, isNetworkOnline(), mapMessage(), mergePersonalMessages(), MessageApi (+36 more)
 
 ### Community 105 - "classifyError"
 Cohesion: 0.04
-Nodes (76): AMENITY_ICONS, AMENITY_LABEL_KEYS, amenityLabel(), ClubPage(), formatDateLabel(), groupDiscussions(), MessagesPage(), isVotingOpen() (+68 more)
+Nodes (46): MatchChatPage(), ConversationPage(), getDateGroup(), groupMessages(), MobileFrame(), MobileFrameProps, RouteError(), AppealSheet() (+38 more)
 
 ### Community 106 - "Gate 3 — Program design (contracts)"
 Cohesion: 0.08
@@ -1603,7 +1578,7 @@ Nodes (6): Contract verification checklist (Gate 3 — explicit), Gate 0 — Ret
 
 ### Community 112 - "useMessages.ts"
 Cohesion: 0.04
-Nodes (59): RealtimeBanner(), discardOfflineMessage(), DiscussionsResponse, enqueueOfflineMessage(), FlushListener, flushListeners, flushOfflineQueue(), getOfflineQueueCount() (+51 more)
+Nodes (57): RealtimeBanner(), discardOfflineMessage(), DiscussionsResponse, enqueueOfflineMessage(), FlushListener, flushListeners, flushOfflineQueue(), getOfflineQueueCount() (+49 more)
 
 ### Community 113 - "Factory Run #45 — 2026-09-08T15:22Z (scheduled cron, review+board cycle)"
 Cohesion: 0.13
@@ -1766,8 +1741,8 @@ Cohesion: 0.20
 Nodes (9): Blockers & decisions, Board changes, Built this run, Factory Run #104 — 2026-10-05T10:20Z, Findings (GLM reviewers + self, merged), Next-run recommendation (#105; rotation 105%4=1 → API lane), Preflight, Previous-run verification (run #103 claims ≠ facts — Reviewer B) (+1 more)
 
 ### Community 156 - "app.module.ts"
-Cohesion: 0.05
-Nodes (50): buildPoolOptions(), DatabaseModule, Global, Module, ActivitiesModule, Module, AdminModule, Module (+42 more)
+Cohesion: 0.07
+Nodes (35): buildPoolOptions(), DatabaseModule, Global, Module, ActivitiesModule, Module, AdminModule, Module (+27 more)
 
 ### Community 157 - "Plan: Match Lifecycle & POM Voting UX"
 Cohesion: 0.25
@@ -1826,7 +1801,7 @@ Cohesion: 0.12
 Nodes (13): Context, Decision, Reviewer-merged findings this cycle (both zai glm-5.3-flash; 158s / 368s), Run #42 — Gate 0 Retrospective (admin connection-state UX), Tech-debt observations, Admin Connection-State UX — Cycle Status, Contracts (Gate 3), Files changed (+5 more)
 
 ### Community 172 - "ListSettlementsDto"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (19): ListSettlementsDto, ApiPropertyOptional, IsIn, IsInt, IsOptional, IsString, Max, MaxLength (+11 more)
 
 ### Community 173 - "Factory Run #42 — 2026-09-08T01:19Z (cron)"
@@ -2310,8 +2285,8 @@ Cohesion: 0.25
 Nodes (8): Gate 1 — Product Spec: Admin & Partner Console UX Overhaul, IN SCOPE, Open questions for Gate 2, OUT OF SCOPE, Problem statement, Risks, Scope boundaries, Success criteria
 
 ### Community 311 - "UpdateProfileDto"
-Cohesion: 0.10
-Nodes (16): IsManagedAvatarUrlConstraint, isValidManagedAvatarUrl(), ValidatorConstraint, ApiPropertyOptional, IsIn, IsNumber, IsOptional, IsString (+8 more)
+Cohesion: 0.11
+Nodes (15): IsManagedAvatarUrlConstraint, isValidManagedAvatarUrl(), ValidatorConstraint, ApiPropertyOptional, IsIn, IsNumber, IsOptional, IsString (+7 more)
 
 ### Community 312 - "Gate 3 — Program Design (compact, contract-locked)"
 Cohesion: 0.25
@@ -2332,6 +2307,10 @@ Nodes (9): 2.1 RBAC (`lib/rbac.ts`) — exact final state, 2.2 Shell (RTL), 2.3 
 ### Community 319 - "Cycle: PWA Persisted Query Cache (offline-first cold start) — Gate 0 Retro"
 Cohesion: 0.15
 Nodes (10): Current state audit (evidence), Cycle: PWA Persisted Query Cache (offline-first cold start) — Gate 0 Retro, Decision, Findings (CRITICAL/IMPORTANT/MINOR), Tech debt / fix:feat ratio, Cycle: PWA Persisted Query Cache — Status, Gate 1 — Product Spec, Gate 2 — Architecture (delta only) (+2 more)
+
+### Community 320 - "UsersService"
+Cohesion: 0.07
+Nodes (7): RETURNED_ROW, Opts, Cron, Injectable, UsersScheduler, Injectable, UsersService
 
 ### Community 321 - "User stories"
 Cohesion: 0.50
@@ -2470,8 +2449,8 @@ Cohesion: 0.17
 Nodes (11): Blockers & decisions (CEO queue — unchanged ownership), Board changes, Built this run (slices, commits, verification evidence), Factory Run #39 — 2026-09-07T01:18Z (real UTC; cron slot 01:15), Findings (reviewers + self, merged; every claim re-verified before boarding — reviewer claims ≠ facts), Mirror note, Next-run recommendation (run #40), Preflight (+3 more)
 
 ### Community 453 - "OtpStoreService"
-Cohesion: 0.12
-Nodes (6): assertSurfaceRole(), OTP_KEY(), Inject, OtpStoreService, Inject, Injectable
+Cohesion: 0.06
+Nodes (15): otpMatches(), Row, UPDATED_ROW, assertSurfaceRole(), AuthService, Inject, Injectable, OTP_KEY() (+7 more)
 
 ### Community 454 - "Run #28 — Push categories + install-triggered push enablement (Gate 0)"
 Cohesion: 0.22
@@ -2659,7 +2638,7 @@ Nodes (8): Gate 0 — Retro (audit of the push surface this cycle touches), Gate
 
 ### Community 510 - "notifications.service.ts"
 Cohesion: 0.04
-Nodes (45): NotificationCategory, push_subscriptions, venue_reviews, Harness, makeHarness(), RecordedCall, sqlText(), promotion (+37 more)
+Nodes (38): NotificationCategory, push_subscriptions, Harness, makeHarness(), RecordedCall, sqlText(), makeService(), mutesSeenForCategory() (+30 more)
 
 ### Community 511 - "Factory Run #43 — 2026-09-08T10:17Z"
 Cohesion: 0.20
@@ -2922,8 +2901,8 @@ Cohesion: 0.20
 Nodes (9): Blockers & decisions, Board changes, Built this run (commits, verification evidence), Factory Run #59 — 2026-09-18 (started 10:25:54Z, killed ~11:24Z, completed 15:47Z by interactive recovery), Findings (inherited + verified), Next-run recommendation, Preflight (recovery), Previous-run verification (+1 more)
 
 ### Community 591 - "[locale]/layout.tsx"
-Cohesion: 0.14
-Nodes (11): locales, outfit, tajawal, viewport, ChunkLoadErrorHandler(), PushNavHandler(), usePushNav(), InstallPrompt() (+3 more)
+Cohesion: 0.15
+Nodes (10): locales, outfit, tajawal, viewport, ChunkLoadErrorHandler(), PushNavHandler(), usePushNav(), IntlClientProvider() (+2 more)
 
 ### Community 592 - "Factory Run #59 — Gate 0 Retro & Cycle Docs (rotation: DB & Infra, 59%4=3)"
 Cohesion: 0.22
@@ -3162,7 +3141,7 @@ Cohesion: 0.25
 Nodes (7): Admin state check (Phase 3.5 step-0, 2026-09-28 ~01:25Z), Audit of the touched area (apps/api/src/modules/admin/settings*), Baseline, Findings classification, Reviewer evidence feeding this cycle, Run #82 — Gate 0 Retrospective (P2-115 settings validation + audit), Verdict
 
 ### Community 658 - "WalletController"
-Cohesion: 0.17
+Cohesion: 0.18
 Nodes (15): ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags, Body, Controller, Get (+7 more)
 
 ### Community 659 - "Run #95 — Program Design (Gates 1-3 compact)"
@@ -3357,9 +3336,9 @@ Nodes (12): Blockers & decisions, Board changes, Built this run, Factory Run #12
 Cohesion: 0.22
 Nodes (8): Blockers & decisions, Board changes, Built this run (slices, commits, verification evidence), Factory Run #109 — 2026-10-07T01:18Z (API lane, 109%4=1), Findings (GLM reviewers + self, merged, evidence-cited), Next-run recommendation (#110, Oct 7 10:15Z? — 110%4=2 → Admin lane), Preflight, Sentry / error-log triage (Phase 1.6)
 
-### Community 711 - "conversations.controller.ts"
-Cohesion: 0.09
-Nodes (21): ParseUuidShapePipe, Injectable, CreateConversationDto, ApiProperty, IsNotEmpty, IsString, IsUUID, ListConversationsQueryDto (+13 more)
+### Community 711 - "conversations.service.ts"
+Cohesion: 0.12
+Nodes (19): conversation_participants, conversations, user_blocks, Conversation, ConversationParticipantView, ConversationSummary, DB, PersonalMessage (+11 more)
 
 ### Community 712 - "Factory Run #123 — 2026-10-11T16:16Z (started 15:16Z, finished ~16:30Z)"
 Cohesion: 0.15
@@ -3413,7 +3392,7 @@ Nodes (5): Analysis (analyst before architect), Options, Recommendation, Run #98
 Cohesion: 0.17
 Nodes (11): ADMIN STATE CHECK (Phase 3.5 step 0 — 11:06Z), API, DataTable (additive props — zero impact on 7 existing consumers), Gate 0 retro (area audit), Gate 1 — Product (compact), Gate 2 — Architecture (compact), Gate 3 checklist (explicit), Gate 3 — Exact contracts (+3 more)
 
-### Community 725 - "disputes.controller.ts"
+### Community 725 - "ResolveDisputeDto"
 Cohesion: 0.07
 Nodes (31): AdminDisputesController, Body, Controller, Get, Param, Patch, Post, Query (+23 more)
 
@@ -3513,9 +3492,9 @@ Nodes (4): Gate 0 — Retrospective (2026-10-07), Gate 4 slices, Gates 1-3 (comp
 Cohesion: 0.22
 Nodes (8): Blockers & decisions, Board changes, Built this run, Factory Run #111 — 2026-10-07T15:19Z, Findings (delegated reviewers + parent, merged, evidence-cited), Next-run recommendation (#112, 20:15Z — 112%4=0 → PWA lane), Preflight, Sentry / error-log triage (Phase 1.6)
 
-### Community 761 - "RealtimeBanner.test.tsx"
-Cohesion: 0.29
-Nodes (4): connectMock, disconnectMock, Handler, handlers
+### Community 761 - "GetMatchesDto"
+Cohesion: 0.10
+Nodes (17): GENDER_QUERY_VALUES, GenderQuery, GetMatchesDto, normalizeGenderRule(), NOTE: 'women' is checked before 'men' — not because equality matching needs, TIME_WINDOW_KEYS, TIME_WINDOWS, TimeWindowKey (+9 more)
 
 ### Community 762 - "Contracts (Gate 3 checklist)"
 Cohesion: 0.12
@@ -3546,16 +3525,16 @@ Cohesion: 0.09
 Nodes (20): Picks, Retro — what the last cycles left behind, Run #149 — Gate 0 Retro + Cycle Docs (P2-227 + P2-225), Run #149 — Cycle Status, Exact API shapes (unchanged — this is a serialization fix, not a contract change), Exact API/WS shapes, i18n, i18n contract (+12 more)
 
 ### Community 769 - "ListAuditDto"
-Cohesion: 0.06
-Nodes (26): AdminAuditController, Controller, Get, Query, Throttle, UseGuards, AdminAuditListService, populatedRow (+18 more)
+Cohesion: 0.05
+Nodes (33): AdminAuditController, Controller, Get, Query, Throttle, UseGuards, dialect, makeDb() (+25 more)
 
 ### Community 770 - "Factory Run #127 — 2026-10-13T01:17Z"
 Cohesion: 0.14
 Nodes (13): Blockers & decisions, Board changes, Board pressure, Built this run (PR #121 → squash `f9937fb`), Factory Run #127 — 2026-10-13T01:17Z, Findings (GLM reviewers + parent self-review, merged, evidence-cited), LANES SHIFT PLAN (roster: koralink-team-lanes skill), Next-run recommendation (#128, ~06:15Z — 128%4=0 → PWA lane) (+5 more)
 
-### Community 771 - "SlotPicker.tsx"
-Cohesion: 0.16
-Nodes (10): SlotPicker(), DatePicker(), DatePickerProps, isSameDay(), riyadhDateKey(), riyadhTimeNow(), dayKeyAfter(), FIXED_NOW (+2 more)
+### Community 771 - "wallet.service.ts"
+Cohesion: 0.13
+Nodes (10): ReferenceType, TransactionType, DB, isUniqueViolation(), LedgerEntryDto, ReplayResult, RowPicker, Inject (+2 more)
 
 ### Community 773 - "host-offline.test.ts"
 Cohesion: 0.33
@@ -3621,9 +3600,9 @@ Nodes (11): Blockers & decisions, Board changes, Built this run, Factory Run #18
 Cohesion: 0.22
 Nodes (7): Gate 0 — Retro (area audit), Gate 1 — Product spec, Gate 2 — Architecture, Gate 3 — Contract (exact shapes), Run #117 — P1-55 Venue Reviews (booking-verified stars+text) — Gates 0–3, Verification plan, Run #117 — Cycle Status
 
-### Community 792 - "auth.service.ts"
-Cohesion: 0.06
-Nodes (22): otpMatches(), HANDLE_MAX_LENGTH, HandleLikeRow, PgCodedError, pgUniqueViolationCode(), pickFreeHandle(), slugifyHandle(), Row (+14 more)
+### Community 792 - "cors-origin.ts"
+Cohesion: 0.22
+Nodes (13): CORS_DENY_MESSAGE, CORS_PROBE_BLOCKED_PREFIX, corsDenyMessage(), isProbeShapedOrigin(), isSentryDroppedCorsProbe(), normalizeOrigin(), originAllowed(), RFC-2606 (+5 more)
 
 ### Community 793 - "Factory Run #122 — Cycle Docs (ADMIN lane, 122%4=2)"
 Cohesion: 0.40
@@ -3715,7 +3694,7 @@ Nodes (12): Blockers & decisions (CEO lane — surfaced, NOT built), Board chang
 
 ### Community 819 - "app.gateway.ts"
 Cohesion: 0.04
-Nodes (31): ConversationsService, Injectable, AppGateway, AuthenticatedSocket, DB, FakeSocket, isUuidShape(), normalizeClientMessageId() (+23 more)
+Nodes (37): match_messages, ConversationsService, Injectable, AppGateway, AuthenticatedSocket, DB, FakeSocket, isUuidShape() (+29 more)
 
 ### Community 821 - "Run #133 — P2-185: WS handshake CORS — reject at upgrade time (allowRequest)"
 Cohesion: 0.33
@@ -3751,7 +3730,7 @@ Nodes (19): Admin state check, DECISIONS.md ledger read (Gate 0 supremacy), Prem
 
 ### Community 829 - "PlatformSettingsService"
 Cohesion: 0.05
-Nodes (27): app_settings, AdminSettingsService, DB, KNOWN_SETTINGS, SettingKey, SettingSpec, Injectable, Inject (+19 more)
+Nodes (33): app_settings, ApiProperty, IsDefined, UpdateSettingDto, AdminSettingsController, Body, Controller, Get (+25 more)
 
 ### Community 830 - "Factory Run #202 — 2026-11-12T01:20Z"
 Cohesion: 0.17
@@ -3770,8 +3749,8 @@ Cohesion: 0.17
 Nodes (11): Addendum — second-slice decision (same run, post-report), Blockers & decisions, Board changes, Built this run (slices, commits, verification evidence), Factory Run #141 — 2026-10-17T15:17Z, Findings (GLM reviewers + self + PR-Agent, merged, evidence-cited), Hex lane: DRIFT api_exc_total 277→279 (run's own documented pay() try/catch — boarded P2-212, Next-run recommendation (+3 more)
 
 ### Community 834 - "usePwaInstall.ts"
-Cohesion: 0.19
-Nodes (11): InstallLanding(), InstallLandingGuard(), BeforeInstallPromptEvent, classifyPlatform(), hasAnyKey(), LEGACY_EVIDENCE_KEYS, PwaPlatform, readDismissedAt() (+3 more)
+Cohesion: 0.22
+Nodes (13): Portal(), InstallLanding(), InstallLandingGuard(), InstallPrompt(), WelcomeCheckpoint(), BeforeInstallPromptEvent, classifyPlatform(), hasAnyKey() (+5 more)
 
 ### Community 835 - "Factory Run #168 — 2026-10-27T01:16Z"
 Cohesion: 0.13
@@ -3814,8 +3793,8 @@ Cohesion: 0.17
 Nodes (11): Blockers & decisions, Board changes, Built this run, Factory Run #148 — 2026-10-20T01:16Z (completed ~03:00Z), Findings (Reviewer A + Reviewer B + PR-Agent, merged, evidence-cited), Hex lane, Next-run recommendation (#149, 149%4=1 → API modules rotation), Preflight (+3 more)
 
 ### Community 846 - "MailerUsersService"
-Cohesion: 0.10
-Nodes (19): MailerController, ApiOperation, ApiTags, Body, Controller, Get, HttpCode, Patch (+11 more)
+Cohesion: 0.08
+Nodes (24): SetEmailDto, ApiProperty, IsEmail, IsString, MaxLength, MailerController, ApiOperation, ApiTags (+16 more)
 
 ### Community 847 - "Factory Run #150 — 2026-10-20T15:19Z"
 Cohesion: 0.20
@@ -3890,16 +3869,16 @@ Cohesion: 0.11
 Nodes (17): Blockers & decisions, Board changes, Board pressure, Built this run, Factory Run #179 — 2026-10-30T15:19Z, Findings (GLM A+B + parent, merged, evidence-cited), Hex lane, Item 1 — P2-286: settlements CSV carries paidAt + paidBy (PR #200, squash `b12c9a1`) (+9 more)
 
 ### Community 868 - "RescheduleSheet.tsx"
-Cohesion: 0.16
-Nodes (16): SlotPickerProps, RescheduleSheet(), RescheduleSheetProps, PITCH_SLOTS_BASE_KEY, PitchSlot, PitchSlotApi, pitchSlotsQueryKey(), usePitchSlots() (+8 more)
+Cohesion: 0.07
+Nodes (34): SlotPicker(), SlotPickerProps, DatePicker(), DatePickerProps, isSameDay(), RescheduleSheet(), RescheduleSheetProps, PITCH_SLOTS_BASE_KEY (+26 more)
 
 ### Community 869 - "Factory Run #157 — 2026-10-23T01:16Z (fire 01:15Z)"
 Cohesion: 0.18
 Nodes (10): Blockers & decisions, Board changes (added/promoted/demoted/completed), Built this run (slices, commits, verification evidence), Factory Run #157 — 2026-10-23T01:16Z (fire 01:15Z), Findings (GLM reviewers + self, merged, evidence-cited), Next-run recommendation (#158 — PWA rotation 158 % 4 = 2 → wait: 158%4=2 = Admin lane), Preflight, Previous-run verification (+2 more)
 
 ### Community 870 - "mailer.service.ts"
-Cohesion: 0.11
-Nodes (23): EMAIL_ACTIVITY_VERBS, MAIL_DETAIL_LABELS, MAIL_TEMPLATES, mailBrand(), MailCopy, mailFooter(), MailLocale, MailTemplateKey (+15 more)
+Cohesion: 0.10
+Nodes (25): Inject, Optional, EMAIL_ACTIVITY_VERBS, MAIL_DETAIL_LABELS, MAIL_TEMPLATES, mailBrand(), MailCopy, mailFooter() (+17 more)
 
 ### Community 873 - "Factory Run #154 — 2026-10-22T02:50Z"
 Cohesion: 0.22
@@ -3918,12 +3897,12 @@ Cohesion: 0.12
 Nodes (15): Blockers & decisions (CEO lane — surfaced, NOT built), Board changes, Built this run (slices, commits, verification evidence), Factory Run #161 — 2026-10-24T10:16Z, Findings (GLM + self, merged, evidence-cited), LANES SHIFT PLAN (roster: koralink-team-lanes skill), Next-run recommendation (#162 — 162 % 4 = 2 → Admin lane), OS research (Phase 1.7) (+7 more)
 
 ### Community 877 - "partner.controller.ts"
-Cohesion: 0.06
-Nodes (34): Role, Roles(), ROLES_KEY, RolesGuard, Injectable, CreateVenueDto, ApiProperty, IsString (+26 more)
+Cohesion: 0.05
+Nodes (40): Role, Roles(), ROLES_KEY, RolesGuard, Injectable, CreatePitchDto, ApiProperty, IsIn (+32 more)
 
 ### Community 878 - "UsersController"
-Cohesion: 0.11
-Nodes (21): ApiBadRequestResponse, ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags, Body, Controller (+13 more)
+Cohesion: 0.12
+Nodes (22): ApiBadRequestResponse, ApiCookieAuth, ApiCreatedResponse, ApiOkResponse, ApiOperation, ApiTags, Body, Controller (+14 more)
 
 ### Community 879 - "Run #210 — 2026-11-16T01:16Z (cron slot 01:15 UTC)"
 Cohesion: 0.13
@@ -3931,7 +3910,7 @@ Nodes (14): Blockers & decisions, Board changes, Built this run (slices, commits
 
 ### Community 880 - "ListReportsDto"
 Cohesion: 0.05
-Nodes (37): ListReportsDto, ApiPropertyOptional, IsIn, IsInt, IsOptional, Max, Min, Type (+29 more)
+Nodes (39): ListReportsDto, ApiPropertyOptional, IsIn, IsInt, IsOptional, Max, Min, Type (+31 more)
 
 ### Community 881 - "Run #153 — Program Design (Gates 1-3 compact)"
 Cohesion: 0.29
@@ -4103,7 +4082,7 @@ Nodes (5): Admin state check (mandatory — candidates touched admin surface), F
 
 ### Community 925 - "schema.ts"
 Cohesion: 0.02
-Nodes (119): activities, activitiesRelations, activityVerbEnum, audit_logs, auditLogsRelations, bookingModeEnum, conversation_participants, conversationParticipantsRelations (+111 more)
+Nodes (143): PDPL_GRACE_DAYS, activities, activitiesRelations, activityVerbEnum, audit_logs, auditLogsRelations, bookingModeEnum, conversationParticipantsRelations (+135 more)
 
 ### Community 926 - "Factory Run #169 — 2026-10-27T10:17Z (UTC)"
 Cohesion: 0.15
@@ -4158,7 +4137,7 @@ Cohesion: 0.22
 Nodes (8): Audit of the area touched this run, Decision: proceed to Gate 4 via compact Gates 1-3 (autonomous mode), DECISIONS.md consulted (Gate-0 supremacy), Findings → cascade, Full-stack connectivity audit, Recent-commit pattern, Run #176 — Gate 0 Retrospective (PWA screens lane, 176 % 4 = 0), Scope of this cycle
 
 ### Community 941 - "venues/venues.service.ts"
-Cohesion: 0.13
+Cohesion: 0.15
 Nodes (9): venue_favorites, FavRow, makeService(), makeVenues(), DB, FavoriteMutationResult, NearbyVenueRow, ReviewMutationResult (+1 more)
 
 ### Community 942 - "Factory Run #183 — 2026-11-03T15-17Z"
@@ -4218,16 +4197,16 @@ Cohesion: 0.29
 Nodes (10): LocaleSync(), AppLocale, localeFromPath(), navigatePreservingLocale(), normalizeLocale(), persistLocale(), readPersistedLocale(), mockStoreState (+2 more)
 
 ### Community 956 - "useAppStore"
-Cohesion: 0.03
-Nodes (101): ClubsContent(), ClubsPage(), FILTER_KEYS, FILTER_LABEL_MAP, FilterKey, favIdsFixture, toggleMutate, venueFixture (+93 more)
+Cohesion: 0.04
+Nodes (71): AMENITY_ICONS, AMENITY_LABEL_KEYS, amenityLabel(), ClubPage(), formatDateLabel(), ClubsContent(), ClubsPage(), FILTER_KEYS (+63 more)
 
 ### Community 957 - "Settlement void path — Gate 0 Retrospective (run #195, 2026-11-08)"
 Cohesion: 0.20
 Nodes (8): ADMIN STATE CHECK (mandatory), Prior-commit audit (since run #194, 1846a43), Settlement void path — Gate 0 Retrospective (run #195, 2026-11-08), Standing decisions honored, Tech-debt scan of the exact area to touch (settlements), Trigger, Verdict, Settlement void — Cycle Status
 
 ### Community 958 - ""matches""
-Cohesion: 0.05
-Nodes (36): "matches", "public"."pitches", "match_votes", "public"."matches", "public"."pitches", "public"."users", "public"."users", ListPitchesDto (+28 more)
+Cohesion: 0.06
+Nodes (31): "matches", "public"."pitches", "match_votes", "public"."matches", "public"."pitches", "public"."users", "public"."users", ListPitchesDto (+23 more)
 
 ### Community 959 - "Run #213 — API modules lane (213 % 4 = 1)"
 Cohesion: 0.22
@@ -4246,7 +4225,7 @@ Cohesion: 0.15
 Nodes (12): Blockers & decisions, Board changes, Built this run, Factory Run #199 — 2026-11-10T15:16Z, Findings (GLM + self, merged, evidence-cited), Item 1 — P2-337 partner-earnings settlement-status breakdown (PR #236, squash `87bf042`), Item 2 — P2-336 (re-scoped) reviews rating filter + sort (PR #237, squash `17439f4`), Next-run recommendation (#200 — 200%4=0 → PWA screens lane) (+4 more)
 
 ### Community 966 - "uuid-param.pipe.ts"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (15): AdminAuthGuard, Injectable, Injectable, UuidParamPipe, CONTROLLERS, UUID_SHAPE, UUID_SHAPE_MSG, GenerateSettlementsDto (+7 more)
 
 ### Community 967 - "Run #189 — Program Design (Gates 1–3 compact)"
@@ -4274,7 +4253,7 @@ Cohesion: 0.14
 Nodes (13): Blockers & decisions, Board changes, Built this run, Factory Run #190 — 2026-11-06T01:16Z, Findings (GLM reviewers + parent, merged, evidence-cited), Hex lane, Next-run recommendation (#191 — 191%4=3 → **DB & Infra lane**), Pitfalls promoted (for future runs) (+5 more)
 
 ### Community 973 - "wallet.controller.ts"
-Cohesion: 0.12
+Cohesion: 0.10
 Nodes (13): ApiProperty, IsNotEmpty, IsString, IsUUID, VerifyTopupDto, ApiPropertyOptional, IsInt, IsISO8601 (+5 more)
 
 ### Community 974 - "Program Design — P2-332 refund window 4h → 12h (run #202)"
@@ -4309,9 +4288,9 @@ Nodes (3): CONTROLLER, SERVICE, SRC
 Cohesion: 0.40
 Nodes (4): Gate 0 — Retro (area audited: wallet/top-up PWA surface + hex + Sentry triage), Gates 1-3 — Compact program design (P2-289 top-up amount UX), Run #180 Cycle — 00 Retro + Program Design (PWA screens lane), Verification evidence (this cycle)
 
-### Community 982 - "ListDisputesDto"
-Cohesion: 0.15
-Nodes (8): ListDisputesDto, ApiPropertyOptional, IsIn, IsInt, IsOptional, Max, Min, Type
+### Community 982 - "AdminDisputesService"
+Cohesion: 0.08
+Nodes (18): makeService(), mockedCredit, updateChain(), DisputesScheduler, Cron, Injectable, AdminDisputesService, makeService() (+10 more)
 
 ### Community 983 - "Factory Run #200 — 2026-11-11T01:18Z (slot 01:15 UTC)"
 Cohesion: 0.17
@@ -4334,8 +4313,8 @@ Cohesion: 0.33
 Nodes (5): Findings, Recent history in the area, Risks of the change, Run #219 — P2-382 · 00-retro (area audit), Scope
 
 ### Community 992 - "wallet.reconcile.service.spec.ts"
-Cohesion: 0.13
-Nodes (14): assertMoyasarLiveKeySafety(), listMoyasarPayments(), MOYASAR_API_BASE, MoyasarPayment, MoyasarPaymentList, makeConfig(), makeDb(), makeExpiryDb() (+6 more)
+Cohesion: 0.21
+Nodes (9): makeConfig(), makeDb(), makeExpiryDb(), makeService(), mockCapture, mockCaptureMessage, mockList, NOW (+1 more)
 
 ### Community 993 - "Run #196 — Gate 0 Retro: P2-321 chat page (re-scoped P0-class crash)"
 Cohesion: 0.22
@@ -4350,16 +4329,16 @@ Cohesion: 0.13
 Nodes (14): Blockers & decisions, Board changes, Built this run (slices, commits, live evidence), Factory Run #205 — 2026-11-13T15:18Z → 16:2xZ, Findings (GLM Reviewers A+B + parent, merged, evidence-cited), Item 1 — P1-72 follow-up: symmetric prod Swagger guard (PR #253 → `175f5d1`, MERGED + DEPLOYED), Item 2 — F4: PDPL-structured legal drafts (PR #254 → `fbe1856`, MERGED + DEPLOYED) [launch lane], Item 3 — F3: staging posture flip (env-only, worker request D-20261113-08, decision D-20261106-10) (+6 more)
 
 ### Community 999 - "WalletTopupService"
-Cohesion: 0.19
-Nodes (7): fetchMoyasarPayment(), resolveMoyasarPublishableKey(), resolveMoyasarSecretKey(), isUniqueViolation(), Inject, Injectable, WalletTopupService
+Cohesion: 0.17
+Nodes (9): fetchMoyasarPayment(), MOYASAR_API_BASE, MoyasarPayment, MoyasarPaymentList, resolveMoyasarPublishableKey(), resolveMoyasarSecretKey(), Inject, Injectable (+1 more)
 
 ### Community 1000 - "Factory Run #221 — 2026-11-21T15:17Z"
 Cohesion: 0.17
 Nodes (11): Blockers & decisions, Board changes, Built this run (slices, commits, verification evidence), Factory Run #221 — 2026-11-21T15:17Z, Findings (GLM reviewers + self, merged, evidence-cited), Next-run recommendation, Preflight, Previous-run verification (+3 more)
 
 ### Community 1001 - "wallet.topup.service.spec.ts"
-Cohesion: 0.13
-Nodes (8): MoyasarHttpError, INTENT_ROW, sarToHalalas(), ENV_OFF, ENV_ON, INTENT_ROW, mockFetch, PAID_PAYMENT
+Cohesion: 0.20
+Nodes (6): MoyasarHttpError, ENV_OFF, ENV_ON, INTENT_ROW, mockFetch, PAID_PAYMENT
 
 ### Community 1002 - "share.ts"
 Cohesion: 0.29
@@ -4381,9 +4360,9 @@ Nodes (12): Admin state check (item touches apps/admin), Findings, Recent commit
 Cohesion: 0.20
 Nodes (9): D-20261114-01 lawyer brief (docs-only), D-20261114-02 mailer port (code, PR #258), F6 rate-limit review (review-only, no code), F-item selection (D-20261113-26 rule), Gate 0 — Retro (compact), Gate 4 — verification evidence, Gates 1–3 (compact, per item), Hex lane (+1 more)
 
-### Community 1007 - "env-flags.ts"
-Cohesion: 0.25
-Nodes (7): assertEmailDelivery(), ADAPTERS, REQUIRED_BY_PROVIDER, assertEnvFlags(), isCookieSecure(), isProdLike(), isSwaggerEnabled()
+### Community 1007 - "pitches/pitches.controller.ts"
+Cohesion: 0.14
+Nodes (13): GetSlotsDto, ApiProperty, IsISO8601, PitchesController, ApiCookieAuth, ApiOkResponse, ApiOperation, ApiTags (+5 more)
 
 ### Community 1008 - "Run #190 — Program Design (Gates 1-3 compact)"
 Cohesion: 0.50
@@ -4397,9 +4376,9 @@ Nodes (11): Blockers & decisions, Board changes, Built this run (slices, commits
 Cohesion: 0.12
 Nodes (15): Blockers & decisions, Board changes, Built this run — P2-398 (PR #290, tier C — MERGED + LIVE), Factory Run #225 — 2026-11-23T15:16Z, Findings — Life-OS worker requests EXECUTED this run, Infra snapshot, Lane ops notes, Next-run recommendation (#226, 226 % 4 = 2 → Admin lane) (+7 more)
 
-### Community 1011 - ".sendEmailOtp"
-Cohesion: 0.13
-Nodes (20): EmailSendOtpDto, EmailVerifyOtpDto, ApiProperty, ApiPropertyOptional, IsBoolean, IsEmail, IsIn, IsOptional (+12 more)
+### Community 1011 - "email-auth.controller.ts"
+Cohesion: 0.11
+Nodes (23): EmailSendOtpDto, EmailVerifyOtpDto, ApiProperty, ApiPropertyOptional, IsBoolean, IsEmail, IsIn, IsOptional (+15 more)
 
 ### Community 1012 - "Run #230 — P2-391 Top-Band Overlay Stacking — Gates 0–3"
 Cohesion: 0.25
@@ -4466,20 +4445,20 @@ Cohesion: 0.40
 Nodes (4): Gate 0 (retro, compact), Gate 3 contract verification checklist, Gates 1–3 (compact — F5), Run #206 — Launch lane F5: player transaction receipt MVP (P2-145/P2-311)
 
 ### Community 1030 - "wallet.topup.service.ts"
-Cohesion: 0.16
-Nodes (14): wallet_topup_intents, MAX_TOPUP_SAR, MIN_TOPUP_SAR, DB, ReconcileOutcome, CreateTopupIntentResult, DB, LatestTopupIntent (+6 more)
+Cohesion: 0.11
+Nodes (16): MAX_TOPUP_SAR, MIN_TOPUP_SAR, TopupIntentDto, ApiProperty, IsNumber, IsUUID, Max, Min (+8 more)
 
 ### Community 1031 - "ListVenuesDto"
-Cohesion: 0.10
-Nodes (20): ListVenuesDto, ApiPropertyOptional, IsIn, IsInt, IsOptional, IsString, Max, MaxLength (+12 more)
+Cohesion: 0.06
+Nodes (31): ListVenuesDto, ApiPropertyOptional, IsIn, IsInt, IsOptional, IsString, Max, MaxLength (+23 more)
 
 ### Community 1032 - "NotificationSheet.loadMore.test.tsx"
 Cohesion: 0.25
 Nodes (4): mockFetcher, Page, PAGE_1, PAGE_2
 
-### Community 1033 - "p2384-match-offline.test.tsx"
-Cohesion: 0.25
-Nodes (3): Messages, ROOT, src
+### Community 1033 - "FilterBar.tsx"
+Cohesion: 0.17
+Nodes (9): FilterBar(), FilterBarProps, FORMAT_KEYS, GENDER_KEYS, PlayFilters, PRICE_OPTIONS, TIME_KEYS, base (+1 more)
 
 ### Community 1034 - "Run #204 — Cycle: residual numerals + bell pagination"
 Cohesion: 0.50
@@ -4495,7 +4474,7 @@ Nodes (14): Be(), e(), Et(), t(), Ft(), H(), Je(), ke() (+6 more)
 
 ### Community 1040 - "GetVenuesDto"
 Cohesion: 0.17
-Nodes (11): GetVenuesDto, ApiPropertyOptional, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength (+3 more)
+Nodes (10): GetVenuesDto, ApiPropertyOptional, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength (+2 more)
 
 ### Community 1041 - "Factory Run #218 — 2026-11-20T01:18Z"
 Cohesion: 0.13
@@ -4505,21 +4484,21 @@ Nodes (14): ADDENDUM — same-run closeout (PRs merged + LIVE), Blockers & decis
 Cohesion: 0.22
 Nodes (8): Gate 0 — Retro (area audit), Gate 3 contract checklist, Gate 4 — slices, Gates 1-3 — Program design (contracts), Item 1 — P2-372 (zeroshot lane, PWA), Item 2 — P2-373 (direct lane-branch PR, API+PWA), Item 3 — P2-343 (direct lane-branch PR, admin — if budget ≥50 min remains), Run #210 — Error-copy hardening (P2-372, P2-373, P2-343)
 
-### Community 1043 - "auth-signup-login.test.tsx"
-Cohesion: 0.19
-Nodes (10): CompleteProfilePage(), FIELD_ERROR_KINDS, useCompleteProfile(), boxes(), fetcherMock, fillBoxes(), pathnameMock, PROFILE (+2 more)
+### Community 1043 - "useMatchChatPagination.test.tsx"
+Cohesion: 0.22
+Nodes (7): mockDisconnect, mockEmit, mockFetcher, mockHandlers, msg(), page(), stubSocket
 
 ### Community 1044 - "Factory Run #226 — 2026-11-24T01:17Z"
 Cohesion: 0.17
 Nodes (11): Blockers & decisions, Board changes, Built this run, Factory Run #226 — 2026-11-24T01:17Z, Findings (GLM + self, merged, evidence-cited), LANES SHIFT PLAN (next run #227), Next-run recommendation (#227, 227 % 4 = 3 → DB & Infra lane), Preflight (+3 more)
 
-### Community 1045 - "useAuth.ts"
-Cohesion: 0.17
-Nodes (11): CompleteProfileInput, CompleteProfileResponse, completeProfileSchema, EmailSendOtpResponse, EmailVerifyOtpResponse, OtpInput, otpSchema, PhoneInput (+3 more)
+### Community 1045 - "usePushNotifications.test.tsx"
+Cohesion: 0.22
+Nodes (8): DeniedStub, installBrowserStubs(), makeSub(), mockCapture, mockFetcher, SpyNotification, subscribeOutcome(), TEST_VAPID_KEY
 
 ### Community 1046 - "MediaService"
-Cohesion: 0.24
-Nodes (3): MediaService, Inject, Injectable
+Cohesion: 0.19
+Nodes (5): MediaService, Inject, Injectable, Inject, Optional
 
 ### Community 1047 - "Factory Run #222 — 2026-11-22T01:17Z"
 Cohesion: 0.15
@@ -4569,9 +4548,9 @@ Nodes (7): 1. Legal hosting copy (truth flips — THE one commit allowed to touc
 Cohesion: 0.17
 Nodes (11): Blockers & decisions (owner-visible), Board changes, Built this run, Factory Run #238 — 2026-11-28 01:15 UTC (overnight slot), Findings (reviewers + parent, merged, claims≠facts applied), Hex lane, Launch-first pick line (D-20261125-01), Next-run recommendation (#239, 239 % 4 = 3 → DB & Infra lane) (+3 more)
 
-### Community 1065 - "UpdateVenueAdminDto"
-Cohesion: 0.17
-Nodes (11): ApiPropertyOptional, ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Max (+3 more)
+### Community 1065 - "Factory Run #241 — 2026-11-29T01:15Z (01:15 slot)"
+Cohesion: 0.20
+Nodes (9): Blockers & decisions, Board changes, Built this run, Factory Run #241 — 2026-11-29T01:15Z (01:15 slot), Findings (GLM A + GLM B + parent, merged, claims≠facts applied), Next-run recommendation (#242, 12:15 UTC — 242 % 4 = 2 → Admin lane; MUST release lock by ~14:45), Post-merge verification (LIVE, 2026-11-29 ~02:0xZ), Preflight (+1 more)
 
 ### Community 1066 - "Factory Run #227 — 2026-11-24T12:17Z"
 Cohesion: 0.14
@@ -4590,20 +4569,20 @@ Cohesion: 0.17
 Nodes (11): Blockers & decisions, Board changes, Built this run, Factory Run #223 — 2026-11-22T15:18Z, Findings (Reviewer A/B + PR-Agent + Claude tier-C, merged, claims≠facts applied), Hex lane, Next-run recommendation (run #224, 224%4=0 → PWA lane), Preflight (+3 more)
 
 ### Community 1070 - "GenerateSlotsDto"
-Cohesion: 0.09
-Nodes (24): BlackoutMaxRangeConstraint, BlackoutSlotsDto, CreateSlotDto, DAY_VALUES, GenerateSlotsDto, isCalendarRealDate(), SlotCalendarDateConstraint, SlotWindowOrderConstraint (+16 more)
+Cohesion: 0.10
+Nodes (23): BlackoutMaxRangeConstraint, BlackoutSlotsDto, DAY_VALUES, GenerateSlotsDto, isCalendarRealDate(), SlotCalendarDateConstraint, SlotWindowOrderConstraint, SlotWindowQueryDto (+15 more)
 
 ### Community 1071 - "WalletWebhookController"
 Cohesion: 0.22
 Nodes (7): sanitize(), Controller, Injectable, Post, Req, WalletWebhookController, SkipThrottle
 
 ### Community 1072 - "JwtCookieAuthGuard"
-Cohesion: 0.05
-Nodes (39): JwtCookieAuthGuard, Injectable, MarkReadDto, ApiPropertyOptional, IsArray, IsBoolean, IsOptional, IsString (+31 more)
+Cohesion: 0.04
+Nodes (43): JwtCookieAuthGuard, Injectable, ParseUuidShapePipe, Injectable, MarkReadDto, ApiPropertyOptional, IsArray, IsBoolean (+35 more)
 
-### Community 1073 - "BulkModerateUsersDto"
-Cohesion: 0.20
-Nodes (8): BulkModerateUsersDto, ApiProperty, ArrayMaxSize, IsArray, IsIn, IsUUID, ArrayMinSize, ArrayUnique
+### Community 1073 - "topup-callback-messages.ts"
+Cohesion: 0.38
+Nodes (3): topupCallbackMessageKey(), VERIFY_CODE_KEYS, VERIFY_MESSAGE_PREFIX_KEYS
 
 ### Community 1074 - "Run #233 — Gate 0 Retrospective (launch-copy batch P2-404..407)"
 Cohesion: 0.20
@@ -4658,8 +4637,8 @@ Cohesion: 0.22
 Nodes (8): Contract (exact strings — parent-authored, lane implements), Gate 4 plan, i18n contract, Problem, Run #233 — Program Design (Gates 1-3 compact), Scope, User stories, Verification (Gate 3 checklist)
 
 ### Community 1090 - ".submitReview"
-Cohesion: 0.25
-Nodes (5): ApiCreatedResponse, Body, Delete, HttpCode, Throttle
+Cohesion: 0.16
+Nodes (7): ApiCreatedResponse, Body, Delete, HttpCode, Param, Post, Throttle
 
 ### Community 1091 - "run217-release-verify — D-20261119-03 (stale-deploy detection)"
 Cohesion: 0.33
@@ -4693,9 +4672,9 @@ Nodes (4): Decision, Findings, P2-393 a11y quartet — Gate 0 Retro (run #222), 
 Cohesion: 0.33
 Nodes (5): Gate 0 — Retrospective, Gate 1 — Product spec (P2-344), Gate 2 — Architecture delta, Gate 3 — Contract (verification checklist), Run #229 — Gate 0–3 compact (P2-344 + API hardening bundle)
 
-### Community 1107 - "wallet.webhook.controller.spec.ts"
-Cohesion: 0.22
-Nodes (5): FLAG_ON, makeConfig(), makeController(), mockedCaptureException, mockedCaptureMessage
+### Community 1107 - "wallet.reconcile.service.ts"
+Cohesion: 0.12
+Nodes (12): listMoyasarPayments(), wallet_topup_intents, DB, ReconcileOutcome, TOPUP_CONFLICT_NOT_PAID_PREFIX, WEBHOOK_INTENT_DESC_PREFIX, MoyasarWebhookEvent, FLAG_ON (+4 more)
 
 ### Community 1108 - "Run #226 — Gate 0 Retrospective (admin-consistency + P2-397 riders)"
 Cohesion: 0.22
@@ -4710,16 +4689,16 @@ Cohesion: 0.29
 Nodes (6): Gate 0 — Retrospective (area audit), Gate 1 — Product spec, Gate 2 — Architecture, Gate 3 — Program design (contract), Launch-order context, Run #234 — P2-408 Admin offline affordance + login localization (4-Gate compact)
 
 ### Community 1114 - "matches/matches.controller.ts"
-Cohesion: 0.06
-Nodes (30): escapeIcsText(), RFC-5545, CreateDisputeDto, ApiPropertyOptional, IsEnum, IsOptional, IsString, MaxLength (+22 more)
+Cohesion: 0.07
+Nodes (25): escapeIcsText(), RFC-5545, CreateDisputeDto, ApiPropertyOptional, IsEnum, IsOptional, IsString, MaxLength (+17 more)
 
 ### Community 1115 - "Run #228 — Cycle: P2-357 waitlist promotion live transition + reviews RBAC gate"
 Cohesion: 0.40
 Nodes (4): Gate 0 — Retrospective (compact), Gates 1-3 — Program design (compact, single doc), Run #228 — Cycle: P2-357 waitlist promotion live transition + reviews RBAC gate, Status table
 
-### Community 1116 - "UpdatePushPreferencesDto"
-Cohesion: 0.24
-Nodes (10): CategoryMutesDto, ApiPropertyOptional, IsBoolean, IsInt, IsOptional, Max, Min, Type (+2 more)
+### Community 1116 - "users/users.controller.ts"
+Cohesion: 0.12
+Nodes (18): RequestPhoneChangeDto, ApiProperty, IsPhoneNumber, CategoryMutesDto, ApiPropertyOptional, IsBoolean, IsInt, IsOptional (+10 more)
 
 ### Community 1117 - "Run #226 — Program Design (Gates 1-3 compact)"
 Cohesion: 0.50
@@ -4738,24 +4717,20 @@ Cohesion: 0.19
 Nodes (17): DashboardPage(), PartnerEarningsPage(), onRequestPayout(), PartnerSettlement, PayoutFailure, payoutFailureKey(), PartnerDashboardPage(), ScheduleSlot (+9 more)
 
 ### Community 1124 - "ApiOperation"
-Cohesion: 0.20
-Nodes (5): ApiOkResponse, ApiOperation, Get, Param, Post
+Cohesion: 0.23
+Nodes (4): ApiOkResponse, ApiOperation, Get, Query
 
-### Community 1125 - "venue-hours.ts"
-Cohesion: 0.33
-Nodes (8): formatHourLabel(), formatVenueHoursWindow(), isVenueOpenNow(), RIYADH_TIME_ZONE, riyadhDayOfWeek(), riyadhHour(), VenueHours, venueTodayHours()
+### Community 1125 - "Run #241 — Audit actor search (P2-417c residual) — Gate 0 Retro + Gates 1–3"
+Cohesion: 0.29
+Nodes (6): Gate 0 — Retrospective (2026-11-29), Gate 1 — Product spec, Gate 2 — Architecture, Gate 3 — Program design (the contract), Gate 4 — Status, Run #241 — Audit actor search (P2-417c residual) — Gate 0 Retro + Gates 1–3
 
 ### Community 1127 - "VenuesService"
 Cohesion: 0.24
 Nodes (4): extractNeighborhood(), Inject, Injectable, VenuesService
 
-### Community 1128 - "RescheduleSheet.test.tsx"
-Cohesion: 0.20
-Nodes (8): isoDaysFromNow(), { queryClientMock }, SLOT_A, SLOT_B, SLOT_CURRENT, SLOT_TAKEN, SLOT_TOMORROW, TODAY
-
-### Community 1129 - "UnifonicService"
-Cohesion: 0.22
-Nodes (5): Inject, Injectable, UnifonicService, Inject, Optional
+### Community 1129 - "audit-actor-filter.test.ts"
+Cohesion: 0.40
+Nodes (4): AR, EN, PAGE, ROOT
 
 ### Community 1130 - "Run #234 — P2-414 sectionForPath unvalidated partner cast (compact)"
 Cohesion: 0.40
@@ -4765,13 +4740,13 @@ Nodes (4): Gate 0, Gate 1-3 (compact), Gates (lane tree, real output), Run #234 
 Cohesion: 0.28
 Nodes (4): Cron, Inject, Injectable, WalletReconcileService
 
-### Community 1132 - "p218-login-host-offline.test.tsx"
-Cohesion: 0.22
-Nodes (4): fetcherMock, Messages, onlineMock, ROOT
-
 ### Community 1133 - "Run #235 — P2-416 Push re-subscribe identity re-bind (compact gates)"
 Cohesion: 0.25
 Nodes (6): Decisions (autonomous), Gate 0 — Retro (DB & Infra lane, run 235 % 4 = 3), Gate 4 — slices, Gates 1–3 — compact program design, Run #235 — P2-416 Push re-subscribe identity re-bind (compact gates), P2-416 — Cycle Status
+
+### Community 1134 - "Run #241 — withTimestamp hardening candidate (Reviewer A run-#241 IMPORTANT-2) — REFUTED, nothing to build"
+Cohesion: 0.40
+Nodes (4): Full disposition of Reviewer A run-#241 findings, Outcome: REFUTED (claims≠facts, 2026-11-29), Reviewer B run-#241 gap-pass corrections (same claims≠facts pass), Run #241 — withTimestamp hardening candidate (Reviewer A run-#241 IMPORTANT-2) — REFUTED, nothing to build
 
 ### Community 1136 - "id-shape-scan.ts"
 Cohesion: 0.47
@@ -4779,7 +4754,7 @@ Nodes (6): findIdShapeCopies(), ID_SHAPE_ASSIGNMENT_PATTERN, ID_SHAPE_DECL_PATTE
 
 ### Community 1137 - "partner.service.ts"
 Cohesion: 0.03
-Nodes (57): addDaysToDateString(), EARNINGS_TREND_WEEKS, RIYADH_OFFSET_MS, riyadhDateString(), riyadhTrendDays(), riyadhTrendWeeks(), settlements, venue_verifications (+49 more)
+Nodes (69): addDaysToDateString(), EARNINGS_TREND_WEEKS, RIYADH_OFFSET_MS, riyadhDateString(), riyadhTrendDays(), riyadhTrendWeeks(), pitches, settlements (+61 more)
 
 ### Community 1138 - "player-pwa/package.json"
 Cohesion: 0.29
@@ -4789,14 +4764,6 @@ Nodes (6): lint-staged, *.{ts,tsx}, name, private, version, eslint --fix --max-w
 Cohesion: 0.33
 Nodes (4): Gate 0 — Retrospective (target area: notifications × matches × push worker), Gates 1–3 — compact program design, Run #237 — P2-254 Post-match venue review prompt (API notification leg), Cycle status — run #237 (P2-254)
 
-### Community 1140 - "settings.controller.ts"
-Cohesion: 0.13
-Nodes (11): ApiProperty, IsDefined, UpdateSettingDto, AdminSettingsController, Body, Controller, Get, Param (+3 more)
-
-### Community 1141 - "BlockedCard.tsx"
-Cohesion: 0.36
-Nodes (5): BlockedCard(), BlockedCardProps, BlockedReason, extractSuspendedUntil(), ICONS
-
 ### Community 1142 - "auth-flow-persistence.test.tsx"
 Cohesion: 0.50
 Nodes (4): backMock, pushMock, remount(), renderLogin()
@@ -4805,45 +4772,17 @@ Nodes (4): backMock, pushMock, remount(), renderLogin()
 Cohesion: 0.22
 Nodes (7): ApiCookieAuth, ApiTags, Controller, UseGuards, VenuesController, Module, VenuesModule
 
-### Community 1145 - "common/LanguageToggle.tsx"
-Cohesion: 0.36
-Nodes (5): LanguageToggle(), LanguageToggleProps, ToggleLocale, syncUserLocale(), UserLocale
-
-### Community 1146 - "verify-otp-ux.test.tsx"
-Cohesion: 0.33
-Nodes (5): VerifyPage(), boxes(), fetcherMock, fillBoxes(), pushMock
-
-### Community 1147 - "service-worker-updater.test.tsx"
-Cohesion: 0.29
-Nodes (3): Listener, reloadMock, StubReg
-
 ### Community 1148 - "Run #238 — Program Design (Gates 1–3 compact): P2-410 admin a11y slice"
 Cohesion: 0.22
 Nodes (8): Build, Contracts (Gate 3), Gate 3 verification checklist, Observability, Problem (Gate 1), Run #238 — Program Design (Gates 1–3 compact): P2-410 admin a11y slice, Scope, User story
-
-### Community 1149 - "TopupIntentDto"
-Cohesion: 0.33
-Nodes (6): TopupIntentDto, ApiProperty, IsNumber, IsUUID, Max, Min
-
-### Community 1150 - "login-sms-unavailable.test.tsx"
-Cohesion: 0.33
-Nodes (3): fetcherMock, pathnameMock, pushMock
-
-### Community 1151 - "useAuth.test.tsx"
-Cohesion: 0.33
-Nodes (3): mockFetcher, queryClient, storeState
-
-### Community 1152 - "UsersScheduler"
-Cohesion: 0.29
-Nodes (3): Cron, Injectable, UsersScheduler
 
 ### Community 1153 - "play/page.test.tsx"
 Cohesion: 0.29
 Nodes (3): mockMatches, pushMock, replaceMock
 
 ### Community 1154 - "ServiceWorkerUpdater.tsx"
-Cohesion: 0.15
-Nodes (11): isDismissed(), ServiceWorkerUpdater(), SkipWaitingTarget, UpdateBanner(), Portal(), WelcomeCheckpoint(), mockAddEventListener, mockCaptureError (+3 more)
+Cohesion: 0.12
+Nodes (12): isDismissed(), ServiceWorkerUpdater(), SkipWaitingTarget, UpdateBanner(), Listener, reloadMock, StubReg, mockAddEventListener (+4 more)
 
 ### Community 1155 - "venue-hours-hint.test.ts"
 Cohesion: 0.33
@@ -4856,10 +4795,6 @@ Nodes (3): files, ROOT, SWEPT_FILES
 ### Community 1157 - "Run #238 — Gate 0 Retrospective (P2-410 admin a11y slice)"
 Cohesion: 0.50
 Nodes (3): Area audit, Run #238 — Gate 0 Retrospective (P2-410 admin a11y slice), Tech-debt notes
-
-### Community 1172 - "Turnstile.tsx"
-Cohesion: 0.40
-Nodes (4): Turnstile(), TurnstileApi, TurnstileProps, Window
 
 ### Community 1173 - "QueryProvider.tsx"
 Cohesion: 0.70
@@ -4880,9 +4815,9 @@ Nodes (3): Query, UploadedFile, UseInterceptors
   README.md · relation: conceptually_related_to
 
 ## Knowledge Gaps
-- **7068 isolated node(s):** `nextConfig`, `name`, `version`, `private`, `dev` (+7063 more)
+- **7090 isolated node(s):** `nextConfig`, `name`, `version`, `private`, `dev` (+7085 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **164 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **149 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
@@ -4891,13 +4826,13 @@ _Questions this graph is uniquely positioned to answer:_
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
 - **What is the exact relationship between `KoraLink Workspace Quick Reference` and `KoraLink README`?**
   _Edge tagged AMBIGUOUS (relation: conceptually_related_to) - confidence is low._
-- **Why does `useAppStore` connect `useAppStore` to `verify/page.tsx`, `offline/page.tsx`, `locale-routing.ts`, `useConversations.ts`, `classifyError`, `profile/page.tsx`, `useWallet.ts`, `useMessages.ts`, `NotificationSheet.tsx`, `auth-signup-login.test.tsx`, `match/[id]/page.tsx`, `useAuth.ts`, `format.ts`, `player-pwa/src/providers/ObservabilityProvider.tsx`, `fetcher`, `api-adapter.ts`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
-- **Why does `users` connect `schema.ts` to `matches`, `mailer.service.ts`, `wallet.topup.service.ts`, `email-otp.service.ts`, `partner.service.ts`, `app.gateway.ts`, `admin.module.ts`, `matches/matches.service.ts`, `auth.service.ts`, `media.service.ts`, `notifications.service.ts`?**
+- **Why does `useAppStore` connect `useAppStore` to `api-adapter.ts`, `verify/page.tsx`, `offline/page.tsx`, `useAppStore.ts`, `trackEvent`, `classifyError`, `fetcher.ts`, `useConversations.ts`, `wallet/page.tsx`, `useMessages.ts`, `NotificationSheet.tsx`, `match/[id]/page.tsx`, `format.ts`, `locale-routing.ts`, `fetcher`, `HostMatchForm.tsx`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+- **Why does `users` connect `schema.ts` to `wallet.service.ts`, `mailer.service.ts`, `conversations.service.ts`, `wallet.topup.service.ts`, `auth.service.ts`, `auth.module.ts`, `partner.service.ts`, `app.gateway.ts`, `admin.module.ts`, `matches/matches.service.ts`, `media.service.ts`, `notifications.service.ts`?**
   _High betweenness centrality (0.017) - this node is a cross-community bridge._
-- **Why does `CurrentUser` connect `CurrentUser` to `MatchWaitlistController`, `BlocksService`, `ConversationsController`, `WalletController`, `.uploadVenueImage`, `SubscribeDto`, `PartnerController`, `FollowsService`, `auth.controller.ts`, `GenerateSlotsDto`, `JwtCookieAuthGuard`, `UpdateProfileDto`, `media.service.ts`, `.submitReview`, `ActivitiesController`, `conversations.controller.ts`, `AuthController`, `wallet.controller.ts`, `MailerUsersService`, `matches/matches.controller.ts`, `ApiOperation`, `partner.controller.ts`, `UsersController`, `ListReportsDto`?**
+- **Why does `MatchesService` connect `matches/matches.service.ts` to `matches.join-leave-lock.spec.ts`, `matches/matches.controller.ts`, `pitches/pitches.controller.ts`, `app.gateway.ts`, `admin.module.ts`, `GetMatchesDto`, `MatchesController`, `app.module.ts`, `schema.ts`, `notifications.service.ts`?**
   _High betweenness centrality (0.012) - this node is a cross-community bridge._
 - **Are the 10 inferred relationships involving `fetcher()` (e.g. with `auth-signup-login.test.tsx` and `complete-profile-handle-error.test.tsx`) actually correct?**
   _`fetcher()` has 10 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `nextConfig`, `name`, `version` to the rest of the system?**
-  _7068 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _7090 weakly-connected nodes found - possible documentation gaps or missing edges._
