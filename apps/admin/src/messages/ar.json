@@ -700,6 +700,7 @@
     "generateScopeLabel": "نطاق التوليد",
     "generateScopeAll": "كل المنشآت (دفعة)",
     "auditTitle": "سجل التدقيق",
+    "filterByActor": "البحث حسب المسؤول",
     "loadingAudit": "جارٍ تحميل سجل التدقيق…",
     "thTime": "الوقت",
     "thAdmin": "المدير",

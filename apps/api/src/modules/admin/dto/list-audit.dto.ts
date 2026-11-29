@@ -92,6 +92,16 @@ export class ListAuditDto {
   action?: string;
 
   @ApiPropertyOptional({
+    description:
+      "P2-417c: case-insensitive substring match on the acting admin's name or phone.",
+    maxLength: 100,
+  })
+  @IsOptional()
+  @IsString({ message: 'actor must be a text search term' })
+  @MaxLength(100, { message: 'actor must be at most 100 characters' })
+  actor?: string;
+
+  @ApiPropertyOptional({
     description: 'P2-335: only include logs created on/after this date (UTC day, YYYY-MM-DD).',
   })
   @IsOptional()

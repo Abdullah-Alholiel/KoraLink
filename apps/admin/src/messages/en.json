@@ -700,6 +700,7 @@
     "generateScopeLabel": "Generate scope",
     "generateScopeAll": "All venues (batch)",
     "auditTitle": "Audit Log",
+    "filterByActor": "Search by actor",
     "loadingAudit": "Loading audit log…",
     "thTime": "Time",
     "thAdmin": "Admin",
