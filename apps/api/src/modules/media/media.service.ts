@@ -264,11 +264,28 @@ export class MediaService {
     return { path: stored.path, bytes: stored.bytes };
   }
 
-  /** Read a stored dispute attachment (auth-gated serve route; prefix-pinned inside StorageService). */
-  async serveDisputeAttachment(key: string): Promise<{ body: Buffer; contentType: string } | null> {
+  /**
+   * PR-Agent r7 (run #244): party-scoped read — the caller must be a roster
+   * member of the attachment's match OR an Admin. Returns null on ANY denial
+   * (foreign caller, unknown key) so the route renders a uniform 404 that
+   * never reveals whether the object exists. Controller unwraps the
+   * disputeId from the served key and passes the actor through.
+   */
+  async serveDisputeAttachmentForActor(
+    actorId: string,
+    actorRole: string,
+    key: string,
+  ): Promise<{ body: Buffer; contentType: string } | null> {
     const s3key = key.startsWith('disputes/') ? key : `disputes/${key}`;
     const path = `/media/${s3key}`;
     if (!this.storage.isManagedDisputePath(path)) return null;
+    if (actorRole !== 'Admin') {
+      const disputeId = path.split('/')[2];
+      const dispute = await this.findDispute(disputeId);
+      if (!dispute?.match_id || !(await this.isRosterMember(actorId, dispute.match_id))) {
+        return null;
+      }
+    }
     const img = await this.storage.getDisputeAttachment(path);
     return img ? { body: img.body, contentType: img.contentType } : null;
   }

@@ -165,7 +165,11 @@ export class MediaController {
   @UseGuards(JwtCookieAuthGuard)
   @Throttle({ default: { ttl: 60_000, limit: 30 } })
   @Get('disputes/*')
-  async serveDisputeAttachment(@Param() params: Record<string, string>, @Res() res: Response): Promise<void> {
+  async serveDisputeAttachment(
+    @CurrentUser() user: { sub: string; role: string },
+    @Param() params: Record<string, string>,
+    @Res() res: Response,
+  ): Promise<void> {
     const tail = params['0'] ?? '';
     let key: string;
     try {
@@ -176,7 +180,7 @@ export class MediaController {
     if (!key || key.includes('..') || !/^[A-Za-z0-9/._-]+$/.test(key)) {
       throw new BadRequestException('Bad image path.');
     }
-    const img = await this.media.serveDisputeAttachment(key);
+    const img = await this.media.serveDisputeAttachmentForActor(user.sub, user.role, key);
     if (!img) {
       res.status(404).json({ message: 'Image not found.' });
       return;
