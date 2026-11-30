@@ -1,0 +1,100 @@
+# KoraLink — Processors, Data Locations & Transfers
+
+*Prepared by the engineering team for legal review — facts only, no legal conclusions.*
+*Refreshed 2026-11-30 (factory run #245, Life OS worker request D-20261130-02).*
+*Every row cites the product source of truth (`apps/player-pwa/src/messages/en.json`,
+`legal` namespace) or an owner decision ID.*
+
+## 1. Processors
+
+| Processor | Service | Data shared | Location | Disclosure in app copy |
+|---|---|---|---|---|
+| **Moyasar** | Card payment processing (wallet top-up) | Payment reference, amount, card token. **Full card numbers and CVC never reach KoraLink servers** — the card form is Moyasar-hosted | KSA (SAMA-licensed per Moyasar's public statements — *verify*) | `privacySharingBody1`, `termsPaymentsBody2` |
+| **Unifonic** | SMS one-time-code delivery | Phone number, one-time code | KSA company | `privacySharingBody1` |
+| **Brevo** | Transactional email (email one-time code, notifications) | Email address | EU (Brevo SAS) | `privacySharingBody1` |
+| **Push notification service** | Web push (VAPID) | Push token, device identifier, notification payload | Provider-operated (region per provider contract — *confirm*) | `privacySharingBody1` (unnamed in copy) |
+| **Sentry** | Crash / error monitoring | Error payloads (may contain data fragments) | **EU** (`de.sentry.io`, project region pinned) | `privacySharingBody1`, `privacyCookiesBody1` |
+| **PostHog** | Product analytics (page views, user actions; session recording disabled) | Pseudonymous IDs + app events | **US cloud** (`us.i.posthog.com`) | `privacySharingBody1`, `privacyCookiesBody1` |
+
+### Analytics at launch — the key is intentionally empty
+
+Owner decision **D-20261124-03** (2026-11-27): *launch with the PostHog key empty*;
+MFA, promo codes and blackout shape are parked until after launch.
+
+Engineering verification (2026-11-30):
+
+- `apps/player-pwa/src/providers/ObservabilityProvider.tsx:44-46` — `initPostHog()`
+  returns immediately when `NEXT_PUBLIC_POSTHOG_KEY` is empty
+  (`if (!key || typeof window === 'undefined') return;`), so **no analytics events
+  are sent while the key is empty**.
+- `autocapture: false` and `disable_session_recording: true` are set at init
+  (`ObservabilityProvider.tsx:53-54`) — no automatic event capture and no session
+  recording even once the key is set.
+- The PostHog key is a **build-time baked** `NEXT_PUBLIC_*` value
+  (`apps/player-pwa/.env.local`), so enabling analytics is a **redeploy**, not a
+  runtime toggle.
+
+**Consequence for the lawyer:** the app's privacy copy names PostHog as a processor
+(*"product analytics (PostHog, US cloud)"*), which is accurate for the *documented*
+architecture but describes a capability that is **switched off at launch**. Two
+questions follow (Q5, Q6 in `questions.md`): does naming a non-running processor
+create a disclosure obligation, and does the copy need a launch-state qualifier?
+
+## 2. Hosting and data locations — production is inside the Kingdom
+
+| Layer | Where it runs today (production) | Notes |
+|---|---|---|
+| Web app (PWA) | **Riyadh, KSA** — VPS, Coolify `release/v2` | Cutover completed 2026-11-16 (verified live 2026-11-29) |
+| API + primary database (PostgreSQL) | **Riyadh, KSA** — same VPS | Object storage (SeaweedFS S3) is co-located |
+| Object storage (avatars, venue photos, dispute evidence) | **Riyadh, KSA** — same VPS | Buckets `koralink-venues` / `koralink-avatars`; dispute evidence under the `disputes/` prefix |
+| Nightly database backups | **Riyadh, KSA** — same VPS | `scripts/db-backup-prod.sh`, 30-day retention, restored-and-verified drill (run #239) |
+| Offsite encrypted backup | **Outside the Kingdom** — private GitHub repository | Owner action NEW-10 (repo + age-key escrow) still open; **the transfer decision is the lawyer's** — see Q7 |
+| Crash reporting | EU (Sentry) | See processors above |
+| Transactional email | EU (Brevo) | See processors above |
+| Product analytics | US cloud (PostHog) | **Off at launch** — see §1 |
+
+Legacy hosting (Render US-West, Vercel, Neon US-West) **retired at the 2026-11-16
+cutover** and no longer serves production traffic. The privacy copy was corrected to
+match by PR #318 (run #241-era) and is pinned by
+`apps/player-pwa/test/p218-legal-truth-pins.test.ts`.
+
+## 3. Where personal data leaves the Kingdom
+
+Per the app's own transfer language (`privacyTransfersBody1`, EN + AR):
+
+> "Our primary hosting and databases run on servers inside the Kingdom (Riyadh). Some
+> processors (for example push, email or crash reporting) may process data abroad;
+> where that happens we rely on the transfer mechanisms permitted by PDPL (such as
+> risk assessment, contractual safeguards, or your consent) and keep a record of such
+> transfers."
+
+Engineering's read of the current transfer set:
+
+1. **Brevo (EU)** — email address + one-time codes + notification content.
+2. **Sentry (EU)** — error payloads, which may incidentally contain user identifiers.
+3. **Push provider** — push token + device identifier + message content.
+4. **PostHog (US)** — pseudonymous identifiers + app events, **only if the key is
+   enabled** (off at launch).
+5. **Offsite backup (outside the Kingdom)** — a full database dump, encrypted with
+   age (X25519), pushed to a private GitHub repository. This is the largest and
+   newest transfer: it contains the whole user database. **Owner action NEW-10 must
+   not be completed until the lawyer rules on it.**
+
+## 4. In-app data rights (already implemented)
+
+Per the privacy notice (`privacyRight1`–`privacyRight8`, `privacyRetentionBody6`):
+
+- **Access** — user can obtain a readable copy of their personal data.
+- **Rectification** — correct inaccurate or incomplete data.
+- **Erasure** — request deletion; account deletion erases or irreversibly anonymises
+  personal data.
+- **Restriction** — suspend processing while a dispute or correction is open.
+- **Portability** — machine-readable export.
+- **Objection** — object to processing based on legitimate interests.
+- **Automated decision-making** — no decisions based solely on automated processing.
+- **No waiver** — rights cannot be waived; exercising them carries no penalty.
+
+Engineering note: the rights tooling is **built and live-verified** (data-deletion /
+anonymisation, export, restore, purge — PDPL-rights family). The **operational**
+gap is the channel: `hello@koralink.sa` has no reachable mail infrastructure yet
+(Q4 in `questions.md`).
