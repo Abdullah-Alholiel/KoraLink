@@ -66,23 +66,30 @@ def render_full(legal, prefix, title, note):
     return '\n'.join(lines), rendered
 
 
-PDPL_HEADS = [
-    'privacyRightsH', 'privacyRightsIntro', 'privacyComplaintsH', 'privacyComplaintsBody1',
-    'privacyContactH', 'privacyContactBody1', 'privacyChildrenH', 'privacyChildrenBody1',
+PDPL_KEYS = [
+    'privacyRightsH', 'privacyRightsIntro',
+    *[f'privacyRight{i}' for i in range(1, 9)],
+    'privacyComplaintsH', 'privacyComplaintsBody1',
+    'privacyContactH', 'privacyContactBody1',
+    'privacyChildrenH', 'privacyChildrenBody1',
     'privacyLawfulBasisH', 'privacyLawfulBasisBody1', 'privacyLawfulBasisBody2',
-    'privacyLawfulBasisBody3', 'privacyLawfulBasisBody4', 'privacyBreachH', 'privacyBreachBody1',
+    'privacyLawfulBasisBody3', 'privacyLawfulBasisBody4',
+    'privacyBreachH', 'privacyBreachBody1',
 ]
-PDPL_BODIES = [f'privacyRight{i}' for i in range(1, 9)]
-MONEY_HEADS = [
+MONEY_KEYS = [
     'termsRefundH', 'termsRefundBody1', 'termsRefundBody2', 'termsRefundBody3',
-    'termsRefundBody4', 'termsRefundBody5', 'termsConductH', 'termsConductBody1',
-    'termsConductBody2', 'termsConductBody3', 'termsConductBody4', 'termsConductBody5',
+    'termsRefundBody4', 'termsRefundBody5',
+    'termsConductH', 'termsConductBody1', 'termsConductBody2', 'termsConductBody3',
+    'termsConductBody4', 'termsConductBody5',
     'termsPaymentsH', 'termsPaymentsBody1', 'termsPaymentsBody2', 'termsPaymentsBody3',
     'termsPaymentsBody4',
 ]
 
 
-def render_extract(legal, locale, keys, title_a, title_b):
+def render_extract(legal, locale, groups):
+    """groups = [(title, [keys...]), ...] — explicit key lists, each rendered in the
+    order given. No positional slicing (PR-Agent r2 on #325: slicing duplicated the
+    eight rights paragraphs and silently dropped whole sections)."""
     header = [
         f'# KoraLink — PDPL rights, refund and no-show extracts ({locale.upper()})',
         '',
@@ -94,8 +101,7 @@ def render_extract(legal, locale, keys, title_a, title_b):
     ]
     lines = list(header)
     rendered = []
-    for title, group in ((title_a, keys[:len(PDPL_HEADS)] + PDPL_BODIES),
-                         (title_b, keys[len(PDPL_HEADS) + len(PDPL_BODIES):])):
+    for title, group in groups:
         lines += [f'## {title}', '']
         for key in group:
             if key not in legal:
@@ -130,14 +136,15 @@ for locale, legal in (('en', en), ('ar', ar)):
         written.append(fname)
         rendered += keys
 
-    # The extract takes its keys from the privacy/terms FILE ORDER, so the
-    # extract can never drift either.
-    extract_keys = [k for k in prefix_keys(legal, 'privacy') if k in set(PDPL_HEADS + PDPL_BODIES)]
-    extract_keys += [k for k in prefix_keys(legal, 'terms') if k in set(MONEY_HEADS)]
+    # The extract renders EXPLICIT key lists (no positional slicing — PR-Agent r2
+    # on #325 found the slicing duplicated the rights paragraphs and dropped whole
+    # sections while the assertions stayed green).
     content, keys = render_extract(
-        legal, locale, extract_keys,
-        'Part A — PDPL data rights, complaints, contact, children, lawful basis, breach',
-        'Part B — Refunds, cancellation, conduct (no-show), payments')
+        legal, locale,
+        [('Part A — PDPL data rights, complaints, contact, children, lawful basis, breach',
+          PDPL_KEYS),
+         ('Part B — Refunds, cancellation, conduct (no-show), payments',
+          MONEY_KEYS)])
     fname = f'pdpl-rights-and-refunds.{locale}.md'
     with open(os.path.join(OUT, fname), 'w', encoding='utf-8') as f:
         f.write(content)
@@ -169,13 +176,35 @@ for prefix in ('privacy', 'terms'):
 
 # 3. The extract keys must exist in BOTH locales (a missing AR key would silently
 #    drop a paragraph from the Arabic extract).
-for name, group in (('PDPL', PDPL_HEADS + PDPL_BODIES), ('MONEY', MONEY_HEADS)):
+for name, group in (('PDPL', PDPL_KEYS), ('MONEY', MONEY_KEYS)):
     missing_ar = [k for k in group if k not in ar]
     missing_en = [k for k in group if k not in en]
     if missing_ar or missing_en:
         failures.append(f'{name} extract: missing AR={missing_ar} missing EN={missing_en}')
     else:
         print(f'{name} extract: {len(group)} keys present in both locales')
+
+# 4. NO DUPLICATE RENDERING inside an export (PR-Agent r2 on #325: the extract's
+#    positional slicing rendered the eight rights paragraphs TWICE). A key may
+#    legitimately appear in both the full notice and the extract (different
+#    files), but never twice inside ONE file.
+for fname in written:
+    path = os.path.join(OUT, fname)
+    with open(path, encoding='utf-8') as f:
+        body = f.read()
+    dupes = []
+    for key in list(en) + list(ar):
+        if key in CHROME:
+            continue
+        value = str((en.get(key) or ar.get(key) or ''))
+        if len(value) < 40:
+            continue
+        if body.count(value) > 1:
+            dupes.append((key, body.count(value)))
+    if dupes:
+        failures.append(f'{fname}: paragraph rendered MORE THAN ONCE: {dupes}')
+    else:
+        print(f'{fname}: no duplicate paragraph rendering')
 
 if failures:
     print('\nFAILURES:')
