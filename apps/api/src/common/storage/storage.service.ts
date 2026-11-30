@@ -28,6 +28,22 @@ const MIME_EXT: Record<string, string> = {
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** 2 MB — avatars are small square photos; the client downscale target. */
 export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+/** 3 MB — dispute evidence (transaction screenshots / pitch photos), run #244. */
+export const MAX_DISPUTE_BYTES = 3 * 1024 * 1024;
+
+/**
+ * Managed dispute-attachment path: `/media/disputes/<disputeId>/<uploadId>.<ext>`
+ * (run #244). Strict shape — uuid dispute id, [A-Za-z0-9_-] upload id, image ext.
+ * Shared by StorageService.isManagedDisputePath and CreateDisputeDto so the
+ * DTO-level 400 and the storage-level pin can never drift apart.
+ */
+export const DISPUTE_PATH_RE =
+  /^\/media\/disputes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9_-]{1,128}\.(jpg|png|webp)$/i;
+
+/** Max evidence attachments per dispute submission (run #244). */
+export const MAX_DISPUTE_ATTACHMENTS = 3;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Sentinel error for "this storage surface has no env configured" (P2-385a,
@@ -37,7 +53,7 @@ export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
  * class and media.service.ts maps it by instanceof.
  */
 export class StorageNotConfiguredError extends Error {
-  constructor(surface: 'venues' | 'avatars') {
+  constructor(surface: 'venues' | 'avatars' | 'disputes') {
     super(`${surface} bucket not configured`);
     this.name = 'StorageNotConfiguredError';
   }
@@ -86,6 +102,8 @@ export class StorageService {
   private warnedVenueDelete = false;
   private warnedAvatarServe = false;
   private warnedAvatarDelete = false;
+  private warnedDisputeServe = false;
+  private warnedDisputeDelete = false;
   private readonly logger = new Logger(StorageService.name);
 
   constructor(config: ConfigService) {
@@ -329,6 +347,122 @@ export class StorageService {
     if (!s3key.startsWith('avatars/') || s3key.includes('..')) return;
     try {
       await this.sigv4Request('DELETE', `/${this.avatarBucket}/${s3key}`, null, {});
+    } catch {
+      // Orphan cleanup is best-effort.
+    }
+  }
+
+  // ── Dispute attachments (run #244) — venues bucket, `disputes/` key prefix ──
+  //
+  // Decision (run #244 Gate 2): no new bucket — dispute evidence lives in the
+  // EXISTING venues bucket under the `disputes/<disputeId>/` prefix. Bucket
+  // pinning is by PATH PREFIX: resolveManagedObject maps each managed prefix
+  // to exactly one bucket, and the dispute getter/deleter refuse anything that
+  // does not resolve to the `disputes` surface — a /media/disputes key can
+  // never read a venues/ object (or an avatar) and vice versa.
+
+  /** Bucket + S3 key for a managed path, or null when the prefix is not one this module owns. */
+  resolveManagedObject(
+    path: string,
+  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' } | null {
+    if (typeof path !== 'string' || path.includes('..')) return null;
+    if (this.isManagedDisputePath(path)) {
+      return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'disputes' };
+    }
+    if (this.isManagedVenuePath(path)) {
+      return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'venues' };
+    }
+    if (this.isManagedAvatarPath(path)) {
+      return { bucket: this.avatarBucket, key: path.slice('/media/'.length), surface: 'avatars' };
+    }
+    return null;
+  }
+
+  /** True when the path is a managed dispute-attachment path (strict shape, no traversal). */
+  isManagedDisputePath(path: string): boolean {
+    return typeof path === 'string' && !path.includes('..') && DISPUTE_PATH_RE.test(path);
+  }
+
+  /**
+   * Store a dispute evidence image. Returns the canonical
+   * /media/disputes/<disputeId>/<uploadId>.<ext> path. Same error contract as
+   * putVenueImage/putAvatar: StorageNotConfiguredError when env is absent,
+   * Error('unsupported image type') / Error('file too large') / PUT errors.
+   */
+  async putDisputeAttachment(disputeId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
+    if (!this.venuesConfigured) throw new StorageNotConfiguredError('disputes');
+    void declaredMime; // never trusted — magic bytes only
+    if (!UUID_RE.test(disputeId)) throw new Error('invalid dispute id');
+    if (!buf.length) throw new Error('empty body');
+    if (buf.length > MAX_DISPUTE_BYTES) throw new Error('file too large');
+    const mime = sniffMime(buf);
+    if (!mime || !ALLOWED_MIME.has(mime)) throw new Error('unsupported image type');
+
+    // uploadId = content hash — immutable, and a retried upload of the same
+    // file lands on the same key instead of duplicating the object.
+    const uploadId = createHash('sha256').update(buf).digest('hex');
+    const ext = MIME_EXT[mime];
+    const key = `disputes/${disputeId.toLowerCase()}/${uploadId}.${ext}`;
+    const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
+      'Content-Type': mime,
+    });
+    if (res.status !== 200) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
+    }
+    return { path: `/media/${key}`, bytes: buf.length, mime };
+  }
+
+  /** Fetch a managed dispute attachment (auth-gated serve route backing; prefix-pinned). */
+  async getDisputeAttachment(
+    path: string,
+  ): Promise<{ body: Buffer; contentType: string; length: number } | null> {
+    if (!this.venuesConfigured) {
+      if (!this.warnedDisputeServe) {
+        this.warnedDisputeServe = true;
+        this.logger.warn(
+          'Dispute attachment reads degrade to 404: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+        );
+        Sentry.captureMessage('dispute attachment serving degraded: storage env incomplete', {
+          level: 'warning',
+          tags: { scope: 'storage.degraded' },
+        });
+      }
+      return null;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'disputes') return null;
+    try {
+      const res = await this.sigv4Request('GET', `/${resolved.bucket}/${resolved.key}`, null, {});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw new Error(`storage GET ${res.status}`);
+      const body = Buffer.from(await res.arrayBuffer());
+      return { body, contentType: res.headers.get('content-type') ?? 'application/octet-stream', length: body.length };
+    } catch (err) {
+      Sentry.captureException(err, { tags: { scope: 'media.disputeServe' } });
+      return null;
+    }
+  }
+
+  /** Best-effort delete when an upload's dispute vanished mid-request (prefix-pinned). */
+  async deleteDisputeAttachment(path: string): Promise<void> {
+    if (!this.venuesConfigured) {
+      if (!this.warnedDisputeDelete) {
+        this.warnedDisputeDelete = true;
+        this.logger.warn(
+          'Dispute attachment deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+        );
+        Sentry.captureMessage('dispute attachment deletion degraded: storage env incomplete', {
+          level: 'warning',
+          tags: { scope: 'storage.degraded' },
+        });
+      }
+      return;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'disputes') return;
+    try {
+      await this.sigv4Request('DELETE', `/${resolved.bucket}/${resolved.key}`, null, {});
     } catch {
       // Orphan cleanup is best-effort.
     }

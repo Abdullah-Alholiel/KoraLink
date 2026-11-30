@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MatchesService } from './matches.service';
 import { matches, match_players, disputes } from '../../database/schema';
 
@@ -23,6 +23,8 @@ describe('MatchesService.createDispute contract (P2-5, run #39)', () => {
     'status',
     'decision',
     'has_appealed',
+    // Run #244: additive evidence entry count.
+    'evidence_count',
     'created_at',
     'updated_at',
   ];
@@ -170,5 +172,48 @@ describe('MatchesService.createDispute contract (P2-5, run #39)', () => {
 
     const svc404 = makeService(makeDb({ matchRows: [] }));
     await expect(svc404.createDispute(USER, MATCH_ID, {})).rejects.toThrow(NotFoundException);
+  });
+
+  it('run #244: evidencePaths are ownership-checked against the match and lowercased before persist (PR-Agent r3)', async () => {
+    const UUID = '11111111-2222-3333-4444-555555555555';
+    type Validator = { validateDisputeEvidencePaths(m: string, p?: string[]): Promise<string[]> };
+    const owned = makeService(makeDb({ existingDisputes: [{ id: UUID }] }));
+    const out = await (owned as unknown as Validator).validateDisputeEvidencePaths(MATCH_ID, [
+      `/media/disputes/${UUID}/ABCDEF.PNG`,
+    ]);
+    // Canonical lowercase (uploadId + ext included) so the ledger always
+    // matches the lowercase S3 keys putDisputeAttachment writes.
+    expect(out).toEqual([`/media/disputes/${UUID}/abcdef.png`]);
+
+    // A path referencing a dispute NOT on this match is rejected before any write.
+    const foreign = makeService(makeDb({ existingDisputes: [] }));
+    await expect(
+      (foreign as unknown as Validator).validateDisputeEvidencePaths(MATCH_ID, [
+        `/media/disputes/${UUID}/abc.png`,
+      ]),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('run #244 (PR-Agent r5): a dispute already at the 3-attachment cap rejects further evidencePaths with 409', async () => {
+    const UUID = '11111111-2222-3333-4444-555555555555';
+    const atCap = {
+      id: UUID,
+      match_id: MATCH_ID,
+      reporter_id: USER,
+      respondent_id: 'host-1',
+      type: 'no_show',
+      status: 'opened',
+      evidence: [
+        { action: 'mark', by: 'host-1', at: '2026-11-30T00:00:00Z' },
+        { action: 'attach', paths: ['/media/disputes/' + UUID + '/a.png', '/media/disputes/' + UUID + '/b.png', '/media/disputes/' + UUID + '/c.png'], at: '2026-11-30T00:01:00Z' },
+      ],
+      decision: null,
+      created_at: new Date('2026-11-30T00:00:00Z'),
+      updated_at: new Date('2026-11-30T00:00:00Z'),
+    };
+    const svc = makeService(makeDb({ existingDisputes: [atCap] }));
+    await expect(
+      svc.createDispute(USER, MATCH_ID, { evidencePaths: [`/media/disputes/${UUID}/d.png`] }),
+    ).rejects.toThrow(ConflictException);
   });
 });

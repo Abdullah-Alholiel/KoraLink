@@ -617,6 +617,9 @@
     "failed": "تعذر نقل الملكية"
   },
   "hq": {
+    "dispute": {
+      "attachments": "المرفقات"
+    },
     "dashboardTitle": "مركز القيادة",
     "loadingMetrics": "جارٍ تحميل المؤشرات…",
     "totalRevenue6m": "إجمالي الإيراد (٦ أشهر)",

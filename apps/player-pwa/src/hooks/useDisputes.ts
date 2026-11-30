@@ -9,6 +9,17 @@ import { trackEvent, captureError } from '@/providers/ObservabilityProvider';
 /** The five dispute categories (DisputeType enum, schema.ts:142). */
 export type DisputeType = 'no_show' | 'double_booking' | 'pitch_condition' | 'unrecognized_charge' | 'other';
 
+/** Run #244: mirrors the API caps (storage.service.ts MAX_DISPUTE_ATTACHMENTS / MAX_DISPUTE_BYTES). */
+export const MAX_DISPUTE_ATTACHMENTS = 3;
+export const MAX_DISPUTE_ATTACHMENT_BYTES = 3 * 1024 * 1024;
+
+export interface OpenDisputeVariables {
+    type: DisputeType;
+    reason?: string;
+    /** Evidence images; [] (default) keeps the request identical to the pre-attachment flow. */
+    files?: File[];
+}
+
 export interface MyDispute {
     id: string;
     type: string;
@@ -16,6 +27,8 @@ export interface MyDispute {
     decision: string | null;
     /** True once the player attached their appeal to the auto-opened dispute. */
     has_appealed: boolean;
+    /** Run #244: number of evidence entries on the dispute (additive; older API builds omit it). */
+    evidence_count?: number;
     created_at: string;
     updated_at: string;
 }
@@ -82,15 +95,45 @@ export function useAppeal(matchId: string) {
 export function useOpenDispute(matchId: string) {
     const queryClient = useQueryClient();
 
-    return useMutation<MyDispute, FetchError, { type: DisputeType; reason?: string }>({
-        mutationFn: async ({ type, reason }) =>
-            fetcher<MyDispute>(`/matches/${matchId}/dispute`, {
+    return useMutation<MyDispute, FetchError, OpenDisputeVariables>({
+        mutationFn: async ({ type, reason, files = [] }) => {
+            // Step 1 — the EXISTING dispute call, byte-identical body when no
+            // files are attached (the dispute row may not exist yet, so its id
+            // is only known from this response).
+            const dispute = await fetcher<MyDispute>(`/matches/${matchId}/dispute`, {
                 method: 'POST',
                 body: JSON.stringify({ type, ...(reason ? { reason } : {}) }),
-            }),
+            });
+            if (files.length === 0) return dispute;
+
+            // Step 2 — upload each evidence image against the dispute id.
+            const paths: string[] = [];
+            for (const file of files.slice(0, MAX_DISPUTE_ATTACHMENTS)) {
+                const fd = new FormData();
+                fd.append('file', file);
+                const res = await fetcher<{ path: string; bytes: number }>(
+                    `/media/disputes?disputeId=${encodeURIComponent(dispute.id)}`,
+                    { method: 'POST', body: fd },
+                );
+                paths.push(res.path);
+            }
+
+            // Step 3 — reference the stored paths on the dispute (server
+            // appends ONE {action:'attach', paths} evidence entry atomically).
+            const withEvidence = await fetcher<MyDispute>(`/matches/${matchId}/dispute`, {
+                method: 'POST',
+                body: JSON.stringify({ type, evidencePaths: paths }),
+            });
+            trackEvent('dispute_evidence_attached', { match_id: matchId, count: paths.length });
+            return withEvidence;
+        },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['dispute', matchId] });
             trackEvent('dispute_opened', { match_id: matchId });
+        },
+        // Invalidate on BOTH outcomes: an upload failure after step 1 still
+        // leaves a real open dispute the banner must reflect.
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: ['dispute', matchId] });
         },
         onError: (err) => captureError(err, { scope: 'dispute' }),
     });

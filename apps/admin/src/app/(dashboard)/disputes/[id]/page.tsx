@@ -26,7 +26,7 @@ interface DisputeDetail {
   policy_ref: string | null;
   sla_escalated: boolean;
   version: number;
-  evidence: { action?: string; reason?: string; by?: string; at?: string }[] | unknown;
+  evidence: { action?: string; reason?: string; by?: string; at?: string; paths?: string[] }[] | unknown;
   created_at: string;
   reporter: { full_name: string | null; phone: string | null } | null;
   respondent: { full_name: string | null; phone: string | null } | null;
@@ -34,9 +34,24 @@ interface DisputeDetail {
   messages: { id: string; content: string; created_at: string; author: { full_name: string | null } }[];
 }
 
-function parseEvidence(evidence: unknown): { action?: string; reason?: string; at?: string }[] {
-  if (Array.isArray(evidence)) return evidence as { action?: string; reason?: string; at?: string }[];
-  return [];
+type EvidenceEntry = { action?: string; reason?: string; at?: string; paths?: string[] };
+
+/** Run #244: only managed dispute-attachment paths are rendered as images (never arbitrary URLs). */
+const DISPUTE_PATH_RE = /^\/media\/disputes\/[0-9a-f-]{36}\/[A-Za-z0-9_-]{1,128}\.(jpg|png|webp)$/i;
+
+/** Where the API serves dispute attachments from (auth-gated media route). */
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1')
+  .replace(/\/+$/, '')
+  .replace(/\/api\/v1$/, '');
+
+function parseEvidence(evidence: unknown): EvidenceEntry[] {
+  if (!Array.isArray(evidence)) return [];
+  return (evidence as EvidenceEntry[]).map((e) => ({
+    ...e,
+    paths: Array.isArray(e?.paths)
+      ? e.paths.filter((p): p is string => typeof p === 'string' && DISPUTE_PATH_RE.test(p))
+      : undefined,
+  }));
 }
 
 const CLOSED = new Set(['resolved', 'rejected']);
@@ -47,6 +62,7 @@ const CLOSED = new Set(['resolved', 'rejected']);
 export default function DisputeDetailPage() {
   const t = useTranslations('adminDisputes');
   const tc = useTranslations('common');
+  const tHq = useTranslations('hq');
   const params = useParams<{ id: string }>();
   const router = useRouter();
   // React 19 types: useParams() is nullable — defensive read (2d715a1 pattern).
@@ -246,6 +262,7 @@ export default function DisputeDetailPage() {
     if (action === 'appeal') return t('appeal');
     if (action === 'reopened') return t('reopened');
     if (action === 'sla_escalated') return t('slaTimeline');
+    if (action === 'attach') return tHq('dispute.attachments');
     return t('evidence');
   }
 
@@ -341,6 +358,27 @@ export default function DisputeDetailPage() {
                     {e.at && <span className="text-xs text-gray-400">{formatDate(e.at)}</span>}
                   </div>
                   {e.reason && <p className="text-sm text-gray-700">{e.reason}</p>}
+                  {e.action === 'attach' && e.paths && e.paths.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2" aria-label={tHq('dispute.attachments')}>
+                      {e.paths.map((path) => (
+                        <a
+                          key={path}
+                          href={`${API_ORIGIN}${path}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block h-20 w-20 overflow-hidden rounded-lg border border-gray-200 bg-white hover:ring-2 hover:ring-brand-600"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element -- auth-gated cross-origin API media path */}
+                          <img
+                            src={`${API_ORIGIN}${path}`}
+                            alt={tHq('dispute.attachments')}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))}
               {!evidence.length && <p className="text-sm text-gray-400">{t('noEvidence')}</p>}

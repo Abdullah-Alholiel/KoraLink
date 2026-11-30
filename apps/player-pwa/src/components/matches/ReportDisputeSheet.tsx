@@ -1,11 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
     CalendarX2,
     CheckCircle2,
     Clock,
+    ImagePlus,
     Loader2,
     MessageSquareWarning,
     ReceiptText,
@@ -16,7 +17,33 @@ import {
 import BottomSheet from '@/components/layout/BottomSheet';
 import { classifyError, errorKey } from '@/lib/error-classify';
 import type { FetchError } from '@/lib/fetcher';
-import type { DisputeType } from '@/hooks/useDisputes';
+import {
+    MAX_DISPUTE_ATTACHMENTS,
+    MAX_DISPUTE_ATTACHMENT_BYTES,
+    type DisputeType,
+} from '@/hooks/useDisputes';
+
+interface Attachment {
+    id: string;
+    file: File;
+    /** Object URL for the preview thumbnail ('' where the API is unavailable). */
+    url: string;
+}
+
+let attachmentSeq = 0;
+function toAttachment(file: File): Attachment {
+    attachmentSeq += 1;
+    const url =
+        typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+            ? URL.createObjectURL(file)
+            : '';
+    return { id: `att-${attachmentSeq}`, file, url };
+}
+function revoke(att: Attachment) {
+    if (att.url && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(att.url);
+    }
+}
 
 interface ReportDisputeSheetProps {
     isOpen: boolean;
@@ -29,7 +56,8 @@ interface ReportDisputeSheetProps {
     /** P2-263 (run #168): real network state from the parent — an offline tap
      * must show offline copy, never a raw network error after the fact. */
     isOffline?: boolean;
-    onSubmit: (type: DisputeType, reason: string) => void;
+    /** Run #244: `files` = picked evidence images ([] = the pre-attachment request, unchanged). */
+    onSubmit: (type: DisputeType, reason: string, files: File[]) => void;
 }
 
 const CATEGORIES: Array<{
@@ -76,6 +104,33 @@ export default function ReportDisputeSheet({
     const tRoot = useTranslations();
     const [type, setType] = useState<DisputeType | null>(null);
     const [reason, setReason] = useState('');
+    // Run #244: optional evidence images (uploaded on submit, after the
+    // dispute row exists — see useOpenDispute).
+    const [attachments, setAttachments] = useState<Attachment[]>([]);
+    const [tooLarge, setTooLarge] = useState(false);
+    /** PR-Agent r2 (run #244): >3 files picked — visible drop notice. */
+    const [tooMany, setTooMany] = useState(false);
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const attachmentsRef = useRef<Attachment[]>([]);
+    attachmentsRef.current = attachments;
+    // Free preview object URLs when the sheet unmounts.
+    useEffect(() => () => attachmentsRef.current.forEach(revoke), []);
+    // PR-Agent r1 (run #244): the sheet stays MOUNTED when closed (the early
+    // return only skips rendering, hooks keep running) — stale picks survived
+    // a close/reopen and the next submit silently re-uploaded old files into
+    // the NEW dispute. Reset + revoke everything on close. (r4 note: the
+    // reset deliberately lives on isOpen, NOT on submit — the parent closes
+    // the sheet only on mutation SUCCESS, so a failed submit keeps the
+    // user's picks visible for retry.)
+    useEffect(() => {
+        if (!isOpen) {
+            attachmentsRef.current.forEach((a) => revoke(a));
+            setAttachments([]);
+            setTooLarge(false);
+            setTooMany(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+    }, [isOpen]);
 
     if (!isOpen) return null;
 
@@ -83,9 +138,41 @@ export default function ReportDisputeSheet({
         ? STATUS_STYLES[openDispute.status] ?? STATUS_STYLES.opened
         : null;
 
+    const onPick = (list: FileList | null) => {
+        const picked = list ? Array.from(list) : [];
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        if (!picked.length) return;
+        const oversized = picked.some((f) => f.size > MAX_DISPUTE_ATTACHMENT_BYTES);
+        setTooLarge(oversized);
+        // PR-Agent r2 (run #244): a multi-select past the remaining slots must
+        // TELL the user files were dropped — silent discarding lets a money
+        // dispute submit believing all evidence is attached.
+        const remaining = Math.max(0, MAX_DISPUTE_ATTACHMENTS - attachments.length);
+        const droppedByCap = picked.filter((f) => f.size <= MAX_DISPUTE_ATTACHMENT_BYTES).length - Math.min(
+            remaining,
+            picked.filter((f) => f.size <= MAX_DISPUTE_ATTACHMENT_BYTES).length,
+        );
+        setTooMany(droppedByCap > 0);
+        const accepted = picked
+            .filter((f) => f.size <= MAX_DISPUTE_ATTACHMENT_BYTES)
+            .slice(0, remaining)
+            .map(toAttachment);
+        if (accepted.length) setAttachments((prev) => [...prev, ...accepted]);
+    };
+
+    const removeAttachment = (id: string) => {
+        setAttachments((prev) => {
+            const gone = prev.find((a) => a.id === id);
+            if (gone) revoke(gone);
+            return prev.filter((a) => a.id !== id);
+        });
+        setTooLarge(false);
+        setTooMany(false);
+    };
+
     const submit = () => {
         if (!type) return;
-        onSubmit(type, reason.trim());
+        onSubmit(type, reason.trim(), attachments.map((a) => a.file));
     };
 
     return (
@@ -179,6 +266,59 @@ export default function ReportDisputeSheet({
                             </div>
                         </div>
 
+                        {/* Run #244: optional evidence attachments (≤3 images, 3 MB each). */}
+                        <div className="mt-3" data-testid="dispute-attach">
+                            <span className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1 block">
+                                {t('attach')}
+                            </span>
+                            <p className="text-xs text-gray-400 mb-2">{t('attachHint')}</p>
+                            <div className="flex flex-wrap gap-2">
+                                {attachments.map((att) => (
+                                    <div key={att.id} className="relative w-16 h-16 rounded-xl overflow-hidden bg-gray-100 border border-gray-100">
+                                        {att.url ? (
+                                            // eslint-disable-next-line @next/next/no-img-element -- local object-URL preview, not a remote asset
+                                            <img src={att.url} alt={att.file.name} className="w-full h-full object-cover" />
+                                        ) : null}
+                                        <button
+                                            type="button"
+                                            onClick={() => removeAttachment(att.id)}
+                                            disabled={isPending}
+                                            aria-label={t('removeAttachment')}
+                                            className="absolute top-0.5 end-0.5 w-6 h-6 rounded-full bg-black/60 text-white flex items-center justify-center disabled:opacity-50"
+                                        >
+                                            <X className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                        </button>
+                                    </div>
+                                ))}
+                                {attachments.length < MAX_DISPUTE_ATTACHMENTS && (
+                                    <label className={`w-16 h-16 rounded-xl border border-dashed border-gray-300 flex items-center justify-center text-gray-400 ${isPending ? 'opacity-50' : 'cursor-pointer hover:border-brand-green hover:text-brand-green'}`}>
+                                        <ImagePlus className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+                                        <span className="sr-only">{t('attach')}</span>
+                                        <input
+                                            ref={fileInputRef}
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            multiple
+                                            disabled={isPending}
+                                            className="sr-only"
+                                            data-testid="dispute-attach-input"
+                                            onChange={(e) => onPick(e.target.files)}
+                                        />
+                                    </label>
+                                )}
+                            </div>
+                            {tooLarge && (
+                                <p className="text-xs text-brand-red mt-2 bg-brand-red/5 rounded-xl px-3 py-2" role="alert">
+                                    {t('tooLarge')}
+                                </p>
+                            )}
+                            {tooMany && (
+                                <p className="text-xs text-amber-600 mt-2 bg-amber-50 rounded-xl px-3 py-2" role="alert">
+                                    {t('tooMany')}
+                                </p>
+                            )}
+                        </div>
+
                         {error && (() => {
                             const kind = classifyError(error);
                             // Dispute-refined copy for the two classes this
@@ -218,7 +358,7 @@ export default function ReportDisputeSheet({
                         className="w-full py-4 rounded-2xl bg-brand-green text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition-transform shadow-[0_4px_20px_rgba(37,65,50,0.3)]"
                     >
                         {isPending && <Loader2 className="w-4 h-4 animate-spin" />}
-                        {t('submit')}
+                        {isPending && attachments.length > 0 ? t('uploading') : t('submit')}
                     </button>
                 </div>
             )}

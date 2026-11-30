@@ -1343,7 +1343,13 @@
     "statusCategory": "Category",
     "errorValidation": "This report can't be filed this way. If you're disputing a no-show, it must be on a match where you were marked.",
     "errorForbidden": "Only match players can file a report on this match.",
-    "offlineNote": "You're offline — reconnect to submit your report."
+    "offlineNote": "You're offline — reconnect to submit your report.",
+    "attach": "Attach evidence",
+    "attachHint": "Optional — up to 3 photos (screenshots, receipts, pitch photos), 3 MB each.",
+    "tooLarge": "That photo is larger than 3 MB — choose a smaller one.",
+    "tooMany": "You can attach up to 3 photos — extra photos were not added.",
+    "uploading": "Uploading evidence…",
+    "removeAttachment": "Remove attachment"
   },
   "appeal": {
     "title": "Appeal No-Show",

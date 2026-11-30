@@ -15,7 +15,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtCookieAuthGuard } from '../../common/guards/jwt-cookie-auth.guard';
-import { MAX_UPLOAD_BYTES } from '../../common/storage/storage.service';
+import { MAX_DISPUTE_BYTES, MAX_UPLOAD_BYTES } from '../../common/storage/storage.service';
 import { MediaService } from './media.service';
 
 /** PR-Agent r3 MINOR (run #170): a malformed venueId must 400, not reach a Drizzle eq() (PG cast error = 500). */
@@ -122,6 +122,71 @@ export class MediaController {
     }
     res.setHeader('Content-Type', img.contentType);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(img.body);
+  }
+
+  // ── Dispute evidence attachments (run #244) ───────────────────────────────
+
+  /**
+   * POST /media/disputes?disputeId=… — upload one evidence image (auth;
+   * roster-member-of-the-dispute's-match or Admin; ≤3MB jpeg/png/webp by
+   * magic bytes; 10/min). Returns the managed path the client then sends in
+   * POST /matches/:id/dispute { evidencePaths }.
+   */
+  @Post('disputes')
+  @UseGuards(JwtCookieAuthGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_DISPUTE_BYTES, files: 1 } }))
+  uploadDisputeAttachment(
+    @CurrentUser() user: { sub: string; role: string },
+    @UploadedFile() file: Express.Multer['File'] | undefined,
+    @Query('disputeId') disputeId: string,
+  ) {
+    if (!disputeId || !UUID_RE.test(disputeId)) {
+      throw new BadRequestException('disputeId must be a valid dispute id.');
+    }
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('No file uploaded (multipart field "file").');
+    }
+    return this.media.uploadDisputeAttachment(user.sub, user.role, disputeId, {
+      buffer: file.buffer,
+      size: file.size,
+      mimetype: file.mimetype,
+    });
+  }
+
+  /**
+   * GET /media/disputes/* — AUTH-GATED serve (proof-of-payment screenshots are
+   * not public). 30/min/IP; prefix-pinned inside StorageService (a
+   * /media/disputes key can never read venues/avatars objects); 404 unknown
+   * key; nosniff. Cache is `private` so shared caches never keep a copy.
+   */
+  @UseGuards(JwtCookieAuthGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Get('disputes/*')
+  async serveDisputeAttachment(
+    @CurrentUser() user: { sub: string; role: string },
+    @Param() params: Record<string, string>,
+    @Res() res: Response,
+  ): Promise<void> {
+    const tail = params['0'] ?? '';
+    let key: string;
+    try {
+      key = decodeURIComponent(tail);
+    } catch {
+      throw new BadRequestException('Bad image path encoding.');
+    }
+    if (!key || key.includes('..') || !/^[A-Za-z0-9/._-]+$/.test(key)) {
+      throw new BadRequestException('Bad image path.');
+    }
+    const img = await this.media.serveDisputeAttachmentForActor(user.sub, user.role, key);
+    if (!img) {
+      res.status(404).json({ message: 'Image not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', img.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(img.body);
   }

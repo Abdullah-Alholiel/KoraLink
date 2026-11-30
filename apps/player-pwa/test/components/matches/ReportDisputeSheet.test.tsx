@@ -81,7 +81,8 @@ describe('ReportDisputeSheet (P1-69)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Submit report' }));
 
         expect(baseProps.onSubmit).toHaveBeenCalledTimes(1);
-        expect(baseProps.onSubmit).toHaveBeenCalledWith('double_booking', 'They booked the slot twice');
+        // Run #244: third arg = picked evidence files ([] = unchanged request).
+        expect(baseProps.onSubmit).toHaveBeenCalledWith('double_booking', 'They booked the slot twice', []);
     });
 
     it('RDR-2: a 400 failure renders the CLASSIFIED validation copy (never raw backend text)', () => {
