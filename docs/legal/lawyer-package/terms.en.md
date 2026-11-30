@@ -1,6 +1,6 @@
 # KoraLink — Terms of Use (product copy)
 
-The terms of use as users see them in the app (EN+AR).
+The terms of use as they see them in the app (EN+AR).
 
 *Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-11-30.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
@@ -26,6 +26,14 @@ The host is responsible for the accuracy and management of a match and may remov
 Unexcused no-shows can affect account reputation (the karma system) as described in the app.
 
 A host may cancel a match; in that case participating players' fees are refunded under the refund policy.
+
+3. Hosting venues
+
+If you publish pitches or matches as a KoraLink partner, you are responsible for the accuracy and availability of the venue and for complying with platform rules.
+
+4. Partner earnings and settlements
+
+Partner earnings are calculated under the settlement cycle shown in the partner console and are paid after the disclosed platform commission; accurate payout details must be provided to receive settlements.
 
 ## 5. Payments and wallet
 

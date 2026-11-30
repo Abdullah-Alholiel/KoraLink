@@ -3,13 +3,23 @@
 
 Every exported file is generated from apps/player-pwa/src/messages/{en,ar}.json
 (the `legal` namespace), so the package can never drift from what users actually
-see. Section discovery is AUTOMATIC (any `<prefix>SomethingH` is a heading,
-`<prefix>SomethingBody<n>` a paragraph), so a new app section flows into the
-package on the next run.
+see.
 
-Outputs (into docs/legal/lawyer-package/):
-  privacy-notice.{en,ar}.md   full privacy notice
-  terms.{en,ar}.md            full terms of use
+Rendering rules (PR-Agent r1 on PR #325 — all three findings fixed here):
+1. **File order is the app's presentation order.** The message file lists keys in
+   the order the privacy/terms pages render them; that order is authoritative, so
+   the export walks the file, not a re-derived sort. A heading (`…H`) opens a
+   section; every other key under the prefix is rendered as its own paragraph in
+   file order (this covers `privacyRight1`-`8` and `privacyRightsIntro`, which a
+   `…Body<n>`-only pattern silently dropped).
+2. **Coverage is asserted.** Every key under the prefix must be rendered by at
+   least one export, and the EN/AR key sets must match exactly — a missing key
+   hard-fails (exit 1) instead of being silently skipped.
+3. **EN/AR parity is asserted** on the full prefix key set.
+
+Outputs (docs/legal/lawyer-package/):
+  privacy-notice.{en,ar}.md            full privacy notice
+  terms.{en,ar}.md                     full terms of use
   pdpl-rights-and-refunds.{en,ar}.md   PDPL rights + refund/no-show extract
 
 Usage: python3 scripts/build-lawyer-package.py
@@ -22,37 +32,18 @@ MSG = os.path.join(ROOT, 'apps/player-pwa/src/messages')
 OUT = os.path.join(ROOT, 'docs/legal/lawyer-package')
 os.makedirs(OUT, exist_ok=True)
 
+# Non-content keys that are chrome, not notice body (page title, back label...).
+CHROME = {'privacyTitle', 'termsTitle', 'draftBanner', 'backAria', 'lastUpdated', 'lastUpdatedValue'}
+
 
 def load(locale):
     with open(os.path.join(MSG, f'{locale}.json'), encoding='utf-8') as f:
         return json.load(f)['legal']
 
 
-def sections_for(legal, prefix):
-    """[(heading, [body keys])] discovered from the namespace itself.
-
-    A heading is `<prefix>SomethingH`; bodies are `<prefix>SomethingBody<n>`.
-    Order follows the numbered heading text ("3. Data we collect" -> 3).
-    """
-    groups = {}
-    for key in legal:
-        if not key.startswith(prefix):
-            continue
-        rest = key[len(prefix):]
-        m = re.match(r'^(.+?)Body(\d+)$', rest)
-        if m:
-            groups.setdefault(m.group(1), {'body': []})['body'].append((int(m.group(2)), key))
-        elif rest.endswith('H'):
-            groups.setdefault(rest[:-1], {'body': []})['heading'] = key
-
-    out = []
-    for name, g in groups.items():
-        heading_key = g.get('heading') or f'{prefix}{name}H'
-        out.append((heading_key, [k for _, k in sorted(g['body'])]))
-    return sorted(out, key=lambda item: (
-        int(m.group(1)) if (m := re.match(r'\s*(\d+)', str(legal.get(item[0], '')))) else 999,
-        str(legal.get(item[0], '')),
-    ))
+def prefix_keys(legal, prefix):
+    """Every key under the prefix, IN FILE ORDER."""
+    return [k for k in legal if k.startswith(prefix)]
 
 
 def render_full(legal, prefix, title, note):
@@ -62,34 +53,36 @@ def render_full(legal, prefix, title, note):
     lines.append('*This file is a COPY of the product text — to change it, edit the app '
                  'message files and re-run `scripts/build-lawyer-package.py`.*')
     lines.append('')
-    intro_key = f'{prefix}Intro'
-    if intro_key in legal:
-        lines += [str(legal[intro_key]), '']
-    for heading_key, body_keys in sections_for(legal, prefix):
-        if heading_key not in legal:
+    rendered = []
+    for key in prefix_keys(legal, prefix):
+        if key in CHROME:
             continue
-        lines += [f'## {legal[heading_key]}', '']
-        for bk in body_keys:
-            lines += [str(legal[bk]), '']
-    return '\n'.join(lines)
+        value = str(legal[key])
+        if key.endswith('H'):
+            lines += [f'## {value}', '']
+        else:
+            lines += [value, '']
+        rendered.append(key)
+    return '\n'.join(lines), rendered
 
 
-PDPL_SECTIONS = [
-    ('privacyRightsH', ['privacyRightsIntro'] + [f'privacyRight{i}' for i in range(1, 9)]),
-    ('privacyComplaintsH', ['privacyComplaintsBody1']),
-    ('privacyContactH', ['privacyContactBody1']),
-    ('privacyChildrenH', ['privacyChildrenBody1']),
-    ('privacyLawfulBasisH', [f'privacyLawfulBasisBody{i}' for i in range(1, 5)]),
-    ('privacyBreachH', ['privacyBreachBody1']),
+PDPL_HEADS = [
+    'privacyRightsH', 'privacyRightsIntro', 'privacyComplaintsH', 'privacyComplaintsBody1',
+    'privacyContactH', 'privacyContactBody1', 'privacyChildrenH', 'privacyChildrenBody1',
+    'privacyLawfulBasisH', 'privacyLawfulBasisBody1', 'privacyLawfulBasisBody2',
+    'privacyLawfulBasisBody3', 'privacyLawfulBasisBody4', 'privacyBreachH', 'privacyBreachBody1',
 ]
-MONEY_SECTIONS = [
-    ('termsRefundH', [f'termsRefundBody{i}' for i in range(1, 6)]),
-    ('termsConductH', [f'termsConductBody{i}' for i in range(1, 6)]),
-    ('termsPaymentsH', [f'termsPaymentsBody{i}' for i in range(1, 5)]),
+PDPL_BODIES = [f'privacyRight{i}' for i in range(1, 9)]
+MONEY_HEADS = [
+    'termsRefundH', 'termsRefundBody1', 'termsRefundBody2', 'termsRefundBody3',
+    'termsRefundBody4', 'termsRefundBody5', 'termsConductH', 'termsConductBody1',
+    'termsConductBody2', 'termsConductBody3', 'termsConductBody4', 'termsConductBody5',
+    'termsPaymentsH', 'termsPaymentsBody1', 'termsPaymentsBody2', 'termsPaymentsBody3',
+    'termsPaymentsBody4',
 ]
 
 
-def render_extract(legal, locale):
+def render_extract(legal, locale, keys, title_a, title_b):
     header = [
         f'# KoraLink — PDPL rights, refund and no-show extracts ({locale.upper()})',
         '',
@@ -99,82 +92,98 @@ def render_extract(legal, locale):
         '`scripts/build-lawyer-package.py` to refresh.*',
         '',
     ]
-
-    def block(sections, title):
-        out = [f'## {title}', '']
-        for head, bodies in sections:
-            if head not in legal:
+    lines = list(header)
+    rendered = []
+    for title, group in ((title_a, keys[:len(PDPL_HEADS)] + PDPL_BODIES),
+                         (title_b, keys[len(PDPL_HEADS) + len(PDPL_BODIES):])):
+        lines += [f'## {title}', '']
+        for key in group:
+            if key not in legal:
                 continue
-            out += [f'### {legal[head]}', '']
-            for bk in bodies:
-                if bk in legal:
-                    out += [str(legal[bk]), '']
-        return out
-
-    body = (block(PDPL_SECTIONS,
-                  'Part A — PDPL data rights, complaints, contact, children, lawful basis, breach')
-            + block(MONEY_SECTIONS,
-                    'Part B — Refunds, cancellation, conduct (no-show), payments'))
-    return '\n'.join(header + body)
+            value = str(legal[key])
+            if key.endswith('H'):
+                lines += [f'### {value}', '']
+            else:
+                lines += [value, '']
+            rendered.append(key)
+    return '\n'.join(lines), rendered
 
 
 en, ar = load('en'), load('ar')
 written = []
+rendered_by_file = {}
 
 for locale, legal in (('en', en), ('ar', ar)):
+    rendered = []
     for fname, prefix, title, note in (
         (f'privacy-notice.{locale}.md', 'privacy',
          'KoraLink — Privacy Notice (product copy)',
          'The privacy notice as users see it in the app (EN+AR).'),
         (f'terms.{locale}.md', 'terms',
          'KoraLink — Terms of Use (product copy)',
-         'The terms of use as users see them in the app (EN+AR).'),
+         'The terms of use as they see them in the app (EN+AR).'),
     ):
+        content, keys = render_full(legal, prefix, title, note)
         path = os.path.join(OUT, fname)
         with open(path, 'w', encoding='utf-8') as f:
-            f.write(render_full(legal, prefix, title, note))
+            f.write(content)
         written.append(fname)
+        rendered += keys
 
-    path = os.path.join(OUT, f'pdpl-rights-and-refunds.{locale}.md')
-    with open(path, 'w', encoding='utf-8') as f:
-        f.write(render_extract(legal, locale))
-    written.append(os.path.basename(path))
+    # The extract takes its keys from the privacy/terms FILE ORDER, so the
+    # extract can never drift either.
+    extract_keys = [k for k in prefix_keys(legal, 'privacy') if k in set(PDPL_HEADS + PDPL_BODIES)]
+    extract_keys += [k for k in prefix_keys(legal, 'terms') if k in set(MONEY_HEADS)]
+    content, keys = render_extract(
+        legal, locale, extract_keys,
+        'Part A — PDPL data rights, complaints, contact, children, lawful basis, breach',
+        'Part B — Refunds, cancellation, conduct (no-show), payments')
+    fname = f'pdpl-rights-and-refunds.{locale}.md'
+    with open(os.path.join(OUT, fname), 'w', encoding='utf-8') as f:
+        f.write(content)
+    written.append(fname)
+    rendered += keys
+    rendered_by_file[locale] = set(rendered)
 
+# ── assertions (all hard-fail) ─────────────────────────────────────────────
+failures = []
 
-def keyset(legal, sections):
-    s = set()
-    for head, bodies in sections:
-        s.add(head)
-        s.update(bodies)
-    return s
-
-
-def full_keyset(legal, prefix):
-    s = set()
-    for heading_key, body_keys in sections_for(legal, prefix):
-        s.add(heading_key)
-        s.update(body_keys)
-    return s
-
-
-checks = [
-    ('privacy (full)', full_keyset(en, 'privacy'), full_keyset(ar, 'privacy')),
-    ('terms (full)', full_keyset(en, 'terms'), full_keyset(ar, 'terms')),
-    ('PDPL extract', keyset(en, PDPL_SECTIONS), keyset(ar, PDPL_SECTIONS)),
-    ('MONEY extract', keyset(en, MONEY_SECTIONS), keyset(ar, MONEY_SECTIONS)),
-]
-failed = False
-for name, a, b in checks:
+# 1. EN/AR parity over the full prefix key sets.
+for prefix in ('privacy', 'terms'):
+    a = set(prefix_keys(en, prefix)) - CHROME
+    b = set(prefix_keys(ar, prefix)) - CHROME
     if a == b:
-        print(f'{name}: EN/AR key parity OK ({len(a)} keys)')
+        print(f'{prefix}: EN/AR key parity OK ({len(a)} keys)')
     else:
-        failed = True
-        print(f'{name}: PARITY MISMATCH')
-        print('  EN-only:', sorted(a - b))
-        print('  AR-only:', sorted(b - a))
+        failures.append(f'{prefix}: EN/AR parity mismatch — EN-only={sorted(a - b)} AR-only={sorted(b - a)}')
+
+# 2. Coverage: every content key under a prefix must be rendered by SOME export.
+for prefix in ('privacy', 'terms'):
+    expected = set(prefix_keys(en, prefix)) - CHROME
+    rendered = {k for k in rendered_by_file['en'] if k.startswith(prefix)}
+    orphans = expected - rendered
+    if orphans:
+        failures.append(f'{prefix}: keys never rendered by any export: {sorted(orphans)}')
+    else:
+        print(f'{prefix}: coverage OK — all {len(expected)} content keys rendered')
+
+# 3. The extract keys must exist in BOTH locales (a missing AR key would silently
+#    drop a paragraph from the Arabic extract).
+for name, group in (('PDPL', PDPL_HEADS + PDPL_BODIES), ('MONEY', MONEY_HEADS)):
+    missing_ar = [k for k in group if k not in ar]
+    missing_en = [k for k in group if k not in en]
+    if missing_ar or missing_en:
+        failures.append(f'{name} extract: missing AR={missing_ar} missing EN={missing_en}')
+    else:
+        print(f'{name} extract: {len(group)} keys present in both locales')
+
+if failures:
+    print('\nFAILURES:')
+    for f in failures:
+        print('  ', f)
+    raise SystemExit(1)
 
 print('written:')
 for fname in written:
     p = os.path.join(OUT, fname)
     print(f'  {fname}: {os.path.getsize(p)} bytes')
-raise SystemExit(1 if failed else 0)

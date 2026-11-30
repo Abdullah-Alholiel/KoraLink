@@ -1,6 +1,6 @@
 # KoraLink — Terms of Use (product copy)
 
-The terms of use as users see them in the app (EN+AR).
+The terms of use as they see them in the app (EN+AR).
 
 *Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-11-30.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
@@ -26,6 +26,14 @@ The terms of use as users see them in the app (EN+AR).
 الغياب دون عذر قد يؤثر على سمعة الحساب (نظام الكارما) كما هو موضح في التطبيق.
 
 يجوز للمنظم إلغاء المباراة، وتُعاد في هذه الحالة رسوم اللاعبين المشتركين وفق سياسة الاسترداد.
+
+٣. استضافة الملاعب
+
+إذا نشرت ملاعب أو مباريات كشريك في كورا لينك فأنت مسؤول عن دقة الملعب وتوفره والامتثال لقواعد المنصة.
+
+٤. مستحقات الشركاء والتسويات
+
+تُحسب مستحقات الشركاء وفق دورة التسوية المعروضة في لوحة الشريك وتُدفع بعد عمولة المنصة المعلنة، ويجب تقديم بيانات صحيحة لاستلام المستحقات.
 
 ## ٥. المدفوعات والمحفظة
 

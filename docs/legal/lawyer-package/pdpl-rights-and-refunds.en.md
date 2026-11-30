@@ -5,6 +5,16 @@
 
 ## Part A — PDPL data rights, complaints, contact, children, lawful basis, breach
 
+### 4. Why we process it (lawful bases)
+
+Performing our contract with you: accounts, hosting and joining matches, wallet top-ups, refunds and payouts, and support.
+
+Legitimate interests: platform safety (fraud and abuse prevention, dispute and no-show handling), securing our systems, and improving the service from aggregated usage patterns.
+
+Consent: push notifications, location-based discovery while the app is in use, and any marketing messages. You can withdraw consent at any time from settings or by contacting us; withdrawal does not affect processing already carried out.
+
+Legal obligations: records we must keep under Saudi law (for example payment records) and responding to lawful requests from competent authorities.
+
 ### 8. Your rights (PDPL)
 
 You have the following rights under PDPL and its Implementing Regulations. Send requests to hello@koralink.sa or use in-app account controls where available; we respond within the statutory timeframes.
@@ -25,33 +35,33 @@ Not to be subject to decisions based solely on automated processing that produce
 
 No waiver: rights under PDPL cannot be waived, and exercising them carries no fee in ordinary cases.
 
-### 15. Complaints to the authority
+Access: obtain a readable copy of the personal data we hold about you.
 
-If you believe your data is processed in breach of PDPL, you may lodge a complaint with the Saudi Data and AI Authority (SDAIA) through its official channels, before or alongside raising it with us.
+Rectification: correct inaccurate or incomplete personal data.
 
-### 14. Contact and requests
+Erasure: request deletion of your personal data (for example by deleting your account), subject to legal retention obligations.
 
-Privacy questions, rights requests and complaints: hello@koralink.sa. We verify your identity before acting on a request (for example via a code to your registered number) and respond within the statutory timeframe.
+Restriction: ask us to suspend processing while a dispute or correction is pending.
 
-### 12. Children
+Portability: receive your data in a machine-readable format.
 
-KoraLink is not directed at children under 13, and accounts require a phone number or email address verified by one-time code. If we learn that a child under 13 has an account, we delete it. Bookings on behalf of minors should be supervised by a parent or guardian.
+Objection: object to processing based on legitimate interests, and withdraw consent at any time for consent-based processing.
 
-### 4. Why we process it (lawful bases)
+Not to be subject to decisions based solely on automated processing that produce legal effects for you.
 
-Performing our contract with you: accounts, hosting and joining matches, wallet top-ups, refunds and payouts, and support.
-
-Legitimate interests: platform safety (fraud and abuse prevention, dispute and no-show handling), securing our systems, and improving the service from aggregated usage patterns.
-
-Consent: push notifications, location-based discovery while the app is in use, and any marketing messages. You can withdraw consent at any time from settings or by contacting us; withdrawal does not affect processing already carried out.
-
-Legal obligations: records we must keep under Saudi law (for example payment records) and responding to lawful requests from competent authorities.
-
-### 11. If a breach happens
-
-If a personal data breach is likely to cause harm, we notify the competent authority within the period required by PDPL and its Regulations (72 hours under the current Regulations) and notify affected users where required, describing what happened, what data was involved and what we are doing about it.
+No waiver: rights under PDPL cannot be waived, and exercising them carries no fee in ordinary cases.
 
 ## Part B — Refunds, cancellation, conduct (no-show), payments
+
+### 5. Payments and wallet
+
+Prices are in Saudi Riyal (SAR) and are shown before you confirm a booking or join.
+
+Card payments run through our licensed processor (Moyasar); KoraLink does not store full card numbers.
+
+The in-app wallet can be topped up; every transaction is recorded in the wallet ledger with a viewable receipt. Top-ups and card payments in the current beta use the Moyasar sandbox — test money only, nothing real is charged until go-live. Your wallet balance is in-app credit that can be used only for bookings inside KoraLink; it is not cash and cannot be withdrawn or transferred, and withdrawals are not available at launch.
+
+No interest or hidden charges; any platform fee is disclosed before payment.
 
 ### 6. Refunds and cancellation
 
@@ -76,13 +86,3 @@ Reviews and ratings follow moderation policies and may be hidden or removed when
 We may report unlawful activity to the competent authorities.
 
 No-show fee: a player marked as a no-show on a paid match is charged a fee equal to their player share, plus a karma penalty. If the mark was wrong and is corrected, the fee is refunded in full and the karma penalty is reversed.
-
-### 5. Payments and wallet
-
-Prices are in Saudi Riyal (SAR) and are shown before you confirm a booking or join.
-
-Card payments run through our licensed processor (Moyasar); KoraLink does not store full card numbers.
-
-The in-app wallet can be topped up; every transaction is recorded in the wallet ledger with a viewable receipt. Top-ups and card payments in the current beta use the Moyasar sandbox — test money only, nothing real is charged until go-live. Your wallet balance is in-app credit that can be used only for bookings inside KoraLink; it is not cash and cannot be withdrawn or transferred, and withdrawals are not available at launch.
-
-No interest or hidden charges; any platform fee is disclosed before payment.

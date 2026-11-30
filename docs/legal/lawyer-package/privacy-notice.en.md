@@ -87,6 +87,24 @@ When you delete your account we erase or irreversibly anonymise personal data wi
 
 ## 8. Your rights (PDPL)
 
+You have the following rights under PDPL and its Implementing Regulations. Send requests to hello@koralink.sa or use in-app account controls where available; we respond within the statutory timeframes.
+
+Access: obtain a readable copy of the personal data we hold about you.
+
+Rectification: correct inaccurate or incomplete personal data.
+
+Erasure: request deletion of your personal data (for example by deleting your account), subject to legal retention obligations.
+
+Restriction: ask us to suspend processing while a dispute or correction is pending.
+
+Portability: receive your data in a machine-readable format.
+
+Objection: object to processing based on legitimate interests, and withdraw consent at any time for consent-based processing.
+
+Not to be subject to decisions based solely on automated processing that produce legal effects for you.
+
+No waiver: rights under PDPL cannot be waived, and exercising them carries no fee in ordinary cases.
+
 ## 9. Data outside Saudi Arabia
 
 Our primary hosting and databases run on servers inside the Kingdom (Riyadh). Some processors (for example push, email or crash reporting) may process data abroad; where that happens we rely on the transfer mechanisms permitted by PDPL (such as risk assessment, contractual safeguards, or your consent) and keep a record of such transfers.
