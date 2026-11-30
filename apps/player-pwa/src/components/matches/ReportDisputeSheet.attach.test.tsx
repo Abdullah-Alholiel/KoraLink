@@ -108,3 +108,72 @@ describe('ReportDisputeSheet attach section (run #244)', () => {
         expect(onSubmit).toHaveBeenCalledWith('pitch_condition', '', [file]);
     });
 });
+
+describe('ReportDisputeSheet attach reset (PR-Agent r1 fix, run #244)', () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    let seq = 100;
+    beforeEach(() => {
+        URL.createObjectURL = vi.fn(() => `blob:reset-${++seq}`);
+        URL.revokeObjectURL = vi.fn();
+    });
+    afterEach(() => {
+        URL.createObjectURL = origCreate;
+        URL.revokeObjectURL = origRevoke;
+    });
+
+    it('clears picked attachments when the sheet closes (no stale re-upload)', async () => {
+        const onSubmit = vi.fn();
+        const { rerender } = render(
+            <NextIntlClientProvider messages={enMessages} locale="en">
+                <ReportDisputeSheet
+                    isOpen
+                    onClose={() => {}}
+                    matchTitle="Reset test"
+                    openDispute={null}
+                    isPending={false}
+                    onSubmit={onSubmit}
+                />
+            </NextIntlClientProvider>,
+        );
+        const input = screen.getByTestId('dispute-attach-input') as HTMLInputElement;
+        fireEvent.change(input, { target: { files: [imageFile('a.jpg', 100)] } });
+        expect(screen.getAllByRole('button', { name: enMessages.dispute.removeAttachment }).length).toBeGreaterThan(0);
+
+        // Close → the reset effect revokes + clears; the picker is gone with the sheet.
+        rerender(
+            <NextIntlClientProvider messages={enMessages} locale="en">
+                <ReportDisputeSheet
+                    isOpen={false}
+                    onClose={() => {}}
+                    matchTitle="Reset test"
+                    openDispute={null}
+                    isPending={false}
+                    onSubmit={onSubmit}
+                />
+            </NextIntlClientProvider>,
+        );
+        expect(URL.revokeObjectURL).toHaveBeenCalled();
+
+        // Reopen → NO attachment row renders; submit sends an EMPTY file list
+        // (pre-attachment body), proving no stale pick survived.
+        rerender(
+            <NextIntlClientProvider messages={enMessages} locale="en">
+                <ReportDisputeSheet
+                    isOpen
+                    onClose={() => {}}
+                    matchTitle="Reset test"
+                    openDispute={null}
+                    isPending={false}
+                    onSubmit={onSubmit}
+                />
+            </NextIntlClientProvider>,
+        );
+        expect(screen.queryAllByRole('button', { name: enMessages.dispute.removeAttachment })).toHaveLength(0);
+        fireEvent.click(screen.getByRole('radio', { name: enMessages.dispute.cat_other }));
+        const submitBtn = screen.getByRole('button', { name: enMessages.dispute.submit });
+        fireEvent.click(submitBtn);
+        expect(onSubmit).toHaveBeenCalled();
+        expect(onSubmit.mock.calls[0][2]).toEqual([]);
+    });
+});

@@ -113,6 +113,18 @@ export default function ReportDisputeSheet({
     attachmentsRef.current = attachments;
     // Free preview object URLs when the sheet unmounts.
     useEffect(() => () => attachmentsRef.current.forEach(revoke), []);
+    // PR-Agent r1 (run #244): the sheet stays MOUNTED when closed (the early
+    // return only skips rendering, hooks keep running) — stale picks survived
+    // a close/reopen and the next submit silently re-uploaded old files into
+    // the NEW dispute. Reset + revoke everything on close; submit clears too.
+    useEffect(() => {
+        if (!isOpen) {
+            attachmentsRef.current.forEach((a) => revoke(a));
+            setAttachments([]);
+            setTooLarge(false);
+            if (fileInputRef.current) fileInputRef.current.value = '';
+        }
+    }, [isOpen]);
 
     if (!isOpen) return null;
 
