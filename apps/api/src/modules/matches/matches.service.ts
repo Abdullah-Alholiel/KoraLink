@@ -4666,12 +4666,14 @@ export class MatchesService {
         : [];
       const remainingCapacity = MAX_DISPUTE_ATTACHMENTS - priorPaths.length;
       if (attachEntry) {
-        if (remainingCapacity <= 0) {
+        // PR-Agent r6 (run #244): a partial silent trim would tell the player
+        // everything attached while the admin sees fewer proof images — the
+        // whole batch fails loudly instead (matches the locked-append check).
+        if (attachEntry.paths.length > remainingCapacity) {
           throw new ConflictException(
             `This dispute already carries the maximum of ${MAX_DISPUTE_ATTACHMENTS} evidence attachments.`,
           );
         }
-        attachEntry.paths = attachEntry.paths.slice(0, remainingCapacity);
       }
       const entries: DisputeEvidenceEntry[] = [];
       if (dto.reason || !attachEntry) {
