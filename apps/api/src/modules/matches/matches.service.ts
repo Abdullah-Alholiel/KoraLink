@@ -4649,6 +4649,30 @@ export class MatchesService {
     // it never fabricates a "(no reason provided)" appeal. Without paths the
     // behavior is byte-identical to before.
     const attachAppeal = async (disputeId: string) => {
+      // PR-Agent r5 (run #244): the ≤3 cap must hold per DISPUTE, not per
+      // request — repeated calls on the same open dispute would otherwise
+      // accumulate unlimited attach entries (and uploaded files) despite the
+      // product rule. Existing attach paths are counted first; the new batch
+      // is trimmed to the remaining capacity (0 remaining → 409).
+      const [existingDispute] = await this.db
+        .select({ evidence: disputes.evidence })
+        .from(disputes)
+        .where(eq(disputes.id, disputeId))
+        .limit(1);
+      const priorPaths = Array.isArray(existingDispute?.evidence)
+        ? (existingDispute.evidence as Array<{ action?: string; paths?: string[] }>).flatMap((e) =>
+            e.action === 'attach' && Array.isArray(e.paths) ? e.paths : [],
+          )
+        : [];
+      const remainingCapacity = MAX_DISPUTE_ATTACHMENTS - priorPaths.length;
+      if (attachEntry) {
+        if (remainingCapacity <= 0) {
+          throw new ConflictException(
+            `This dispute already carries the maximum of ${MAX_DISPUTE_ATTACHMENTS} evidence attachments.`,
+          );
+        }
+        attachEntry.paths = attachEntry.paths.slice(0, remainingCapacity);
+      }
       const entries: DisputeEvidenceEntry[] = [];
       if (dto.reason || !attachEntry) {
         entries.push({
@@ -4759,6 +4783,22 @@ export class MatchesService {
       }
 
       const evidence = Array.isArray(locked.evidence) ? [...locked.evidence] : [];
+      // PR-Agent r5 (run #244, race-proof half): the ≤3-attachments cap is
+      // enforced HERE under the row lock — the caller's pre-read is only a
+      // friendly early 409. A concurrent attach that passed its own pre-read
+      // still cannot push the dispute past the product cap.
+      const incomingPaths = entries.flatMap((e) => (e.action === 'attach' && Array.isArray(e.paths) ? e.paths : []));
+      if (incomingPaths.length > 0) {
+        const priorPaths = evidence.flatMap((e) => {
+          const entry = e as { action?: string; paths?: string[] };
+          return entry.action === 'attach' && Array.isArray(entry.paths) ? entry.paths : [];
+        });
+        if (priorPaths.length + incomingPaths.length > MAX_DISPUTE_ATTACHMENTS) {
+          throw new ConflictException(
+            `This dispute already carries the maximum of ${MAX_DISPUTE_ATTACHMENTS} evidence attachments.`,
+          );
+        }
+      }
       evidence.push(...entries);
 
       const [updated] = await tx
