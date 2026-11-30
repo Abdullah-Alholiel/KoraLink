@@ -108,6 +108,8 @@ export default function ReportDisputeSheet({
     // dispute row exists — see useOpenDispute).
     const [attachments, setAttachments] = useState<Attachment[]>([]);
     const [tooLarge, setTooLarge] = useState(false);
+    /** PR-Agent r2 (run #244): >3 files picked — visible drop notice. */
+    const [tooMany, setTooMany] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const attachmentsRef = useRef<Attachment[]>([]);
     attachmentsRef.current = attachments;
@@ -122,6 +124,7 @@ export default function ReportDisputeSheet({
             attachmentsRef.current.forEach((a) => revoke(a));
             setAttachments([]);
             setTooLarge(false);
+            setTooMany(false);
             if (fileInputRef.current) fileInputRef.current.value = '';
         }
     }, [isOpen]);
@@ -138,9 +141,18 @@ export default function ReportDisputeSheet({
         if (!picked.length) return;
         const oversized = picked.some((f) => f.size > MAX_DISPUTE_ATTACHMENT_BYTES);
         setTooLarge(oversized);
+        // PR-Agent r2 (run #244): a multi-select past the remaining slots must
+        // TELL the user files were dropped — silent discarding lets a money
+        // dispute submit believing all evidence is attached.
+        const remaining = Math.max(0, MAX_DISPUTE_ATTACHMENTS - attachments.length);
+        const droppedByCap = picked.filter((f) => f.size <= MAX_DISPUTE_ATTACHMENT_BYTES).length - Math.min(
+            remaining,
+            picked.filter((f) => f.size <= MAX_DISPUTE_ATTACHMENT_BYTES).length,
+        );
+        setTooMany(droppedByCap > 0);
         const accepted = picked
             .filter((f) => f.size <= MAX_DISPUTE_ATTACHMENT_BYTES)
-            .slice(0, Math.max(0, MAX_DISPUTE_ATTACHMENTS - attachments.length))
+            .slice(0, remaining)
             .map(toAttachment);
         if (accepted.length) setAttachments((prev) => [...prev, ...accepted]);
     };
@@ -152,6 +164,7 @@ export default function ReportDisputeSheet({
             return prev.filter((a) => a.id !== id);
         });
         setTooLarge(false);
+        setTooMany(false);
     };
 
     const submit = () => {
@@ -281,7 +294,7 @@ export default function ReportDisputeSheet({
                                         <input
                                             ref={fileInputRef}
                                             type="file"
-                                            accept="image/*"
+                                            accept="image/jpeg,image/png,image/webp"
                                             multiple
                                             disabled={isPending}
                                             className="sr-only"
@@ -294,6 +307,11 @@ export default function ReportDisputeSheet({
                             {tooLarge && (
                                 <p className="text-xs text-brand-red mt-2 bg-brand-red/5 rounded-xl px-3 py-2" role="alert">
                                     {t('tooLarge')}
+                                </p>
+                            )}
+                            {tooMany && (
+                                <p className="text-xs text-amber-600 mt-2 bg-amber-50 rounded-xl px-3 py-2" role="alert">
+                                    {t('tooMany')}
                                 </p>
                             )}
                         </div>

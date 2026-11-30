@@ -79,6 +79,12 @@ describe('ReportDisputeSheet attach section (run #244)', () => {
         expect(screen.queryByTestId('dispute-attach-input')).toBeNull();
     });
 
+    it('PR-Agent r2: picking past the cap shows the localized drop notice (nothing silently lost)', () => {
+        renderSheet();
+        pick(imageFile('a.jpg', 10), imageFile('b.jpg', 10), imageFile('c.jpg', 10), imageFile('d.jpg', 10));
+        expect(screen.getByRole('alert').textContent).toBe(enMessages.dispute.tooMany);
+    });
+
     it('an oversized file shows the localized tooLarge error and is not attached', () => {
         renderSheet();
         pick(imageFile('huge.jpg', 3 * 1024 * 1024 + 1));

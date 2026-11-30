@@ -1347,6 +1347,7 @@
     "attach": "Attach evidence",
     "attachHint": "Optional — up to 3 photos (screenshots, receipts, pitch photos), 3 MB each.",
     "tooLarge": "That photo is larger than 3 MB — choose a smaller one.",
+    "tooMany": "You can attach up to 3 photos — extra photos were not added.",
     "uploading": "Uploading evidence…",
     "removeAttachment": "Remove attachment"
   },
