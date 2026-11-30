@@ -23,6 +23,8 @@ describe('MatchesService.createDispute contract (P2-5, run #39)', () => {
     'status',
     'decision',
     'has_appealed',
+    // Run #244: additive evidence entry count.
+    'evidence_count',
     'created_at',
     'updated_at',
   ];

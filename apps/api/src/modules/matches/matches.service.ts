@@ -15,6 +15,10 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { disputes, matches, match_messages, match_players, match_votes, match_waitlist, pitch_slots, pitches, transactions, users } from '../../database/schema';
 import { escapeLikePattern } from '../../common/utils/escape-like';
+import { DISPUTE_PATH_RE, MAX_DISPUTE_ATTACHMENTS } from '../../common/storage/storage.service';
+
+/** One entry of the disputes.evidence jsonb array (run #244 adds `paths` for action='attach'). */
+type DisputeEvidenceEntry = { action: string; reason?: string; paths?: string[]; at: string };
 import {
   centsFromMoneyString,
   centsToMoneyString,
@@ -4593,6 +4597,7 @@ export class MatchesService {
         status: row.status,
         decision: row.decision,
         has_appealed: hasAppealed,
+        evidence_count: evidence.length,
         created_at: row.created_at,
         updated_at: row.updated_at,
       };
@@ -4624,18 +4629,39 @@ export class MatchesService {
       throw new BadRequestException('You have not been marked no-show for this match.');
     }
 
+    // Run #244: evidence attachments. Every path is validated BEFORE any
+    // write — managed /media/disputes/<disputeId>/… shape (the DTO already
+    // enforces it; re-checked here for non-HTTP callers) AND the referenced
+    // dispute must belong to THIS match (a player can only cite uploads made
+    // against this match's disputes, never another match's evidence).
+    const evidencePaths = await this.validateDisputeEvidencePaths(matchId, dto.evidencePaths);
+    const attachEntry =
+      evidencePaths.length > 0
+        ? { action: 'attach', paths: evidencePaths, at: new Date().toISOString() }
+        : null;
+
     // Attach the player's appeal as evidence on an existing open/reviewing
     // dispute (e.g. the host's mark already auto-opened it) rather than
     // creating a duplicate row. The append runs under a row lock (P2-139) so
     // concurrent appeals / an admin close cannot drop either side's evidence.
-    const attachAppeal = async (disputeId: string) =>
-      toMyDispute(
-        await this.appendDisputeEvidenceAtomically(disputeId, {
+    // Run #244: an attachments-only follow-up call (no reason, paths present —
+    // the PWA's create→upload→attach flow) appends ONLY the attach entry, so
+    // it never fabricates a "(no reason provided)" appeal. Without paths the
+    // behavior is byte-identical to before.
+    const attachAppeal = async (disputeId: string) => {
+      const entries: DisputeEvidenceEntry[] = [];
+      if (dto.reason || !attachEntry) {
+        entries.push({
           action: 'appeal',
           reason: dto.reason ?? '(no reason provided)',
           at: new Date().toISOString(),
-        }),
+        });
+      }
+      if (attachEntry) entries.push(attachEntry);
+      return toMyDispute(
+        await this.appendDisputeEvidenceAtomically(disputeId, entries.length === 1 ? entries[0] : entries),
       );
+    };
 
     const [existing] = await this.db
       .select({ id: disputes.id, status: disputes.status })
@@ -4666,7 +4692,10 @@ export class MatchesService {
         respondent_id: match.host_id,
         type,
         status: 'opened',
-        evidence: dto.reason ? [{ reason: dto.reason, at: new Date().toISOString() }] : [],
+        evidence: [
+          ...(dto.reason ? [{ reason: dto.reason, at: new Date().toISOString() }] : []),
+          ...(attachEntry ? [attachEntry] : []),
+        ],
       })
       .onConflictDoNothing()
       .returning();
@@ -4712,8 +4741,9 @@ export class MatchesService {
    */
   private async appendDisputeEvidenceAtomically(
     disputeId: string,
-    entry: { action: string; reason: string; at: string },
+    entryOrEntries: DisputeEvidenceEntry | DisputeEvidenceEntry[],
   ): Promise<typeof disputes.$inferSelect> {
+    const entries = Array.isArray(entryOrEntries) ? entryOrEntries : [entryOrEntries];
     return this.db.transaction(async (tx) => {
       const [locked] = await tx
         .select({ id: disputes.id, status: disputes.status, evidence: disputes.evidence })
@@ -4729,7 +4759,7 @@ export class MatchesService {
       }
 
       const evidence = Array.isArray(locked.evidence) ? [...locked.evidence] : [];
-      evidence.push(entry);
+      evidence.push(...entries);
 
       const [updated] = await tx
         .update(disputes)
@@ -4779,9 +4809,45 @@ export class MatchesService {
       status: dispute.status,
       decision: dispute.decision,
       has_appealed: hasAppealed,
+      /** Run #244: number of evidence entries (additive field). */
+      evidence_count: evidence.length,
       created_at: dispute.created_at,
       updated_at: dispute.updated_at,
     };
+  }
+
+  /**
+   * Run #244: validate + normalize evidence attachment paths BEFORE any write.
+   * Rejects (400) anything that is not a managed /media/disputes/ path, more
+   * than MAX_DISPUTE_ATTACHMENTS entries, and paths whose dispute segment does
+   * not name a dispute on THIS match. Returns the de-duplicated list.
+   */
+  private async validateDisputeEvidencePaths(matchId: string, paths: string[] | undefined): Promise<string[]> {
+    if (paths === undefined || paths === null) return [];
+    if (!Array.isArray(paths)) throw new BadRequestException('evidencePaths must be an array.');
+    const unique = [...new Set(paths)];
+    if (unique.length === 0) return [];
+    if (unique.length > MAX_DISPUTE_ATTACHMENTS) {
+      throw new BadRequestException(`At most ${MAX_DISPUTE_ATTACHMENTS} evidence attachments are allowed.`);
+    }
+    const disputeIds = new Set<string>();
+    for (const p of unique) {
+      if (typeof p !== 'string' || p.includes('..') || !DISPUTE_PATH_RE.test(p)) {
+        throw new BadRequestException('evidencePaths must be managed /media/disputes/ paths.');
+      }
+      disputeIds.add(p.split('/')[3].toLowerCase());
+    }
+    const owned = await this.db
+      .select({ id: disputes.id })
+      .from(disputes)
+      .where(and(inArray(disputes.id, [...disputeIds]), eq(disputes.match_id, matchId)));
+    const ownedIds = new Set(owned.map((r) => r.id.toLowerCase()));
+    for (const id of disputeIds) {
+      if (!ownedIds.has(id)) {
+        throw new BadRequestException('Evidence attachment does not belong to a dispute on this match.');
+      }
+    }
+    return unique;
   }
 
   /**

@@ -1272,9 +1272,9 @@ export default function MatchDetailPage({
                     isPending={openDispute.isPending}
                     error={openDispute.isError ? openDispute.error : null}
                     isOffline={!isOnline}
-                    onSubmit={(type, reason) => {
+                    onSubmit={(type, reason, files) => {
                         openDispute.mutate(
-                            { type, ...(reason ? { reason } : {}) },
+                            { type, ...(reason ? { reason } : {}), files },
                             {
                                 onSuccess: () => {
                                     setShowDisputeSheet(false);

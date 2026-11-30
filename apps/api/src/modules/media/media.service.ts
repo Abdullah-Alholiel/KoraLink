@@ -4,12 +4,13 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
-import { users, venues } from '../../database/schema';
+import { disputes, match_players, users, venues } from '../../database/schema';
 import {
   StorageService,
   StorageNotConfiguredError,
   MAX_UPLOAD_BYTES,
   MAX_AVATAR_BYTES,
+  MAX_DISPUTE_BYTES,
 } from '../../common/storage/storage.service';
 
 type DB = PostgresJsDatabase<typeof schema>;
@@ -202,6 +203,92 @@ export class MediaService {
     if (!this.storage.isManagedAvatarPath(`/media/${s3key}`)) return null;
     const img = await this.storage.getAvatar(`/media/${s3key}`);
     return img ? { body: img.body, contentType: img.contentType } : null;
+  }
+
+  // ── Dispute attachments (run #244) ────────────────────────────────────────
+
+  /**
+   * Store one dispute evidence image. Authorization: the caller must be a
+   * roster member (match_players row) of the match the dispute belongs to, OR
+   * an Admin. The returned path is then referenced by the player's
+   * POST /matches/:id/dispute { evidencePaths } — the dispute row stays the
+   * source of truth for which objects are evidence.
+   * Error mapping mirrors uploadVenueImage/uploadAvatar.
+   */
+  async uploadDisputeAttachment(
+    actorId: string,
+    actorRole: string,
+    disputeId: string,
+    file: { buffer: Buffer; size: number; mimetype?: string },
+  ): Promise<{ path: string; bytes: number }> {
+    if (!file || !file.buffer || !file.buffer.length) {
+      throw new BadRequestException('No file uploaded (multipart field "file").');
+    }
+    if (file.size > MAX_DISPUTE_BYTES) {
+      throw new BadRequestException('Attachment exceeds the 3 MB limit.');
+    }
+
+    const dispute = await this.findDispute(disputeId);
+    if (!dispute) throw new NotFoundException('Dispute not found.');
+    if (actorRole !== 'Admin') {
+      if (!dispute.match_id || !(await this.isRosterMember(actorId, dispute.match_id))) {
+        throw new ForbiddenException('Only match participants can attach dispute evidence.');
+      }
+    }
+
+    let stored: { path: string; bytes: number; mime: string };
+    try {
+      stored = await this.storage.putDisputeAttachment(dispute.id, file.buffer, file.mimetype);
+    } catch (err) {
+      if (err instanceof StorageNotConfiguredError) {
+        throw new ServiceUnavailableException('Dispute attachment storage is not configured.');
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('unsupported image type')) {
+        throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+      }
+      if (msg.includes('too large')) {
+        throw new BadRequestException('Attachment exceeds the 3 MB limit.');
+      }
+      Sentry.captureException(err, { tags: { scope: 'media.disputeUpload' } });
+      throw new InternalServerErrorException('Image storage is unavailable — try again shortly.');
+    }
+
+    // Orphan guard: the dispute may have been deleted (reporter purge cascade)
+    // while the PUT was in flight — the object would be unreferenced forever.
+    if (!(await this.findDispute(dispute.id))) {
+      await this.storage.deleteDisputeAttachment(stored.path);
+      throw new NotFoundException('Dispute no longer exists.');
+    }
+
+    return { path: stored.path, bytes: stored.bytes };
+  }
+
+  /** Read a stored dispute attachment (auth-gated serve route; prefix-pinned inside StorageService). */
+  async serveDisputeAttachment(key: string): Promise<{ body: Buffer; contentType: string } | null> {
+    const s3key = key.startsWith('disputes/') ? key : `disputes/${key}`;
+    const path = `/media/${s3key}`;
+    if (!this.storage.isManagedDisputePath(path)) return null;
+    const img = await this.storage.getDisputeAttachment(path);
+    return img ? { body: img.body, contentType: img.contentType } : null;
+  }
+
+  private async findDispute(disputeId: string): Promise<{ id: string; match_id: string | null } | undefined> {
+    const [row] = await this.db
+      .select({ id: disputes.id, match_id: disputes.match_id })
+      .from(disputes)
+      .where(eq(disputes.id, disputeId))
+      .limit(1);
+    return row;
+  }
+
+  private async isRosterMember(userId: string, matchId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: match_players.id })
+      .from(match_players)
+      .where(and(eq(match_players.match_id, matchId), eq(match_players.user_id, userId)))
+      .limit(1);
+    return !!row;
   }
 
   /** Current avatar_url of a user, or null when missing/unset; null-null = no user. */

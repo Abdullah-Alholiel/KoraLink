@@ -617,6 +617,9 @@
     "failed": "Could not transfer ownership"
   },
   "hq": {
+    "dispute": {
+      "attachments": "Attachments"
+    },
     "dashboardTitle": "Mission Control",
     "loadingMetrics": "Loading metrics…",
     "totalRevenue6m": "Total Revenue (6 months)",
