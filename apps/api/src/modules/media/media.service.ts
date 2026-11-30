@@ -280,7 +280,10 @@ export class MediaService {
     const path = `/media/${s3key}`;
     if (!this.storage.isManagedDisputePath(path)) return null;
     if (actorRole !== 'Admin') {
-      const disputeId = path.split('/')[2];
+      // /media/disputes/<uuid>/<sha>.<ext> → split ['','media','disputes',<uuid>,…] → [3].
+      // (Run #244 live-E2E catch: index [2] read the literal 'disputes' segment
+      // and 404'd EVERY non-admin reader including roster members.)
+      const disputeId = path.split('/')[3];
       const dispute = await this.findDispute(disputeId);
       if (!dispute?.match_id || !(await this.isRosterMember(actorId, dispute.match_id))) {
         return null;

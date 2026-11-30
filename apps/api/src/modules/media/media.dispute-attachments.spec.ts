@@ -303,3 +303,67 @@ describe('MatchesService.createDispute evidencePaths (run #244)', () => {
     ]);
   });
 });
+
+describe('party-scoped serve (PR-Agent r7 + run #244 live-E2E regression pin)', () => {
+  const { MediaService } = require('./media.service');
+  const { disputes, match_players } = require('../../database/schema');
+  const UUID = '11111111-2222-3333-4444-555555555555';
+  const KEY = `disputes/${UUID}/abc.png`;
+  const PATH = `/media/${KEY}`;
+
+  function makeSvc(tableRows: { disputes?: unknown[]; players?: unknown[] }) {
+    const storage = {
+      isManagedDisputePath: (p: string) =>
+        /^\/media\/disputes\/[0-9a-f-]{36}\/[A-Za-z0-9_-]+\.(jpg|png|webp)$/i.test(p),
+      getDisputeAttachment: async () => ({ body: Buffer.from('x'), contentType: 'image/png', length: 1 }),
+    };
+    const db: any = {
+      select: () => ({
+        from: (table: unknown) => {
+          const chain: any = {
+            where: () => chain,
+            limit: async () =>
+              table === disputes
+                ? tableRows.disputes ?? []
+                : table === match_players
+                  ? tableRows.players ?? []
+                  : [],
+          };
+          return chain;
+        },
+      }),
+    };
+    return new MediaService(db, storage);
+  }
+
+  it('disputeId is parsed from segment [3] — roster member CAN read their match evidence (was [2] → 404 for everyone)', async () => {
+    const svc = makeSvc({ disputes: [{ id: UUID, match_id: 'm-1' }], players: [{ id: 'mp-1' }] });
+    const out = await (svc as any).serveDisputeAttachmentForActor('user-9', 'Player', KEY);
+    expect(out).not.toBeNull();
+    expect((out as { body: Buffer }).body.toString()).toBe('x');
+  });
+
+  it('a non-roster caller gets null (uniform 404 upstream, existence never revealed)', async () => {
+    const svc = makeSvc({ disputes: [{ id: UUID, match_id: 'm-1' }], players: [] });
+    const out = await (svc as any).serveDisputeAttachmentForActor('user-9', 'Player', KEY);
+    expect(out).toBeNull();
+  });
+
+  it('an unknown dispute id gets null', async () => {
+    const svc = makeSvc({ disputes: [], players: [] });
+    const out = await (svc as any).serveDisputeAttachmentForActor('user-9', 'Player', KEY);
+    expect(out).toBeNull();
+  });
+
+  it('Admin skips the roster check entirely', async () => {
+    const svc = makeSvc({}); // no rows anywhere — admin path never queries
+    const out = await (svc as any).serveDisputeAttachmentForActor('admin-1', 'Admin', KEY);
+    expect(out).not.toBeNull();
+  });
+
+  it('isManagedDisputePath rejects the path → null without any query', async () => {
+    const svc = makeSvc({ disputes: [{ id: UUID, match_id: 'm-1' }], players: [{ id: 'mp-1' }] });
+    const out = await (svc as any).serveDisputeAttachmentForActor('user-9', 'Player', '../../etc/passwd');
+    expect(out).toBeNull();
+  });
+});
