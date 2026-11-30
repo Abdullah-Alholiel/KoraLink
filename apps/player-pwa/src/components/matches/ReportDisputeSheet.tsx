@@ -118,7 +118,10 @@ export default function ReportDisputeSheet({
     // PR-Agent r1 (run #244): the sheet stays MOUNTED when closed (the early
     // return only skips rendering, hooks keep running) — stale picks survived
     // a close/reopen and the next submit silently re-uploaded old files into
-    // the NEW dispute. Reset + revoke everything on close; submit clears too.
+    // the NEW dispute. Reset + revoke everything on close. (r4 note: the
+    // reset deliberately lives on isOpen, NOT on submit — the parent closes
+    // the sheet only on mutation SUCCESS, so a failed submit keeps the
+    // user's picks visible for retry.)
     useEffect(() => {
         if (!isOpen) {
             attachmentsRef.current.forEach((a) => revoke(a));
