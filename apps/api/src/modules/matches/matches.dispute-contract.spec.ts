@@ -173,4 +173,24 @@ describe('MatchesService.createDispute contract (P2-5, run #39)', () => {
     const svc404 = makeService(makeDb({ matchRows: [] }));
     await expect(svc404.createDispute(USER, MATCH_ID, {})).rejects.toThrow(NotFoundException);
   });
+
+  it('run #244: evidencePaths are ownership-checked against the match and lowercased before persist (PR-Agent r3)', async () => {
+    const UUID = '11111111-2222-3333-4444-555555555555';
+    type Validator = { validateDisputeEvidencePaths(m: string, p?: string[]): Promise<string[]> };
+    const owned = makeService(makeDb({ existingDisputes: [{ id: UUID }] }));
+    const out = await (owned as unknown as Validator).validateDisputeEvidencePaths(MATCH_ID, [
+      `/media/disputes/${UUID}/ABCDEF.PNG`,
+    ]);
+    // Canonical lowercase (uploadId + ext included) so the ledger always
+    // matches the lowercase S3 keys putDisputeAttachment writes.
+    expect(out).toEqual([`/media/disputes/${UUID}/abcdef.png`]);
+
+    // A path referencing a dispute NOT on this match is rejected before any write.
+    const foreign = makeService(makeDb({ existingDisputes: [] }));
+    await expect(
+      (foreign as unknown as Validator).validateDisputeEvidencePaths(MATCH_ID, [
+        `/media/disputes/${UUID}/abc.png`,
+      ]),
+    ).rejects.toThrow(BadRequestException);
+  });
 });

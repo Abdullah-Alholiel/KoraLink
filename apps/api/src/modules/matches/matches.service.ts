@@ -4847,15 +4847,11 @@ export class MatchesService {
         throw new BadRequestException('Evidence attachment does not belong to a dispute on this match.');
       }
     }
-    // PR-Agent r1 (run #244): canonicalize to lowercase before persisting —
-    // putDisputeAttachment only writes lowercase S3 keys, but DISPUTE_PATH_RE
-    // (case-insensitive) admits uppercase-UUID paths; persisting those would
-    // strand admin thumbnails pointing at objects that were never stored.
-    return unique.map((p) => {
-      const segs = p.split('/');
-      segs[3] = segs[3].toLowerCase();
-      return segs.join('/');
-    });
+    // PR-Agent r1+r3 (run #244): canonicalize the WHOLE path to lowercase —
+    // the regex is case-insensitive and every canonical segment (prefix,
+    // dispute uuid, sha256 uploadId, ext) is lowercase, so persisting any
+    // uppercase variant would strand admin thumbnails on 404s.
+    return unique.map((p) => p.toLowerCase());
   }
 
   /**
