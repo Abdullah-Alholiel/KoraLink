@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import en from '@/messages/en.json';
 import ar from '@/messages/ar.json';
@@ -15,7 +16,8 @@ import ar from '@/messages/ar.json';
 
 // jsdom tests have no __dirname — resolve from this spec's module URL
 // (spec lives in test/lib/, so the app root is two levels up).
-const SRC = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'src');
+// fileURLToPath (not raw pathname): survives spaces/%20/Windows-drive paths.
+const SRC = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src');
 
 function walk(dir: string, acc: string[] = []): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
