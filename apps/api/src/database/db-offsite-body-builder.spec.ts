@@ -201,4 +201,28 @@ describe('db-offsite-push.sh body builder is binary-safe (t_6cf276a4)', () => {
     const decodedStr = decoded.toString('latin1');
     expect(decodedStr.includes('\xef\xbf\xbd')).toBe(true);
   });
+
+  // --- D-20261201-02 (run #247): placeholder-repo guard -------------------
+  // offsite.env currently SHIPS with GH_BACKUP_REPO=OWNER-STEP-PENDING/...
+  // (documented owner step). The script must fail LOUD on that placeholder
+  // instead of silently pushing to a junk repo path. Guard lives right after
+  // the empty-check and BEFORE the recipient/gh checks.
+
+  it('static: OWNER-STEP-PENDING placeholder repo is rejected (D-20261201-02)', () => {
+    // the guard exists as a case-pattern on the raw env value
+    expect(src).toMatch(/case "\$\{GH_BACKUP_REPO\}" in/);
+    expect(src).toMatch(/OWNER-STEP-PENDING\*\) fail /);
+    // ordering: empty-check -> placeholder guard -> recipient check
+    const emptyCheck = src.indexOf('[ -n "${GH_BACKUP_REPO:-}" ]');
+    const guard = src.indexOf('OWNER-STEP-PENDING*)');
+    const recipient = src.indexOf('age1*');
+    expect(guard).toBeGreaterThan(emptyCheck);
+    expect(recipient).toBeGreaterThan(guard);
+  });
+
+  it('static: env placeholder set at config time still documents the owner step', () => {
+    // the placeholder VALUE itself remains the documented owner-step marker
+    // (swapping it is the owner's action; the script only refuses to USE it)
+    expect(src).toMatch(/GH_BACKUP_REPO=owner\/repo/);
+  });
 });

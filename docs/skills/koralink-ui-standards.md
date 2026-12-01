@@ -524,6 +524,11 @@ Before marking any screen complete, verify:
 - [ ] `use client` directive present (for interactive components)
 - [ ] Numbers wrapped in `<span dir="ltr">` in Arabic mode
 - [ ] Build passes: `npm run build` from `apps/player-pwa`
+- [ ] **P2-371 real-browser audit run is GREEN for the touched pages** (closes
+      D-20261113-33 — no UI slice closes without it):
+      `node scripts/p2-371-layout-audit.cjs` from the repo root (12 pages ×
+      {ar,en} × {360,390,430}; harness shipped in PR #285). A red/missing run
+      on any touched page blocks the slice's DONE claim.
 
 ---
 

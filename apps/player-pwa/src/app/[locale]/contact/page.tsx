@@ -3,13 +3,13 @@
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { ArrowLeft, Mail } from 'lucide-react';
+import { SUPPORT_EMAIL } from '@/lib/support-contact';
 
 // Run #233 (P2-405): Contact + PDPL-requests page. Same shell as the
 // terms/privacy pages, rendered from the `contact` namespace as a section
 // array so EN+AR stay structurally identical. Live content — no draft banner.
 type ContactSection = { heading: string; paragraphs: string[] };
 
-const SUPPORT_EMAIL = 'hello@koralink.sa';
 
 const CONTACT_SECTIONS: ContactSection[] = [
   {
@@ -78,7 +78,7 @@ export default function ContactPage() {
                         </h2>
                         {section.paragraphs.map((key) => (
                             <p key={key} className="text-sm leading-relaxed mb-2">
-                                {t(key)}
+                                {t(key, { email: SUPPORT_EMAIL })}
                             </p>
                         ))}
                     </section>
