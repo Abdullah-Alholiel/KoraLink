@@ -1,6 +1,6 @@
-import { BadRequestException, ForbiddenException, Injectable, InternalServerErrorException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
@@ -11,12 +11,21 @@ import {
   MAX_UPLOAD_BYTES,
   MAX_AVATAR_BYTES,
   MAX_DISPUTE_BYTES,
+  MAX_DISPUTE_UPLOAD_OBJECTS,
 } from '../../common/storage/storage.service';
 
 type DB = PostgresJsDatabase<typeof schema>;
 
 /** venues.images cap — moderation-sane, keeps the admin grid tidy. */
 export const MAX_VENUE_IMAGES = 6;
+/**
+ * P2-428 (run #247): dispute attachments on TERMINAL disputes (resolved /
+ * rejected) are reaped 72h after their last attach evidence entry (or after
+ * the terminal transition when no attach ever happened). The party-scoped
+ * serve route keeps working through the grace window; after that the object
+ * is storage cost with no product purpose.
+ */
+export const ORPHAN_GRACE_HOURS = 72;
 
 /**
  * Media service (P1-38, run #170): venue photo upload + serve.
@@ -28,6 +37,8 @@ export const MAX_VENUE_IMAGES = 6;
  */
 @Injectable()
 export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
+
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly storage: StorageService,
@@ -250,6 +261,16 @@ export class MediaService {
       if (msg.includes('too large')) {
         throw new BadRequestException('Attachment exceeds the 3 MB limit.');
       }
+      if (msg.includes('dispute upload cap reached')) {
+        // P2-428 (run #247): per-dispute stored-object ceiling exceeded.
+        // Copy must NOT promise a removal action (no delete route exists —
+        // PR-Agent r3): point at support instead. The reaper only frees
+        // TERMINAL disputes, so a live dispute at the ceiling waits for
+        // resolution + 72h (board row carries the delete-route residual).
+        throw new ConflictException(
+          `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. If you need to add more, contact support.`,
+        );
+      }
       Sentry.captureException(err, { tags: { scope: 'media.disputeUpload' } });
       throw new InternalServerErrorException('Image storage is unavailable — try again shortly.');
     }
@@ -370,6 +391,93 @@ export class MediaService {
     const next = Array.isArray(updated[0]?.images) ? (updated[0]!.images as string[]) : [];
     await this.storage.deleteVenueImage(path);
     return next;
+  }
+
+  /**
+   * P2-428 (run #247): reap ORPHAN dispute attachments.
+   *
+   * An "orphan" = a stored object under `disputes/<disputeId>/` whose dispute
+   * has reached a TERMINAL status (resolved/rejected) AND (a) carries no
+   * attach evidence entry at all AND the dispute's terminal transition is
+   * older than ORPHAN_GRACE_HOURS (updated_at is stamped by every status
+   * writer), or (b) carries attach entries whose NEWEST is older than
+   * ORPHAN_GRACE_HOURS measured from NOW (the grace window protects recent
+   * evidence regardless of when the dispute resolved — the doc/code pair is
+   * deliberately "newest attach < now - grace", NOT anchored to the
+   * transition). Evidence entries are the source of truth (the board
+   * row's accepted design); object age alone never deletes a live-open
+   * dispute's uploads. Parties may legitimately keep viewing proof via the
+   * party-scoped serve route while their appeal is live, so 'opened' and
+   * 'under_review' disputes are NEVER reaped.
+   *
+   * Failure-contained like the SLA sweep: a tick never throws; deletes are
+   * per-object; storage-down is Sentry-tagged and retried on the next tick.
+   * A PER-OBJECT AGE FLOOR also applies (PR-Agent r1, run #247): an object
+   * uploaded within the grace window is spared even on an otherwise-orphan
+   * dispute — deletion requires BOTH an orphan dispute state AND an object
+   * older than the grace cutoff. Returns the number of objects deleted.
+   */
+  async reapOrphanDisputeAttachments(): Promise<number> {
+    let deleted = 0;
+    let failed = 0;
+    try {
+      const stale = await this.db
+        .select({ id: disputes.id, evidence: disputes.evidence, updatedAt: disputes.updated_at })
+        .from(disputes)
+        .where(
+          and(
+            inArray(disputes.status, ['resolved', 'rejected']),
+            lt(
+              disputes.updated_at,
+              sql`now() - (${ORPHAN_GRACE_HOURS} * interval '1 hour')`,
+            ),
+          ),
+        );
+      const graceCutoff = Date.now() - ORPHAN_GRACE_HOURS * 3_600_000;
+      const objectCutoff = new Date(graceCutoff);
+      for (const row of stale) {
+        const entries = Array.isArray(row.evidence)
+          ? (row.evidence as Array<{ action?: string; at?: string }>)
+          : [];
+        const attachTimes = entries
+          .filter((e) => e?.action === 'attach' && typeof e.at === 'string')
+          .map((e) => Date.parse(e.at as string))
+          .filter((t) => !Number.isNaN(t));
+        const newestAttach = attachTimes.length > 0 ? Math.max(...attachTimes) : null;
+        const isOrphan =
+          (attachTimes.length === 0 && row.updatedAt.getTime() < graceCutoff) ||
+          (newestAttach !== null && newestAttach < graceCutoff);
+        if (!isOrphan) continue;
+        const objects = await this.storage.listDisputeObjects(`disputes/${row.id.toLowerCase()}/`);
+        for (const obj of objects) {
+          if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
+          try {
+            // deleteDisputeAttachment consumes MANAGED paths (/media/…) — it
+            // resolves them via resolveManagedObject and refuses anything
+            // else (silent no-op). The LIST returns RAW S3 keys, so the
+            // /media/ prefix is added HERE (PR-Agent r4, run #247: the
+            // un-prefixed call deleted nothing while counting successes).
+            await this.storage.deleteDisputeAttachment(`/media/${obj.key}`);
+            deleted += 1;
+          } catch (err) {
+            failed += 1;
+            this.logger.warn(
+              `orphan reaper delete failed: ${obj.key}: ${(err as Error).message}`,
+            );
+          }
+        }
+      }
+    } catch (err) {
+      this.logger.error(`orphan dispute-attachment sweep failed: ${(err as Error).message}`);
+      Sentry.captureException(err, { tags: { scope: 'media.orphanReaper' } });
+    }
+    if (failed > 0) {
+      Sentry.captureMessage(
+        `orphan dispute-attachment deletes failed for ${failed} object(s)`,
+        { level: 'warning', tags: { scope: 'media.orphanReaper' } },
+      );
+    }
+    return deleted;
   }
 }
 

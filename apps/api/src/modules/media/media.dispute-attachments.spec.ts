@@ -111,7 +111,10 @@ describe('StorageService dispute paths (run #244)', () => {
     const stored = await storage.putDisputeAttachment(DISPUTE_ID, png, undefined);
     expect(stored.path).toMatch(new RegExp(`^/media/disputes/${DISPUTE_ID}/[0-9a-f]{64}\\.png$`));
     expect(storage.isManagedDisputePath(stored.path)).toBe(true);
-    expect(urls[0]).toContain(`/koralink-venues/disputes/${DISPUTE_ID}/`);
+    // P2-428 (run #247): the per-dispute object cap LISTs the prefix BEFORE
+    // the PUT — the first call is the list, the PUT follows under the cap.
+    expect(urls[0]).toContain('list-type=2');
+    expect(urls.some((u) => u.includes(`/koralink-venues/disputes/${DISPUTE_ID}/`))).toBe(true);
     fetchSpy.mockRestore();
   });
 });

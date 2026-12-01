@@ -30,6 +30,14 @@ export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 /** 3 MB — dispute evidence (transaction screenshots / pitch photos), run #244. */
 export const MAX_DISPUTE_BYTES = 3 * 1024 * 1024;
+/**
+ * Hard ceiling on dispute-evidence objects stored per dispute, INCLUDING
+ * never-attached uploads (P2-428, run #247). The attach path counts evidence
+ * entries (MAX_DISPUTE_ATTACHMENTS); this counts STORED OBJECTS under
+ * `disputes/<disputeId>/` so a client that uploads without attaching cannot
+ * accumulate unlimited storage on one dispute id.
+ */
+export const MAX_DISPUTE_UPLOAD_OBJECTS = 12;
 
 /**
  * Managed dispute-attachment path: `/media/disputes/<disputeId>/<uploadId>.<ext>`
@@ -401,8 +409,25 @@ export class StorageService {
     // uploadId = content hash — immutable, and a retried upload of the same
     // file lands on the same key instead of duplicating the object.
     const uploadId = createHash('sha256').update(buf).digest('hex');
-    const ext = MIME_EXT[mime];
-    const key = `disputes/${disputeId.toLowerCase()}/${uploadId}.${ext}`;
+    const key = `disputes/${disputeId.toLowerCase()}/${uploadId}.${MIME_EXT[mime]}`;
+
+    // P2-428 (run #247): cap STORED OBJECTS per dispute (attach entries are
+    // capped separately at MAX_DISPUTE_ATTACHMENTS — uploads without attach
+    // would otherwise accumulate unbounded storage on one dispute id). The
+    // PUT is refused when the prefix already holds the ceiling; identical
+    // content is idempotent (same sha256 key → the PUT replaces the same
+    // object, never growing the count). LIST-then-PUT is deliberately NON-
+    // atomic (PR-Agent r3 MINOR): concurrent uploads can race past the
+    // ceiling by a small factor — the SAME accepted trade-off as the
+    // venue-images cap (run #170, documented) — while the attach path (row
+    // lock, ≤3 entries) and the terminal-dispute reaper bound the real
+    // accumulation; an atomic ceiling would need a distributed lock on the
+    // list endpoint, not worth it for an abuse-cost guard.
+    const existing = await this.listDisputeAttachmentKeys(disputeId);
+    if (!existing.includes(uploadId) && existing.length >= MAX_DISPUTE_UPLOAD_OBJECTS) {
+      throw new Error(`dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`);
+    }
+
     const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
       'Content-Type': mime,
     });
@@ -411,6 +436,71 @@ export class StorageService {
       throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
     }
     return { path: `/media/${key}`, bytes: buf.length, mime };
+  }
+
+  /**
+   * List stored objects under a `disputes/...` key prefix
+   * (`disputes/<disputeId>/<sha256>.<ext>`). S3 ListObjectsV2, paginated,
+   * best-effort: any listing error returns [] so the upload cap can NEVER
+   * block an upload because the list endpoint hiccuped (fail-open by design —
+   * the attach path cap and the daily reaper remain the correctness owners).
+   *
+   * The raw S3 LIST verb is NOT in sigv4Request's method union, so the list
+   * call reuses the signing core with 'GET' + a pre-encoded canonical query —
+   * equivalent SigV4 output (the verb enters the canonical request only).
+   * P2-428, run #247.
+   */
+  async listDisputeObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    if (!this.venuesConfigured) return [];
+    if (!prefix.startsWith('disputes/')) return [];
+    const out: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
+    let token: string | null = null;
+    try {
+      do {
+        // SigV4 REQUIRES canonical query params sorted by encoded key name —
+        // continuation-token < list-type < prefix (PR-Agent r1, run #247:
+        // an unsorted query re-derives a different canonical request from
+        // page 2 on and would 403 SignatureDoesNotMatch → silently
+        // truncated lists). The SENT string IS the canonical string.
+        const listQ = token
+          ? `continuation-token=${encodeURIComponent(token)}&list-type=2&prefix=${encodeURIComponent(prefix)}`
+          : `list-type=2&prefix=${encodeURIComponent(prefix)}`;
+        const res = await this.sigv4Request(
+          'GET' as const,
+          `/${this.bucket}?${listQ}`,
+          null,
+          {},
+          listQ,
+        );
+        if (!res.ok) break;
+        const xml = await res.text();
+        // Parse per-<Contents> block — the page holds one LastModified PER key.
+        for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+          const block = c[1];
+          const key = /<Key>([^<]+)<\/Key>/.exec(block)?.[1];
+          if (!key || !key.startsWith(prefix)) continue;
+          const base = key.slice(prefix.length);
+          const dot = base.lastIndexOf('.');
+          const uploadId = dot > 0 ? base.slice(0, dot) : base;
+          const lm = /<LastModified>([^<]+)<\/LastModified>/.exec(block)?.[1] ?? null;
+          out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
+        }
+        token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
+        if (out.length > 10_000) break; // paranoid loop guard
+      } while (token);
+    } catch {
+      return []; // fail-open (see docstring)
+    }
+    return out;
+  }
+
+  /** Stored-object upload ids for one dispute (the upload cap's counter). */
+  async listDisputeAttachmentKeys(disputeId: string): Promise<string[]> {
+    if (!UUID_RE.test(disputeId)) return [];
+    const objects = await this.listDisputeObjects(`disputes/${disputeId.toLowerCase()}/`);
+    return objects.map((o) => o.uploadId);
   }
 
   /** Fetch a managed dispute attachment (auth-gated serve route backing; prefix-pinned). */
@@ -474,6 +564,7 @@ export class StorageService {
     pathAndQuery: string,
     body: Buffer | null,
     extraHeaders: Record<string, string>,
+    canonicalQuery = '',
   ): Promise<Response> {
     const url = new URL(this.endpoint + pathAndQuery);
     const now = new Date();
@@ -492,7 +583,7 @@ export class StorageService {
     const canonicalRequest = [
       method,
       url.pathname,
-      '', // no query string used
+      canonicalQuery, // '' for PUT/GET/DELETE object; pre-encoded list query for LIST
       canonicalHeaders,
       signedHeaders,
       payloadHash,
