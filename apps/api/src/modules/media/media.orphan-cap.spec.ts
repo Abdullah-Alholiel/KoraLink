@@ -277,7 +277,7 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
     const svc = new MediaService(db as never, storage);
     expect(await svc.reapOrphanDisputeAttachments()).toBe(1);
     expect(storage.deleteDisputeAttachment).toHaveBeenCalledWith(
-      `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
+      `/media/${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
     );
   });
 
@@ -304,8 +304,8 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
     ]);
     const svc = new MediaService(db as never, storage);
     expect(await svc.reapOrphanDisputeAttachments()).toBe(1);
-    expect(storage.deleteDisputeAttachment).toHaveBeenCalledWith(`${DISPUTE_PREFIX}old.jpg`);
-    expect(storage.deleteDisputeAttachment).not.toHaveBeenCalledWith(`${DISPUTE_PREFIX}fresh.jpg`);
+    expect(storage.deleteDisputeAttachment).toHaveBeenCalledWith(`/media/${DISPUTE_PREFIX}old.jpg`);
+    expect(storage.deleteDisputeAttachment).not.toHaveBeenCalledWith(`/media/${DISPUTE_PREFIX}fresh.jpg`);
   });
 
   it('an object with UNKNOWN age (null LastModified) is never deleted', async () => {

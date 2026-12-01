@@ -452,7 +452,12 @@ export class MediaService {
         for (const obj of objects) {
           if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
           try {
-            await this.storage.deleteDisputeAttachment(obj.key);
+            // deleteDisputeAttachment consumes MANAGED paths (/media/…) — it
+            // resolves them via resolveManagedObject and refuses anything
+            // else (silent no-op). The LIST returns RAW S3 keys, so the
+            // /media/ prefix is added HERE (PR-Agent r4, run #247: the
+            // un-prefixed call deleted nothing while counting successes).
+            await this.storage.deleteDisputeAttachment(`/media/${obj.key}`);
             deleted += 1;
           } catch (err) {
             failed += 1;
