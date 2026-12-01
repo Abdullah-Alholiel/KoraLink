@@ -416,7 +416,13 @@ export class StorageService {
     // would otherwise accumulate unbounded storage on one dispute id). The
     // PUT is refused when the prefix already holds the ceiling; identical
     // content is idempotent (same sha256 key → the PUT replaces the same
-    // object, never growing the count).
+    // object, never growing the count). LIST-then-PUT is deliberately NON-
+    // atomic (PR-Agent r3 MINOR): concurrent uploads can race past the
+    // ceiling by a small factor — the SAME accepted trade-off as the
+    // venue-images cap (run #170, documented) — while the attach path (row
+    // lock, ≤3 entries) and the terminal-dispute reaper bound the real
+    // accumulation; an atomic ceiling would need a distributed lock on the
+    // list endpoint, not worth it for an abuse-cost guard.
     const existing = await this.listDisputeAttachmentKeys(disputeId);
     if (!existing.includes(uploadId) && existing.length >= MAX_DISPUTE_UPLOAD_OBJECTS) {
       throw new Error(`dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`);

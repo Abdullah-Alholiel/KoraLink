@@ -263,8 +263,12 @@ export class MediaService {
       }
       if (msg.includes('dispute upload cap reached')) {
         // P2-428 (run #247): per-dispute stored-object ceiling exceeded.
+        // Copy must NOT promise a removal action (no delete route exists —
+        // PR-Agent r3): point at support instead. The reaper only frees
+        // TERMINAL disputes, so a live dispute at the ceiling waits for
+        // resolution + 72h (board row carries the delete-route residual).
         throw new ConflictException(
-          `Too many evidence images stored for this dispute (max ${MAX_DISPUTE_UPLOAD_OBJECTS}). Remove some or ask the host to resubmit.`,
+          `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. If you need to add more, contact support.`,
         );
       }
       Sentry.captureException(err, { tags: { scope: 'media.disputeUpload' } });

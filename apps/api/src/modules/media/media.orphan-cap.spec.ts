@@ -156,15 +156,17 @@ describe('putDisputeAttachment per-dispute object cap (P2-428)', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('a listing failure fails OPEN (upload proceeds)', async () => {
+  it('a listing failure fails OPEN — the upload proceeds to the PUT (never a cap error)', async () => {
     const storage = makeStorage();
     const fetchSpy = jest
       .spyOn(global, 'fetch' as never)
       .mockRejectedValue(new Error('storage down') as never);
-    // fetch rejects → listDisputeObjects returns [] → cap not triggered → PUT attempted (also via fetch → rejects) —
-    // the observable contract is that the thrown error is the PUT failure, NOT a cap error.
-    await expect(storage.putDisputeAttachment(DISPUTE_ID, PNG, undefined)).rejects.toThrow(
-      /storage|fetch|cap reached|PUT/u,
+    // The fail-open CONTRACT pinned exactly (PR-Agent r3 MINOR): the thrown
+    // error must NOT be the cap error — a listing hiccup must never masquerade
+    // as "you hit the ceiling". The PUT itself then fails on the same down
+    // storage (storage-class error), which is the correct observable.
+    await expect(storage.putDisputeAttachment(DISPUTE_ID, PNG, undefined)).rejects.not.toThrow(
+      /cap reached/u,
     );
     expect(fetchSpy).toHaveBeenCalled();
     fetchSpy.mockRestore();
