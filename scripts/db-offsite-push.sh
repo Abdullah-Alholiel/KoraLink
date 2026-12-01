@@ -85,6 +85,11 @@ flock -n 9 || { log "SKIP: another offsite run holds the lock"; exit 0; }
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 [ -n "${GH_BACKUP_REPO:-}" ] || fail "GH_BACKUP_REPO empty in $ENV_FILE (owner step: create the private backup repo)"
+# D-20261201-02 (run #247): the placeholder VALUE is a documented owner step,
+# but fail LOUD here instead of silently pushing to a junk repo path.
+case "${GH_BACKUP_REPO}" in
+  OWNER-STEP-PENDING*) fail "GH_BACKUP_REPO still holds the OWNER-STEP-PENDING placeholder (owner step: create the private backup repo and set owner/repo in $ENV_FILE)" ;;
+esac
 
 RECIPIENT="$(tr -d '[:space:]' < "$PUB_FILE")"
 case "$RECIPIENT" in age1*) ;; *) fail "recipient file does not contain an age1... public key" ;; esac

@@ -15,6 +15,7 @@ import {
   assertSafePushEndpoint,
   DEFAULT_PUSH_HOST_ALLOWLIST,
 } from '../../common/security/push-endpoint.validator';
+import { SUPPORT_CONTACT_EMAIL } from '../../common/constants';
 import { SubscribeDto } from './dto/notifications.dto';
 import * as schema from '../../database/schema';
 import { push_subscriptions, match_players, users, user_notification_prefs, venue_reviews, type NotificationCategory } from '../../database/schema';
@@ -72,7 +73,7 @@ export class NotificationsService {
   ) {
     const publicKey = this.config.get<string>('VAPID_PUBLIC_KEY');
     const privateKey = this.config.get<string>('VAPID_PRIVATE_KEY');
-    const subject = this.config.get<string>('VAPID_SUBJECT', 'mailto:hello@koralink.sa');
+    const subject = this.config.get<string>('VAPID_SUBJECT', `mailto:${SUPPORT_CONTACT_EMAIL}`);
 
     if (publicKey && privateKey) {
       webpush.setVapidDetails(subject, publicKey, privateKey);

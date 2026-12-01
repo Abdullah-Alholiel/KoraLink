@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft } from 'lucide-react';
+import { SUPPORT_EMAIL } from '@/lib/support-contact';
 
 // Run #205 (launch lane F4): expanded Terms of Service (13 sections), rendered
 // from the `legal` namespace as a section array — same contract as the privacy
@@ -139,7 +140,7 @@ export default function TermsPage() {
                         </h2>
                         {section.paragraphs.map((key) => (
                             <p key={key} className="text-sm leading-relaxed mb-2">
-                                {t(key)}
+                                {t(key, { email: SUPPORT_EMAIL })}
                             </p>
                         ))}
                     </section>

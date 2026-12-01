@@ -1141,7 +1141,7 @@
     "privacyIntro": "KoraLink Sports (“KoraLink”, “we”, “us”) operates the KoraLink app and website for booking padel and football pitches and organising matches in the Kingdom of Saudi Arabia. This notice explains what personal data we collect, why, how long we keep it, who we share it with, and your rights under the Saudi Personal Data Protection Law (PDPL) and its Implementing Regulations. This is a draft prepared for legal review — it is not legal advice or a final policy.",
     "privacyControllerH": "1. Who processes your data (controller)",
     "privacyControllerBody1": "KoraLink Sports is the data controller for personal data processed through the app and website.",
-    "privacyControllerBody2": "Contact channel for all privacy matters: hello@koralink.sa. A dedicated data-protection officer or representative will be confirmed as processing grows; the channel above is monitored for rights requests.",
+    "privacyControllerBody2": "Contact channel for all privacy matters: {email}. A dedicated data-protection officer or representative will be confirmed as processing grows; the channel above is monitored for rights requests.",
     "privacyScopeH": "2. Scope",
     "privacyScopeBody1": "This notice covers the KoraLink player app, the partner/admin console, and our websites, and applies to players, match hosts, venue partners and visitors.",
     "privacyScopeBody2": "It does not cover third-party services with their own privacy notices (for example Moyasar for card payments, or your device's push service), although we explain below what we share with them.",
@@ -1179,7 +1179,7 @@
     "privacyRetentionBody5": "Verification-code logs: short retention, limited to security and delivery assurance.",
     "privacyRetentionBody6": "When you delete your account we erase or irreversibly anonymise personal data within the periods above unless a legal obligation requires longer; backups are overwritten on the normal backup cycle (30 days).",
     "privacyRightsH": "8. Your rights (PDPL)",
-    "privacyRightsIntro": "You have the following rights under PDPL and its Implementing Regulations. Send requests to hello@koralink.sa or use in-app account controls where available; we respond within the statutory timeframes.",
+    "privacyRightsIntro": "You have the following rights under PDPL and its Implementing Regulations. Send requests to {email} or use in-app account controls where available; we respond within the statutory timeframes.",
     "privacyRight1": "Access: obtain a readable copy of the personal data we hold about you.",
     "privacyRight2": "Rectification: correct inaccurate or incomplete personal data.",
     "privacyRight3": "Erasure: request deletion of your personal data (for example by deleting your account), subject to legal retention obligations.",
@@ -1199,7 +1199,7 @@
     "privacyCookiesH": "13. Cookies and device identifiers",
     "privacyCookiesBody1": "We use a small set of strictly necessary cookies and similar technologies: an authentication cookie that keeps you signed in (HttpOnly, and Secure in production), and local device storage for language preference and offline caching. We do not use advertising or cross-site tracking cookies. Push tokens are stored only after you enable notifications. Crash reports are handled by Sentry (EU region); product analytics run on PostHog (US cloud). No advertising or cross-site tracking.",
     "privacyContactH": "14. Contact and requests",
-    "privacyContactBody1": "Privacy questions, rights requests and complaints: hello@koralink.sa. We verify your identity before acting on a request (for example via a code to your registered number) and respond within the statutory timeframe.",
+    "privacyContactBody1": "Privacy questions, rights requests and complaints: {email}. We verify your identity before acting on a request (for example via a code to your registered number) and respond within the statutory timeframe.",
     "privacyComplaintsH": "15. Complaints to the authority",
     "privacyComplaintsBody1": "If you believe your data is processed in breach of PDPL, you may lodge a complaint with the Saudi Data and AI Authority (SDAIA) through its official channels, before or alongside raising it with us.",
     "privacyChangesH": "16. Changes to this notice",
@@ -1255,7 +1255,7 @@
     "termsChangesH": "12. Changes to these Terms",
     "termsChangesBody1": "We post updates on this page and update the effective date above; material changes are highlighted in the app before taking effect, and continued use after that constitutes acceptance.",
     "termsContactH": "13. Contact",
-    "termsContactBody1": "Questions about these Terms: hello@koralink.sa."
+    "termsContactBody1": "Questions about these Terms: {email}."
   },
   "datePicker": {
     "today": "TODAY"
@@ -1513,9 +1513,9 @@
     "emailCardHint": "Tap to open your mail app",
     "supportH": "Contact support",
     "supportBody1": "For anything about your account, a match, a payment or a dispute, email us and we will get back to you.",
-    "supportBody2": "Email: hello@koralink.sa (tap to open your mail app).",
+    "supportBody2": "Email: {email} (tap to open your mail app).",
     "pdplH": "Your privacy rights (PDPL)",
-    "pdplBody1": "To request access, correction, deletion or to object to processing of your personal data under the Saudi Personal Data Protection Law, email hello@koralink.sa with the subject line \"PDPL request\".",
+    "pdplBody1": "To request access, correction, deletion or to object to processing of your personal data under the Saudi Personal Data Protection Law, email {email} with the subject line \"PDPL request\".",
     "pdplBody2": "We verify your identity before acting on a request, and respond within the timelines required by the law.",
     "responseH": "Response expectations",
     "responseBody1": "Support email is monitored on business days; urgent account or payment issues are prioritized.",
