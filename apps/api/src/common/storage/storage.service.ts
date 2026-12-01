@@ -453,8 +453,13 @@ export class StorageService {
     let token: string | null = null;
     try {
       do {
+        // SigV4 REQUIRES canonical query params sorted by encoded key name —
+        // continuation-token < list-type < prefix (PR-Agent r1, run #247:
+        // an unsorted query re-derives a different canonical request from
+        // page 2 on and would 403 SignatureDoesNotMatch → silently
+        // truncated lists). The SENT string IS the canonical string.
         const listQ = token
-          ? `list-type=2&prefix=${encodeURIComponent(prefix)}&continuation-token=${encodeURIComponent(token)}`
+          ? `continuation-token=${encodeURIComponent(token)}&list-type=2&prefix=${encodeURIComponent(prefix)}`
           : `list-type=2&prefix=${encodeURIComponent(prefix)}`;
         const res = await this.sigv4Request(
           'GET' as const,
@@ -490,15 +495,6 @@ export class StorageService {
     if (!UUID_RE.test(disputeId)) return [];
     const objects = await this.listDisputeObjects(`disputes/${disputeId.toLowerCase()}/`);
     return objects.map((o) => o.uploadId);
-  }
-
-  /**
-   * Keys under `disputes/` whose object predates `cutoff` — the orphan
-   * reaper's candidate set (paginated across ALL disputes).
-   */
-  async listStaleDisputeKeys(cutoff: Date): Promise<string[]> {
-    const objects = await this.listDisputeObjects('disputes/');
-    return objects.filter((o) => o.lastModified !== null && o.lastModified < cutoff).map((o) => o.key);
   }
 
   /** Fetch a managed dispute attachment (auth-gated serve route backing; prefix-pinned). */

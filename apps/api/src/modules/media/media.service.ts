@@ -404,7 +404,10 @@ export class MediaService {
    *
    * Failure-contained like the SLA sweep: a tick never throws; deletes are
    * per-object; storage-down is Sentry-tagged and retried on the next tick.
-   * Returns the number of objects deleted.
+   * A PER-OBJECT AGE FLOOR also applies (PR-Agent r1, run #247): an object
+   * uploaded within the grace window is spared even on an otherwise-orphan
+   * dispute — deletion requires BOTH an orphan dispute state AND an object
+   * older than the grace cutoff. Returns the number of objects deleted.
    */
   async reapOrphanDisputeAttachments(): Promise<number> {
     let deleted = 0;
@@ -422,6 +425,8 @@ export class MediaService {
             ),
           ),
         );
+      const graceCutoff = Date.now() - ORPHAN_GRACE_HOURS * 3_600_000;
+      const objectCutoff = new Date(graceCutoff);
       for (const row of stale) {
         const entries = Array.isArray(row.evidence)
           ? (row.evidence as Array<{ action?: string; at?: string }>)
@@ -431,13 +436,13 @@ export class MediaService {
           .map((e) => Date.parse(e.at as string))
           .filter((t) => !Number.isNaN(t));
         const newestAttach = attachTimes.length > 0 ? Math.max(...attachTimes) : null;
-        const graceCutoff = Date.now() - ORPHAN_GRACE_HOURS * 3_600_000;
         const isOrphan =
           (attachTimes.length === 0 && row.updatedAt.getTime() < graceCutoff) ||
           (newestAttach !== null && newestAttach < graceCutoff);
         if (!isOrphan) continue;
         const objects = await this.storage.listDisputeObjects(`disputes/${row.id.toLowerCase()}/`);
         for (const obj of objects) {
+          if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
           try {
             await this.storage.deleteDisputeAttachment(obj.key);
             deleted += 1;

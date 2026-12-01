@@ -167,6 +167,35 @@ describe('listDisputeObjects XML parsing (P2-428)', () => {
     fetchSpy.mockRestore();
   });
 
+  it('canonical query params are SORTED by key name (SigV4 requirement, PR-Agent r1)', async () => {
+    const storage = makeStorage();
+    const seenQueryStrings: string[] = [];
+    const fetchSpy = jest
+      .spyOn(global, 'fetch' as never)
+      .mockImplementation((async (url: URL) => {
+        // Page 1: no token; page 2: token present → both must be sorted.
+        seenQueryStrings.push(url.searchParams.toString() ? url.pathname + url.search : url.pathname);
+        if (seenQueryStrings.length === 1) {
+          return new Response(
+            listXml(DISPUTE_PREFIX, [[`${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`, '2026-11-25T10:00:00.000Z']])
+              .replace('<IsTruncated>false</IsTruncated>', '<IsTruncated>true</IsTruncated>') +
+              `<NextContinuationToken>tok/1+ b==</NextContinuationToken>`,
+            { status: 200 },
+          );
+        }
+        return new Response(listXml(DISPUTE_PREFIX, []), { status: 200 });
+      }) as never);
+    await storage.listDisputeObjects(DISPUTE_PREFIX);
+    expect(seenQueryStrings.length).toBe(2);
+    const q2 = seenQueryStrings[1] ?? '';
+    const paramOrder = q2
+      .split('?')[1] ?? '';
+    const keys = paramOrder.split('&').map((p) => decodeURIComponent(p.split('=')[0] ?? ''));
+    expect(keys).toEqual([...keys].sort());
+    expect(keys[0]).toBe('continuation-token');
+    fetchSpy.mockRestore();
+  });
+
   it('refuses non-disputes prefixes without any storage call', async () => {
     const storage = makeStorage();
     const fetchSpy = jest.spyOn(global, 'fetch' as never);
@@ -201,6 +230,13 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
 
   it('deletes objects of a TERMINAL dispute with no attach evidence past the grace window', async () => {
     const storage = makeStorageMock();
+    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
+      {
+        key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
+        uploadId: 'a'.repeat(64),
+        lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS),
+      },
+    ]);
     const db = makeDb([
       {
         id: DISPUTE_ID,
@@ -213,6 +249,49 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
     expect(storage.deleteDisputeAttachment).toHaveBeenCalledWith(
       `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
     );
+  });
+
+  it('object-age floor: a FRESH object on an orphan dispute is spared (PR-Agent r1)', async () => {
+    const storage = makeStorageMock();
+    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
+      {
+        key: `${DISPUTE_PREFIX}fresh.jpg`,
+        uploadId: 'fresh',
+        lastModified: new Date(Date.now() - 2 * HOURS), // inside grace
+      },
+      {
+        key: `${DISPUTE_PREFIX}old.jpg`,
+        uploadId: 'old',
+        lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 1) * HOURS),
+      },
+    ]);
+    const db = makeDb([
+      {
+        id: DISPUTE_ID,
+        evidence: [],
+        updatedAt: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS),
+      },
+    ]);
+    const svc = new MediaService(db as never, storage);
+    expect(await svc.reapOrphanDisputeAttachments()).toBe(1);
+    expect(storage.deleteDisputeAttachment).toHaveBeenCalledWith(`${DISPUTE_PREFIX}old.jpg`);
+    expect(storage.deleteDisputeAttachment).not.toHaveBeenCalledWith(`${DISPUTE_PREFIX}fresh.jpg`);
+  });
+
+  it('an object with UNKNOWN age (null LastModified) is never deleted', async () => {
+    const storage = makeStorageMock();
+    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
+      { key: `${DISPUTE_PREFIX}unknown.jpg`, uploadId: 'unknown', lastModified: null },
+    ]);
+    const db = makeDb([
+      {
+        id: DISPUTE_ID,
+        evidence: [],
+        updatedAt: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS),
+      },
+    ]);
+    const svc = new MediaService(db as never, storage);
+    expect(await svc.reapOrphanDisputeAttachments()).toBe(0);
   });
 
   it('spares a TERMINAL dispute whose newest attach entry is INSIDE the grace window', async () => {
@@ -234,6 +313,13 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
 
   it('reaps when the newest attach entry itself is past the grace window', async () => {
     const storage = makeStorageMock();
+    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
+      {
+        key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
+        uploadId: 'a'.repeat(64),
+        lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 3) * HOURS),
+      },
+    ]);
     const db = makeDb([
       {
         id: DISPUTE_ID,
@@ -249,10 +335,11 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
 
   it('continues past a failing delete and reports only successes', async () => {
     const storage = makeStorageMock();
+    const old = new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS);
     (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
-      { key: `${DISPUTE_PREFIX}k1.jpg`, uploadId: 'k1', lastModified: new Date() },
-      { key: `${DISPUTE_PREFIX}k2.jpg`, uploadId: 'k2', lastModified: new Date() },
-      { key: `${DISPUTE_PREFIX}k3.jpg`, uploadId: 'k3', lastModified: new Date() },
+      { key: `${DISPUTE_PREFIX}k1.jpg`, uploadId: 'k1', lastModified: old },
+      { key: `${DISPUTE_PREFIX}k2.jpg`, uploadId: 'k2', lastModified: old },
+      { key: `${DISPUTE_PREFIX}k3.jpg`, uploadId: 'k3', lastModified: old },
     ]);
     (storage.deleteDisputeAttachment as jest.Mock).mockRejectedValueOnce(new Error('boom'));
     const db = makeDb([
