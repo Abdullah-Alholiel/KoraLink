@@ -394,9 +394,13 @@ export class MediaService {
    *
    * An "orphan" = a stored object under `disputes/<disputeId>/` whose dispute
    * has reached a TERMINAL status (resolved/rejected) AND (a) carries no
-   * attach evidence entry at all (uploaded but never attached), or (b) whose
-   * newest attach entry predates the terminal transition by
-   * ORPHAN_GRACE_HOURS. Evidence entries are the source of truth (the board
+   * attach evidence entry at all AND the dispute's terminal transition is
+   * older than ORPHAN_GRACE_HOURS (updated_at is stamped by every status
+   * writer), or (b) carries attach entries whose NEWEST is older than
+   * ORPHAN_GRACE_HOURS measured from NOW (the grace window protects recent
+   * evidence regardless of when the dispute resolved — the doc/code pair is
+   * deliberately "newest attach < now - grace", NOT anchored to the
+   * transition). Evidence entries are the source of truth (the board
    * row's accepted design); object age alone never deletes a live-open
    * dispute's uploads. Parties may legitimately keep viewing proof via the
    * party-scoped serve route while their appeal is live, so 'opened' and

@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { MediaService, ORPHAN_GRACE_HOURS } from './media.service';
 import { MediaOrphanScheduler } from './media.orphan-scheduler';
 import {
@@ -84,19 +85,46 @@ describe('putDisputeAttachment per-dispute object cap (P2-428)', () => {
     fetchSpy.mockRestore();
   });
 
-  it('an identical-content retry under the cap still PUTs (idempotent same sha256 key)', async () => {
+  it('a FULL prefix still accepts an identical-content retry (idempotent sha256 exemption)', async () => {
     const storage = makeStorage();
+    const actualSha = createHash('sha256').update(PNG).digest('hex');
+    // Prefix already holds the CEILING: 12 objects that are NOT our content,
+    // PLUS our own content id (a prior upload of the same bytes) = the exact
+    // branch the r2 review flagged: existing.length >= cap AND
+    // existing.includes(uploadId) → the PUT must proceed.
+    const others = Array.from({ length: MAX_DISPUTE_UPLOAD_OBJECTS }, (_, i) => [
+      `${DISPUTE_PREFIX}${((i + 1).toString(16)).padStart(64, 'e')}.jpg`,
+      '2026-11-25T10:00:00.000Z',
+    ]) as Array<[string, string]>;
     const fetchSpy = mockFetch([
-      { status: 200, body: listXml(DISPUTE_PREFIX, [[`${DISPUTE_PREFIX}${sha2}.png`, '2026-11-25T10:00:00.000Z']]) },
+      { status: 200, body: listXml(DISPUTE_PREFIX, [...others, [`${DISPUTE_PREFIX}${actualSha}.png`, '2026-11-25T10:00:00.000Z']]) },
       { status: 200, body: '' },
     ]);
-    // PNG hashes to SOME upload id — craft the list so the ACTUAL id is present.
-    const put = storage.putDisputeAttachment(DISPUTE_ID, PNG, undefined);
-    const stored = await put;
-    const actualId = stored.path.split('/').pop()!.split('.')[0];
-    expect(actualId).toHaveLength(64);
-    void sha;
-    void sha2;
+    const stored = await storage.putDisputeAttachment(DISPUTE_ID, PNG, undefined);
+    expect(stored.path).toBe(`/media/disputes/${DISPUTE_ID}/${actualSha}.png`);
+    // Call 1 = LIST, call 2 = PUT (the exemption let it through).
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect((fetchSpy.mock.calls[1]?.[0] as URL).toString()).toContain(
+      `/koralink-venues/disputes/${DISPUTE_ID}/${actualSha}.png`,
+    );
+    fetchSpy.mockRestore();
+  });
+
+  it('a distinct upload is REFUSED at exactly the ceiling even when the prefix is one short of it', async () => {
+    const storage = makeStorage();
+    const actualSha = createHash('sha256').update(PNG).digest('hex');
+    const others = Array.from({ length: MAX_DISPUTE_UPLOAD_OBJECTS }, (_, i) => [
+      `${DISPUTE_PREFIX}${((i + 1).toString(16)).padStart(64, 'd')}.jpg`,
+      '2026-11-25T10:00:00.000Z',
+    ]) as Array<[string, string]>;
+    const fetchSpy = mockFetch([
+      { status: 200, body: listXml(DISPUTE_PREFIX, others) },
+    ]);
+    await expect(storage.putDisputeAttachment(DISPUTE_ID, PNG, undefined)).rejects.toThrow(
+      `dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`,
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(1); // LIST only — no PUT
+    void actualSha;
     fetchSpy.mockRestore();
   });
 
