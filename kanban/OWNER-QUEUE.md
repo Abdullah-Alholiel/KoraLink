@@ -1,7 +1,7 @@
 # KoraLink Owner Decision Queue
 
 ## Snapshot
-- Open PRs: **NONE** — PR #326 (run #246, P1 supply-chain bundle) SQUASH-MERGED `8cae13ed` after CI 8/8 + PR-Agent r1 IMPORTANT refuted (the lockfiles WERE in the PR; `npm ci --dry-run` exits 0); PR-Agent r2 MINOR (drizzle 0.x minor) accepted (1778-test suite + 8/8 journal tripwire). **Merged and LIVE on staging** — deploy-staging.sh on `8cae13ed`: health matrix 7/7 + H7 top-up green, API restarted 02:06:18 with zero journal errors, live multipart upload HTTP 201, installed tree = multer 2.5.0 / body-parser 1.20.9 (both nested) / qs 6.17.1 / lodash 4.18.1 / drizzle-orm 0.45.4, vulnerable nested postcss 8.4.31 ABSENT. Last merges before: PR #325 (lawyer package), PR #324 (party-scoped GET segment index), PR #323 (P1-78 dispute evidence attachments), PR #322 (OTP autofill).
+- Open PRs: **NONE** — PR #329 (run #248, P2-432 dispute stored-upload self-service) SQUASH-MERGED `f67ea733` + PR #330 (run #248, P2-423 dev-login hardening) SQUASH-MERGED `dc206a32`, both after CI 8/8 + triaged PR-Agent reviews (#329: r1 IMPORTANT race FIXED `93339baf`, r3 clean 0/0/0; #330: r1 "No major issues detected"). **Merged and LIVE on staging** (API rebuilt+restarted, health 200; live probes: player dev-login 200, Admin mint 403 DEV_LOGIN_ADMIN_DISABLED, uploads GET/DELETE guards 404/400). Earlier merges: PR #328 (P2-428 cap+reaper), PR #327 (support-contact constant + offsite guard), PR #326 (supply-chain bundle), PR #325 (lawyer package).
 - **✅ PRODUCTION IS CURRENT — Coolify cutover DONE (2026-11-16; release/v2 `086f625c`). Nightly prod backup HEALED (fresh 2026-11-29 dump verified run #244) — the Neon-quota O0 alarm is obsolete; the legacy Render/Vercel/Neon stack still sends Sentry noise (1C ×116/24h) until A8 retirement (owner-paced).**
 - Promote state: last promote = PR #317 (2026-11-29, tag `release/v2`). Deploys are EXPLICIT (Coolify auto-deploy off). staging rides +3 merges (run #246: `8cae13ed` supply-chain bundle + the kanban docs commits). **The promote merge itself stays owner-only** — and note this cycle ships a dependency-only change, so there are NO pending migrations riding it (no schema file touched). Runbook: `docs/plans/environment-segregation/runbooks/promote-flow.md`.
 - Services: API :3001 health 200, PWA :3000 + admin :3002 active (rebuilt+restarted post-merge run #246 — the staging deploy restarted all three and the health matrix was 7/7). Dev-login throttles (429) after E2E bursts — working rate limits, not an outage. Tailscale funnels :9450/:8443/:10000 still DOWN (owner re-auth). Disk 87% (WARN).
@@ -10,6 +10,9 @@
 
 
 ## Active owner actions
+
+### OPS-NOTE (run #248 — action ONLY if you ever need it, no reply needed)
+- Admin dev-mints on staging now require a SECOND flag: set `DEV_LOGIN_ADMIN_ENABLED=true` in `apps/api/.env` and `systemctl --user restart koralink-api.service`. Player dev-login (dev-login bar, P2-371 harness) is untouched. No factory/harness flow uses Admin dev-mints today. All dev tokens now default to 8h (was 7d). Residual (deliberately deferred): CIDR/loopback binding of dev-login.
 
 ### NEW-11. P2-411 — Wallet withdrawal product-shape ✅ **CLOSED run #245 (option c — defer past launch)**
 - **What:** Reviewer B run #234 found the wallet is money-in ONLY — `wallet.controller.ts:46-157` exposes balance/history/receipts/topup-intent/topup-verify/payout-receipt; there is NO withdrawal/cash-out path. Post-go-live, players can top up real money but cannot get balances out. Sandbox-beta launch (D-20261114-03) shields beta users, but this is launch-blocking before real payments. Kind: **promise (money)** — owner call, not factory-defaultable.
