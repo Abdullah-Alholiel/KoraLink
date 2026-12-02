@@ -124,16 +124,22 @@ export function useOpenDispute(matchId: string) {
                 // 12-object ceiling. Best-effort reporter-scoped DELETE of
                 // every object uploaded in THIS attempt (attached evidence is
                 // unaffected — nothing was attached yet; the reaper stays the
-                // terminal-dispute owner). Fire-and-forget: never masks the
-                // real upload error, and identical-content retries stay
-                // idempotent (same sha256 key) if the player re-picks.
-                for (const p of paths) {
-                    const m = /^\/media\/disputes\/([^/]+)\/([0-9a-f]{64})\./.exec(p);
-                    if (!m) continue;
-                    void fetcher(`/media/disputes/${m[1]}/uploads/${m[2]}`, {
-                        method: 'DELETE',
-                    }).catch(() => undefined);
-                }
+                // terminal-dispute owner).
+                // PR-Agent r1 (run #248): the deletes are AWAITED, not
+                // fire-and-forget — a fire-and-forget DELETE could land after
+                // an identical-content retry re-uploaded the same sha256 key
+                // AND attached it (server guard only sees post-attach state),
+                // silently blanking the admin's evidence. Awaiting keeps the
+                // sheet in isPending until the rollbacks finish, so a retry
+                // can never race them.
+                await Promise.allSettled(
+                    paths.flatMap((p) => {
+                        const m = /^\/media\/disputes\/([^/]+)\/([0-9a-f]{64})\./.exec(p);
+                        return m
+                            ? [fetcher(`/media/disputes/${m[1]}/uploads/${m[2]}`, { method: 'DELETE' })]
+                            : [];
+                    }),
+                );
                 throw err;
             }
 
