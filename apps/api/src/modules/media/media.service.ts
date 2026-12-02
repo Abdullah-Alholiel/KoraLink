@@ -421,6 +421,14 @@ export class MediaService {
         code: 'DISPUTE_UPLOAD_ATTACHED',
       });
     }
+    // PR-Agent r2 MINOR (run #248, ACCEPTED): the attached-guard above is
+    // check-then-act — a concurrent attach committing between the evidence
+    // read and the storage DELETE could theoretically strip a just-attached
+    // object. Window requires two tabs racing an identical-content re-upload
+    // + attach within milliseconds; a re-upload restores the key (content-
+    // addressed), and the PWA awaits its rollbacks (r1 fix) so the client
+    // side cannot self-race. Row-locking the disputes row here would serialize
+    // every upload behind the evidence read — not worth it for this window.
     const result = await this.storage.deleteDisputeUpload(disputeId, uploadId);
     if (!result.removed) {
       // The LIST in StorageService found nothing at this key: unknown upload

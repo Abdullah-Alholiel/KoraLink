@@ -556,12 +556,14 @@ export class StorageService {
    * `disputes/<disputeId>/<uploadId>.<ext>`: the extension is resolved from
    * the LIST result (never guessed), so a wrong uploadId can never address
    * another object; id-based (not path-based) unlike deleteDisputeAttachment.
-   * Storage-outage/list-error → returns removed:false (caller maps to 503 /
-   * keeps its 404 semantics; no false success).
+   * Storage-outage/list-error → removed:false; the CALLER maps that to 404
+   * (deliberate: the object is id-addressed, so "not found" is honest for
+   * both an unknown id and a transient storage miss — the reporter retries
+   * via the sheet's Refresh; PR-Agent r2 MINOR doc/code fix, run #248).
    */
   async deleteDisputeUpload(
-    disputeId: string,
-    uploadId: string,
+  disputeId: string,
+  uploadId: string,
   ): Promise<{ removed: boolean }> {
     if (!this.venuesConfigured) {
       this.warnDeleteDegraded();
