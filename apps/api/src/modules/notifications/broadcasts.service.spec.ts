@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { push_subscriptions } from '../../database/schema';
 import { NotificationsService } from './notifications.service';
 import { BroadcastsService } from './broadcasts.service';
@@ -153,6 +155,22 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
     expect(recordCalls[0].content).toEqual(
       expect.objectContaining({ audience: 'venue', venueId: 'v-1', venueName: 'Club A', recipients: 2, delivered: 2, failed: 0 }),
     );
+  });
+
+  it('suspension filter excludes CURRENTLY-suspended users (lapsed windows still get broadcasts)', () => {
+    // Static pin (PR-Agent r1 on PR #331): both resolvers must treat a FUTURE
+    // suspended_until as suspended and a PAST one as delivered-to. Grepping
+    // the operator (not the value) keeps this honest across refactors.
+    const src = readFileSync(join(__dirname, 'broadcasts.service.ts'), 'utf-8');
+    expect(src).toContain('lt(users.suspended_until, new Date())');
+    expect(src).toContain('u.suspended_until < NOW()');
+    expect(src).not.toContain('gt(users.suspended_until');
+    expect(src).not.toContain('u.suspended_until > NOW()');
+  });
+
+  it('venue roster is scoped to the SELECTED venueId (not all owner venues)', () => {
+    const src = readFileSync(join(__dirname, 'broadcasts.service.ts'), 'utf-8');
+    expect(src).toContain('AND v.id = ${venueId}::text');
   });
 
   it('unknown venue → 404 with BROADCAST_VENUE_NOT_FOUND', async () => {

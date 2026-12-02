@@ -1,6 +1,6 @@
-import { Inject, Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import * as schema from '../../database/schema';
 import { matches, match_players, pitches, users, venues } from '../../database/schema';
 import { NotificationsService } from './notifications.service';
@@ -54,7 +54,7 @@ interface BroadcastContent {
  * Guardrails (all factory-decidable mechanics — the SCOPE was the owner's):
  * - delivery honors every existing per-user gate in sendPushToUsers
  *   (push_muted, quiet hours, per-category mute on `system`);
- * - hard rate limits live on the controller (@Throttle 10/hour per role);
+ * - hard rate limit lives on the controller (@Throttle 5/hour per sender);
  * - every send writes an audit_logs entry (action `broadcast.send`);
  * - bell rows are directed-verb activities (`broadcast_sent`) so they
  *   surface in the bell and respect mark-read; WS live fan-out is skipped
@@ -64,6 +64,8 @@ interface BroadcastContent {
  */
 @Injectable()
 export class BroadcastsService {
+  private readonly logger = new Logger(BroadcastsService.name);
+
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly notifications: NotificationsService,
@@ -79,7 +81,10 @@ export class BroadcastsService {
       .where(
         and(
           isNull(users.banned_at),
-          or(isNull(users.suspended_until), gt(users.suspended_until, new Date())),
+          // NOT currently suspended: NULL (never) or the window already LAPSED
+          // (suspended_until in the past). PR-Agent r1 on PR #331 caught the
+          // inverted first draft (which targeted actively-suspended users).
+          or(isNull(users.suspended_until), lt(users.suspended_until, new Date())),
         ),
       );
     return rows.map((r) => r.id);
@@ -87,10 +92,11 @@ export class BroadcastsService {
 
   /**
    * Venue roster = users with a match engagement (any match_players row) at
-   * one of THIS owner's venues. Ownership is part of the same WHERE — no
-   * check-then-act window on the scope.
+   * THIS owner's SELECTED venue. Ownership + the venue scoping are part of
+   * the same WHERE — no check-then-act window on either (PR-Agent r1: the
+   * roster used to match ALL of the owner's venues, ignoring venueId).
    */
-  private async resolveVenueRoster(ownerId: string): Promise<string[]> {
+  private async resolveVenueRoster(ownerId: string, venueId: string): Promise<string[]> {
     const rows = await this.db.execute(sql`
       SELECT DISTINCT u.id
       FROM ${users} u
@@ -99,8 +105,9 @@ export class BroadcastsService {
       INNER JOIN ${pitches} p ON p.id = m.pitch_id
       INNER JOIN ${venues} v ON v.id = p.venue_id
       WHERE v.owner_id = ${ownerId}::text
+        AND v.id = ${venueId}::text
         AND u.banned_at IS NULL
-        AND (u.suspended_until IS NULL OR u.suspended_until > NOW())
+        AND (u.suspended_until IS NULL OR u.suspended_until < NOW())
     `);
     return (rows as unknown as Array<{ id: string }>).map((r) => r.id);
   }
@@ -142,7 +149,7 @@ export class BroadcastsService {
     const userIds =
       opts.audience === 'all'
         ? await this.resolveAllUserIds()
-        : await this.resolveVenueRoster(actorId);
+        : await this.resolveVenueRoster(actorId, opts.venueId as string);
 
     // Web push: the inline (non-key) form — broadcast copy is composer input,
     // not a catalog key. Category `system` so per-category mutes apply.
@@ -176,8 +183,9 @@ export class BroadcastsService {
     });
 
     // Append-only audit trail (admin mutation convention). Standalone write —
-    // the broadcast is already committed; an audit failure must not roll it
-    // back silently (it is logged by the global error pipeline instead).
+    // the broadcast is already committed; an audit failure must not roll the
+    // send back. It IS logged (Logger) — an empty swallow would lose rows
+    // silently (PR-Agent r1 on PR #331).
     try {
       await this.audit.log({
         adminId: actorId,
@@ -192,8 +200,10 @@ export class BroadcastsService {
           delivered,
         },
       });
-    } catch {
-      // swallow — audit is best-effort here; the send result stays truthful
+    } catch (err) {
+      this.logger.error(
+        `broadcast.send audit write failed (actor ${actorId}, audience ${opts.audience}): ${(err as Error).message}`,
+      );
     }
 
     return {
@@ -218,6 +228,12 @@ export class BroadcastsService {
       ORDER BY a.created_at DESC
       LIMIT 20
     `);
+    const [countRow] = (await this.db.execute(sql`
+      SELECT COUNT(*)::int AS total
+      FROM activities a
+      WHERE a.verb = 'broadcast_sent' ${scopeClause}
+    `)) as unknown as Array<{ total: number }>;
+    const total = countRow?.total ?? 0;
 
     const items = (rows as unknown as Array<Record<string, unknown>>).map((r) => {
       const c = (r.content ?? {}) as Partial<BroadcastContent>;
@@ -234,6 +250,9 @@ export class BroadcastsService {
         createdAt: new Date(r.created_at as string).toISOString(),
       };
     });
-    return { items, total: items.length };
+    // `total` = the WINDOW total (over LIMIT), not the page length — a
+    // bounded history view (PR-Agent r1 on PR #331: page length lied once
+    // history exceeded the limit).
+    return { items, total };
   }
 }
