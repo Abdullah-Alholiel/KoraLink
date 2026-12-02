@@ -173,6 +173,14 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
     expect(src).toContain('AND v.id = ${venueId}::text');
   });
 
+  it('history isolation is FAIL-CLOSED: unknown roles get their OWN rows, never the world', () => {
+    // Static pin (PR-Agent r2 on PR #331): the unscoped clause may only be
+    // granted to the exact 'Admin' literal; any other role string stays scoped.
+    const src = readFileSync(join(__dirname, 'broadcasts.service.ts'), 'utf-8');
+    expect(src).toContain("role === 'Admin' ? sql`` :");
+    expect(src).not.toContain("role === 'VenueOwner' ? sql`AND a.actor_id");
+  });
+
   it('unknown venue → 404 with BROADCAST_VENUE_NOT_FOUND', async () => {
     const { db } = makeDb({ venue: null });
     const { svc } = makeService(db, { send: async () => 0 });

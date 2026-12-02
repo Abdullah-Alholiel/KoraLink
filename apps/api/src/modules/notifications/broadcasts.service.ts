@@ -219,7 +219,11 @@ export class BroadcastsService {
 
   /** Admin sees ALL broadcasts; venue owners see their own sends only. */
   async listBroadcasts(actorId: string, role: string): Promise<{ items: BroadcastHistoryItem[]; total: number }> {
-    const scopeClause = role === 'VenueOwner' ? sql`AND a.actor_id = ${actorId}::text` : sql``;
+    // FAIL-CLOSED tenant isolation (PR-Agent r2 on PR #331): history is
+    // scoped to the caller by DEFAULT — only the exact 'Admin' role gets the
+    // unscoped view. An unexpected/renamed role string can never widen it.
+    const scopeClause =
+      role === 'Admin' ? sql`` : sql`AND a.actor_id = ${actorId}::text`;
     const rows = await this.db.execute(sql`
       SELECT a.id, a.actor_id, a.content, a.created_at, u.full_name AS actor_name
       FROM activities a
