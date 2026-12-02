@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Trophy, CheckCircle2, RefreshCw, Loader2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useVerifyOtp, useSendOtp, useVerifyEmailOtp, useSendEmailOtp } from '@/hooks/useAuth';
-import { useTurnstileEnabled } from '@/hooks/useTurnstileEnabled';
+import { useTurnstileEnabled } from '@/hooks/useHealthSignals';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import OfflineBanner from '@/components/layout/OfflineBanner';
 import { Turnstile } from '@/components/auth/Turnstile';
