@@ -79,4 +79,33 @@ describe('useOpenDispute (run #244)', () => {
         ]);
         expect(result.current.data?.evidence_count).toBe(2);
     });
+
+    it('P2-432: a mid-upload failure fires best-effort DELETEs of THIS attempt uploads, then rethrows', async () => {
+        const SHA_A = 'a'.repeat(64);
+        fetcherMock
+            .mockResolvedValueOnce(DISPUTE) // step 1 create
+            .mockResolvedValueOnce({ path: `/media/disputes/${DISPUTE.id}/${SHA_A}.jpg`, bytes: 1 }) // upload 1 OK
+            .mockRejectedValueOnce(new Error('upload 2 failed')); // upload 2 fails
+        // The fire-and-forget rollback DELETEs resolve whenever they resolve.
+        fetcherMock.mockResolvedValue({ removed: true });
+        const { result } = renderHook(() => useOpenDispute('m1'), { wrapper });
+        const f1 = new File([new Uint8Array(4)], 'a.jpg', { type: 'image/jpeg' });
+        const f2 = new File([new Uint8Array(4)], 'b.jpg', { type: 'image/jpeg' });
+        await act(async () => {
+            await expect(
+                result.current.mutateAsync({ type: 'pitch_condition', files: [f1, f2] }),
+            ).rejects.toThrow('upload 2 failed');
+        });
+        // create + upload1 + upload2 = 3 awaited calls; the rollback DELETE is
+        // the 4th (fire-and-forget — flushed before asserting).
+        await act(async () => {
+            await new Promise((r) => setTimeout(r, 0));
+        });
+        expect(fetcherMock.mock.calls[3]).toEqual([
+            `/media/disputes/${DISPUTE.id}/uploads/${SHA_A}`,
+            { method: 'DELETE' },
+        ]);
+        // Step 3 (attach) never ran.
+        expect(fetcherMock).toHaveBeenCalledTimes(4);
+    });
 });

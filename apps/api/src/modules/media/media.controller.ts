@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -154,6 +155,48 @@ export class MediaController {
       size: file.size,
       mimetype: file.mimetype,
     });
+  }
+
+  /**
+   * P2-432 (run #248): the reporter's (or Admin's) view of what counts
+   * against this dispute's stored-upload ceiling — removable (unattached) vs
+   * immutable (attached evidence) — backing the sheet's storage-state UI on a
+   * 409 cap error. MUST stay before the GET disputes/* wildcard.
+   */
+  @UseGuards(JwtCookieAuthGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Get('disputes/:disputeId/uploads')
+  listDisputeUploads(
+    @CurrentUser() user: { sub: string; role: string },
+    @Param('disputeId') disputeId: string,
+  ) {
+    if (!disputeId || !UUID_RE.test(disputeId)) {
+      throw new BadRequestException('Bad dispute id.');
+    }
+    return this.media.listDisputeUploads(user.sub, user.role, disputeId);
+  }
+
+  /**
+   * P2-432 (run #248): reporter/admin removal of ONE UNATTACHED stored upload
+   * on a pre-terminal dispute — the self-service slot-freer the 409 cap copy
+   * points at. Reporter-or-admin only (uniform 404 otherwise); attached
+   * evidence 409s (immutable); terminal disputes 409 (the reaper owns those).
+   */
+  @UseGuards(JwtCookieAuthGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Delete('disputes/:disputeId/uploads/:uploadId')
+  deleteDisputeUpload(
+    @CurrentUser() user: { sub: string; role: string },
+    @Param('disputeId') disputeId: string,
+    @Param('uploadId') uploadId: string,
+  ) {
+    if (!disputeId || !UUID_RE.test(disputeId)) {
+      throw new BadRequestException('Bad dispute id.');
+    }
+    if (!uploadId || !/^[0-9a-f]{64}$/i.test(uploadId)) {
+      throw new BadRequestException('Bad upload id.');
+    }
+    return this.media.deleteDisputeUpload(user.sub, user.role, disputeId, uploadId);
   }
 
   /**

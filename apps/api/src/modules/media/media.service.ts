@@ -262,14 +262,15 @@ export class MediaService {
         throw new BadRequestException('Attachment exceeds the 3 MB limit.');
       }
       if (msg.includes('dispute upload cap reached')) {
-        // P2-428 (run #247): per-dispute stored-object ceiling exceeded.
-        // Copy must NOT promise a removal action (no delete route exists —
-        // PR-Agent r3): point at support instead. The reaper only frees
-        // TERMINAL disputes, so a live dispute at the ceiling waits for
-        // resolution + 72h (board row carries the delete-route residual).
-        throw new ConflictException(
-          `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. If you need to add more, contact support.`,
-        );
+        // P2-428 (run #247) ceiling exceeded. P2-432 (run #248): the copy now
+        // points at the REAL self-service path — GET .../uploads lists stored
+        // objects and DELETE .../uploads/:uploadId removes UNATTACHED ones on
+        // a pre-terminal dispute (attached evidence stays immutable). The
+        // stable code lets the PWA sheet render the storage-state UI.
+        throw new ConflictException({
+          message: `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. Open the dispute's stored uploads to remove any that are not attached, or contact support.`,
+          code: 'DISPUTE_UPLOAD_CAP',
+        });
       }
       Sentry.captureException(err, { tags: { scope: 'media.disputeUpload' } });
       throw new InternalServerErrorException('Image storage is unavailable — try again shortly.');
@@ -321,6 +322,121 @@ export class MediaService {
       .where(eq(disputes.id, disputeId))
       .limit(1);
     return row;
+  }
+
+  /**
+   * P2-432 (run #248): the reporter's (or Admin's) view of what counts
+   * against a dispute's stored-upload ceiling. Returns the DISPUTE row shape
+   * plus the storage LIST — attached evidence paths are flattened from the
+   * evidence entries so the UI can distinguish removable (unattached) from
+   * immutable (attached) objects without parsing evidence itself.
+   */
+  async listDisputeUploads(
+    actorId: string,
+    actorRole: string,
+    disputeId: string,
+  ): Promise<{
+    disputeId: string;
+    terminal: boolean;
+    attachedPaths: string[];
+    uploads: Array<{ uploadId: string; path: string; lastModifiedIso: string | null }>;
+  }> {
+    const [dispute] = await this.db
+      .select({
+        id: disputes.id,
+        reporter_id: disputes.reporter_id,
+        status: disputes.status,
+        evidence: disputes.evidence,
+      })
+      .from(disputes)
+      .where(eq(disputes.id, disputeId))
+      .limit(1);
+    // Uniform 404 for unknown OR non-party callers (no existence leak — the
+    // party-scoped serve precedent, P2-428/r7).
+    if (!dispute || (actorRole !== 'Admin' && dispute.reporter_id !== actorId)) {
+      throw new NotFoundException('Dispute not found.');
+    }
+    const attachedPaths = Array.isArray(dispute.evidence)
+      ? (dispute.evidence as Array<{ action?: string; paths?: string[] }>).flatMap((e) =>
+          e.action === 'attach' && Array.isArray(e.paths) ? e.paths : [],
+        )
+      : [];
+    const objects = await this.storage.listDisputeObjects(`disputes/${disputeId.toLowerCase()}/`);
+    return {
+      disputeId: dispute.id,
+      terminal: dispute.status === 'resolved' || dispute.status === 'rejected',
+      attachedPaths,
+      uploads: objects.map((o) => ({
+        uploadId: o.uploadId,
+        path: `/media/${o.key}`,
+        lastModifiedIso: o.lastModified ? o.lastModified.toISOString() : null,
+      })),
+    };
+  }
+
+  /**
+   * P2-432 (run #248): reporter/admin removal of ONE unattached stored upload
+   * on a pre-terminal dispute. The ceiling stays a storage-cost guard; the
+   * product rule (attach cap, immutability after attach) is untouched. Order
+   * matters: authz → terminal guard → attached guard → EXISTS in storage.
+   */
+  async deleteDisputeUpload(
+    actorId: string,
+    actorRole: string,
+    disputeId: string,
+    uploadId: string,
+  ): Promise<{ removed: true }> {
+    const [dispute] = await this.db
+      .select({
+        id: disputes.id,
+        reporter_id: disputes.reporter_id,
+        status: disputes.status,
+        evidence: disputes.evidence,
+      })
+      .from(disputes)
+      .where(eq(disputes.id, disputeId))
+      .limit(1);
+    if (!dispute || (actorRole !== 'Admin' && dispute.reporter_id !== actorId)) {
+      throw new NotFoundException('Dispute not found.');
+    }
+    if (dispute.status === 'resolved' || dispute.status === 'rejected') {
+      // Terminal: the 72h reaper owns these objects — self-service removal
+      // would race the reaper's evidence-anchored decisions.
+      throw new ConflictException({
+        message: 'This dispute is resolved — stored evidence is managed by the system now.',
+        code: 'DISPUTE_TERMINAL',
+      });
+    }
+    const attachedPaths = Array.isArray(dispute.evidence)
+      ? (dispute.evidence as Array<{ action?: string; paths?: string[] }>).flatMap((e) =>
+          e.action === 'attach' && Array.isArray(e.paths) ? e.paths : [],
+        )
+      : [];
+    const path = `/media/disputes/${disputeId.toLowerCase()}/${uploadId}.`;
+    if (attachedPaths.some((p) => p.startsWith(path))) {
+      // Attached evidence is immutable while the dispute is live (admins
+      // rule on it); deleting the object would silently blank an admin view.
+      throw new ConflictException({
+        message: 'This image is attached as evidence and cannot be removed.',
+        code: 'DISPUTE_UPLOAD_ATTACHED',
+      });
+    }
+    // PR-Agent r2 MINOR (run #248, ACCEPTED): the attached-guard above is
+    // check-then-act — a concurrent attach committing between the evidence
+    // read and the storage DELETE could theoretically strip a just-attached
+    // object. Window requires two tabs racing an identical-content re-upload
+    // + attach within milliseconds; a re-upload restores the key (content-
+    // addressed), and the PWA awaits its rollbacks (r1 fix) so the client
+    // side cannot self-race. Row-locking the disputes row here would serialize
+    // every upload behind the evidence read — not worth it for this window.
+    const result = await this.storage.deleteDisputeUpload(disputeId, uploadId);
+    if (!result.removed) {
+      // The LIST in StorageService found nothing at this key: unknown upload
+      // (bad id from the client) or a storage hiccup — 404, never false
+      // success. Client can retry via Refresh.
+      throw new NotFoundException('Stored upload not found.');
+    }
+    return { removed: true };
   }
 
   private async isRosterMember(userId: string, matchId: string): Promise<boolean> {

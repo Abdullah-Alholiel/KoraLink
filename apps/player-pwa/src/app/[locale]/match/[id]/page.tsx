@@ -1266,7 +1266,7 @@ export default function MatchDetailPage({
                     matchTitle={match.title}
                     openDispute={
                         myDisputeData && (myDisputeData.status === 'opened' || myDisputeData.status === 'under_review')
-                            ? { type: myDisputeData.type, status: myDisputeData.status }
+                            ? { id: myDisputeData.id, type: myDisputeData.type, status: myDisputeData.status }
                             : null
                     }
                     isPending={openDispute.isPending}
