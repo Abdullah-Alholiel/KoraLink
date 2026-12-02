@@ -22,6 +22,7 @@ import enMessages from '@/messages/en.json';
 import arMessages from '@/messages/ar.json';
 import LoginPage from '@/app/[locale]/(auth)/login/page';
 import { FetchError } from '@/lib/fetcher';
+import { resetHealthResponse, stubHealthFetch } from '../helpers/health-stub';
 
 const pushMock = vi.fn();
 const pathnameMock = vi.fn(() => '/en/login');
@@ -79,7 +80,12 @@ beforeEach(() => {
     fetcherMock.mockReset();
     pathnameMock.mockReturnValue('/en/login');
     localStorage.clear();
+    // t_73b5b0dd: the login waits on /health — serve the neutral sms:true
+    // default; this suite's 503s ride the send-otp path (lib/fetcher mock).
+    resetHealthResponse();
+    stubHealthFetch();
 });
+afterEach(() => vi.unstubAllGlobals());
 
 /**
  * t_73b5b0dd: the login decides its channel only after the /health fetch

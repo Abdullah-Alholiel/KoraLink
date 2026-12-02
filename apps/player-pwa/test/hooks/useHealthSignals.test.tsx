@@ -11,8 +11,8 @@
  *  - settled flips true even on failure (the skeleton must never hang).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
-import { useHealthSignals } from '@/hooks/useHealthSignals';
+import { renderHook, waitFor, act } from '@testing-library/react';
+import { useHealthSignals, HEALTH_TIMEOUT_MS } from '@/hooks/useHealthSignals';
 
 const fetchMock = vi.fn();
 
@@ -74,5 +74,30 @@ describe('useHealthSignals (t_73b5b0dd)', () => {
         const { result } = renderHook(() => useHealthSignals());
         await waitFor(() => expect(result.current.settled).toBe(true));
         expect(result.current.smsEnabled).toBeNull();
+    });
+
+    it('a fetch that never resolves settles via the timeout (claude r2, skeleton never hangs)', async () => {
+        vi.useFakeTimers();
+        try {
+            // Honor the abort signal like a real fetch: abort → reject.
+            fetchMock.mockImplementation(
+                (_url: RequestInfo | URL, init?: RequestInit) =>
+                    new Promise<Response>((_resolve, reject) => {
+                        init?.signal?.addEventListener('abort', () =>
+                            reject(new Error('AbortError')),
+                        );
+                    }),
+            );
+            const { result } = renderHook(() => useHealthSignals());
+            expect(result.current.settled).toBe(false);
+            await act(async () => {
+                vi.advanceTimersByTime(HEALTH_TIMEOUT_MS + 500);
+            });
+            expect(result.current.settled).toBe(true);
+            expect(result.current.smsEnabled).toBeNull();
+            expect(result.current.turnstile).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

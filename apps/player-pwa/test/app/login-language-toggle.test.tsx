@@ -27,6 +27,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '@/messages/en.json';
 import arMessages from '@/messages/ar.json';
 import LoginPage from '@/app/[locale]/(auth)/login/page';
+import { resetHealthResponse, stubHealthFetch } from '../helpers/health-stub';
 
 let mockPathname = '/en/login';
 const backMock = vi.fn();
@@ -63,11 +64,16 @@ describe('login header language toggle (segmented ع/EN)', () => {
         mockPathname = '/en/login';
         document.cookie = 'NEXT_LOCALE=; max-age=0; path=/';
         localStorage.removeItem('koralink_locale');
+        // t_73b5b0dd: the login waits on /health before showing the channel
+        // UI — serve the neutral sms:true default for this suite.
+        resetHealthResponse();
+        stubHealthFetch();
         Object.defineProperty(window, 'location', {
             writable: true,
             value: { ...window.location, assign: assignMock, href: 'http://localhost/en/login' },
         });
     });
+    afterEach(() => vi.unstubAllGlobals());
 
     it('renders the segmented toggle with EN pressed on /en/login', () => {
         renderPage('en');

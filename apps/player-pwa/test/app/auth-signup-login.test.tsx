@@ -30,8 +30,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '@/messages/en.json';
 import arMessages from '@/messages/ar.json';
-import VerifyPage from '@/app/[locale]/(auth)/verify/page';
 import LoginPage from '@/app/[locale]/(auth)/login/page';
+import VerifyPage from '@/app/[locale]/(auth)/verify/page';
+import { resetHealthResponse, stubHealthFetch } from '../helpers/health-stub';
 import CompleteProfilePage from '@/app/[locale]/(auth)/complete-profile/page';
 import { useAppStore } from '@/store/useAppStore';
 import { clearAuthToken } from '@/lib/fetcher';
@@ -108,7 +109,11 @@ beforeEach(() => {
         isAuthenticated: false,
         isOnboarded: false,
     });
+    // t_73b5b0dd: the login + verify pages consume /health — neutral default.
+    resetHealthResponse();
+    stubHealthFetch();
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe('signup: ONE OTP, straight in (isNewUser path)', () => {
     it('populates the store BEFORE navigating to complete-profile', async () => {

@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '@/messages/en.json';
 import LoginPage from '@/app/[locale]/(auth)/login/page';
+import { resetHealthResponse, stubHealthFetch } from '../helpers/health-stub';
 
 const pushMock = vi.fn();
 const backMock = vi.fn();
@@ -54,7 +55,11 @@ describe('login flow state survives remount', () => {
         // discard). Both storages cleared for test isolation.
         localStorage.clear();
         sessionStorage.clear();
+        // t_73b5b0dd: the login waits on /health — neutral sms:true default.
+        resetHealthResponse();
+        stubHealthFetch();
     });
+    afterEach(() => vi.unstubAllGlobals());
 
     it('email typed + remount → email input restored WITH the typed address', async () => {
         let view = renderLogin();

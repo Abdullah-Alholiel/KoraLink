@@ -24,6 +24,9 @@
 
 import { useEffect, useState } from 'react';
 
+/** t_73b5b0dd (claude r2): the skeleton must never outlive a dead API. */
+export const HEALTH_TIMEOUT_MS = 3500;
+
 export interface TurnstileStatus {
   enabled: boolean;
   siteKey: string | null;
@@ -47,6 +50,11 @@ export function useHealthSignals(): HealthSignals {
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    // t_73b5b0dd (claude r2): the login form now WAITS for this signal, so a
+    // blackholed API must not hold the skeleton forever — 3.5s then abort into
+    // the catch path: smsEnabled stays null → phone-first (exactly today's
+    // behavior). Same budget class as the SW networkTimeoutSeconds policy.
+    const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
     (async () => {
       try {
         // Same origin resolution the fetcher uses (env or hostname:3001).
@@ -69,15 +77,18 @@ export function useHealthSignals(): HealthSignals {
           settled: true,
         });
       } catch {
-        // health unreachable → leave null → widget never mounts (fail-open for
-        // the WIDGET only; the SERVER still fails closed when armed) and the
-        // login keeps today's phone-first behavior.
+        // unreachable, non-200'd out, or TIMED OUT (abort) → leave null → the
+        // widget never mounts (fail-open for the WIDGET only; the SERVER still
+        // fails closed when armed) and the login keeps today's phone-first
+        // behavior. The skeleton resolves either way — it never hangs.
       } finally {
+        clearTimeout(timeout);
         if (!cancelled) setSignals((prev) => ({ ...prev, settled: true }));
       }
     })();
     return () => {
       cancelled = true;
+      clearTimeout(timeout);
       controller.abort();
     };
   }, []);

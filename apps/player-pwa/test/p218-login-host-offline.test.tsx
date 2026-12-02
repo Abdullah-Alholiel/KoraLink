@@ -19,6 +19,7 @@ import en from '@/messages/en.json';
 import ar from '@/messages/ar.json';
 import LoginPage from '@/app/[locale]/(auth)/login/page';
 import HostMatchForm from '@/components/host/HostMatchForm';
+import { resetHealthResponse, stubHealthFetch } from './helpers/health-stub';
 
 const onlineMock = vi.fn(() => true);
 vi.mock('@/hooks/useOnlineStatus', () => ({
@@ -74,7 +75,11 @@ beforeEach(() => {
     onlineMock.mockReturnValue(true);
     sessionStorage.clear();
     localStorage.clear();
+    // t_73b5b0dd: the login waits on /health — neutral sms:true default.
+    resetHealthResponse();
+    stubHealthFetch();
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe('login — offline affordance (run #218 P2-386)', () => {
     it('(a) renders the shared OfflineBanner with login.offlineNotice when offline', () => {

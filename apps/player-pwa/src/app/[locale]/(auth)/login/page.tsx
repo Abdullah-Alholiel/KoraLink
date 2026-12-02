@@ -111,6 +111,18 @@ export default function LoginPage() {
     // — the decided no-SMS mode included; while undecided the skeleton shows
     // and the phone title has never flashed.
     const headingIsEmail = mode === 'email';
+    // t_73b5b0dd (claude r3): a stored-'email' visitor can tap Phone BEFORE
+    // health answers; once sms:false lands the decide effect must re-clamp
+    // them to Email — without this the state machine strands them in phone
+    // mode with no Phone tab (channels === ['email'] but mode === 'phone').
+    // The clamp is a no-op in every other state.
+    useEffect(() => {
+        if (smsSignal.settled && smsSignal.smsEnabled === false && mode === 'phone') {
+            setMode('email');
+            setError(null);
+            setErrorAction(null);
+        }
+    }, [smsSignal.settled, smsSignal.smsEnabled, mode]);
 
     // ── F1 (launch lane, run #212): Cloudflare Turnstile. The widget mounts
     // ONLY when the API advertises it armed via /health; the submit button
@@ -169,8 +181,17 @@ export default function LoginPage() {
         }
     };
 
+    // t_73b5b0dd: the CTA is inert until the channel decision has landed —
+    // there is no channel to send from while the skeleton is up (claude r1).
+    // `channelReady` (declared with the channels list) is that gate.
+
     const handleContinue = () => {
         if (submitting) return;
+        // t_73b5b0dd (claude r1): the channel is UNDECIDED until the health
+        // signal lands — never fire a send from the skeleton. mode===null
+        // would otherwise fall into the phone branch and send-otp with a
+        // restored phone draft (the exact prod 503 this PR removes).
+        if (mode === null) return;
         setError(null);
         setErrorAction(null);
         setOfflineBlocked(false);
@@ -365,10 +386,14 @@ export default function LoginPage() {
                                     setError(null);
                                     setMode(ch);
                                     // t_73b5b0dd: persist the channel ONLY when
-                                    // it is actually usable here — in a no-SMS
-                                    // environment a stored 'phone' would fight
-                                    // the Email default on the next visit.
-                                    if (smsSignal.smsEnabled !== false || ch === 'email') {
+                                    // the health decision has settled AND the
+                                    // channel is actually usable here — a
+                                    // pre-settlement tap is provisional and
+                                    // must never write (claude r3: no stale
+                                    // 'phone' may survive in a no-SMS env,
+                                    // where a stored 'phone' would fight the
+                                    // Email default on the next visit).
+                                    if (smsSignal.settled && (smsSignal.smsEnabled !== false || ch === 'email')) {
                                         setAuthChannel(ch); // survives reloads + verify round-trips
                                     }
                                 }}
@@ -480,11 +505,11 @@ export default function LoginPage() {
 
                 <button
                     onClick={handleContinue}
-                    disabled={submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (mode === 'email' ? !EMAIL_RE.test(email) : phone.length < 7) || (turnstileArmed && !turnstileToken)}
+                    disabled={!channelReady || submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (mode === 'email' ? !EMAIL_RE.test(email) : phone.length < 7) || (turnstileArmed && !turnstileToken)}
                     className={`
             w-full py-4 rounded-2xl font-bold text-base flex items-center justify-center gap-2
             transition-all active:scale-[0.98]
-            ${!(submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (turnstileArmed && !turnstileToken)) && (mode === 'email' ? EMAIL_RE.test(email) : phone.length >= 7)
+            ${channelReady && !(submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (turnstileArmed && !turnstileToken)) && (mode === 'email' ? EMAIL_RE.test(email) : phone.length >= 7)
                             ? 'bg-brand-green text-white'
                             : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                         }
