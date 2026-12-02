@@ -125,7 +125,9 @@ export const activityVerbEnum = pgEnum('ActivityVerb', [
   // ── Account security (P1-19 phone change) ──
   'phone_changed',
   // ── Partner money flows (P1-67, run #141): settlement paid → venue owner ──
-  'payout_paid'
+  'payout_paid',
+  // ── Ops broadcast (P1-45, run #249 — D-20261202-01 admin push composer) ──
+  'broadcast_sent'
 ]);
 
 export const bookingModeEnum = pgEnum('BookingMode', ['koralink', 'self']);
@@ -1017,6 +1019,10 @@ export const activities = pgTable(
     match_id: varchar('match_id', { length: 36 })
       .references(() => matches.id, { onDelete: 'cascade' }),
     subject_id: varchar('subject_id', { length: 36 }),
+    // P1-45 (run #249): broadcast payload snapshot per batch — the composer's
+    // title/body + delivery stats, so the bell row renders the announcement
+    // itself (the run-#201 lesson: a verb must carry what its UI renders).
+    content: json('content'),
     created_at: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

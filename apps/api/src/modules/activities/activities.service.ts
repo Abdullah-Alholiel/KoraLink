@@ -50,7 +50,9 @@ export type ActivityVerb =
   | 'venue_ownership_added'
   | 'venue_ownership_removed'
   // ── Partner money flows (P1-67, run #141): settlement paid → venue owner ──
-  | 'payout_paid';
+  | 'payout_paid'
+  // ── Ops broadcast (P1-45, run #249 — D-20261202-01 admin push composer) ──
+  | 'broadcast_sent';
 
 /** Verbs that appear in the bell (directed notifications), not just the feed. */
 const DIRECTED_VERBS = [
@@ -75,6 +77,8 @@ const DIRECTED_VERBS = [
   // returned — DIRECTED_VERBS gates both bell queries + ranking.
   'waitlist_removed',
   'payout_paid',
+  // ── Ops broadcast (P1-45, run #249): composer bell rows are directed ──
+  'broadcast_sent',
 ] as const;
 
 /** Raw SQL list for `verb = ANY(...)` filters below (compile-time constant — no injection). */
@@ -88,6 +92,12 @@ interface RecordParams {
   recipients: string[];
   /** When true (default), the actor is excluded from their own feed item. */
   excludeActor?: boolean;
+  /**
+   * P1-45 (run #249): optional payload snapshot stored on the activities row
+   * (broadcasts: {audience, venueId?, title, body, recipients, delivered,
+   * failed}); every other verb omits it (column stays NULL).
+   */
+  content?: Record<string, unknown>;
 }
 
 export interface FeedItem {
@@ -98,6 +108,8 @@ export interface FeedItem {
   subjectUserId: string | null;
   isRead: boolean;
   createdAt: Date;
+  /** P1-45 (run #249): broadcast payload snapshot — broadcast_sent rows only. */
+  content?: { title?: string; body?: string; audience?: string } | null;
 }
 
 @Injectable()
@@ -116,7 +128,7 @@ export class ActivitiesService {
    * Deduplicates recipients and excludes the actor. No-ops when empty.
    * Also emits a `notification` WS event to each recipient's personal room.
    */
-  async record(params: RecordParams): Promise<void> {
+  async record(params: RecordParams): Promise<{ activityId: string; createdAt: Date } | null> {
     const { excludeActor = true } = params;
     let recipients = [...new Set(params.recipients)].filter(
       (r) => r && (excludeActor ? r !== params.actorId : true),
@@ -127,7 +139,7 @@ export class ActivitiesService {
     if (params.verb === 'no_show_marked') {
       recipients = recipients.filter((r) => r !== params.actorId);
     }
-    if (recipients.length === 0) return;
+    if (recipients.length === 0) return null;
 
     const [activity] = await this.db
       .insert(activities)
@@ -136,6 +148,9 @@ export class ActivitiesService {
         verb: params.verb,
         match_id: params.matchId ?? null,
         subject_id: params.subjectId ?? null,
+        // P1-45 (run #249): broadcasts snapshot {title, body, audience,
+        // delivery stats} here; every other verb leaves it NULL.
+        content: params.content ?? null,
       })
       .returning({ id: activities.id, created_at: activities.created_at });
 
@@ -179,6 +194,8 @@ export class ActivitiesService {
           );
       });
     }
+
+    return { activityId: activity.id, createdAt: activity.created_at };
   }
 
   /** Push `notification` + authoritative unread count to user rooms. */
@@ -284,7 +301,8 @@ export class ActivitiesService {
         m.id      AS m_match_id,
         m.title   AS match_title,
         m.scheduled_at AS match_scheduled_at,
-        v.name    AS match_venue_name
+        v.name    AS match_venue_name,
+        a.content AS content
       FROM ${feed_items} fi
       INNER JOIN ${activities} a ON a.id = fi.activity_id
       INNER JOIN ${users} u ON u.id = a.actor_id
@@ -364,6 +382,7 @@ export class ActivitiesService {
       subjectUserId: r.subject_id,
       isRead: r.is_read,
       createdAt: r.created_at,
+      content: (r.content as FeedItem['content']) ?? null,
     };
   }
 }
@@ -384,4 +403,6 @@ interface RawFeedRow {
   match_title: string | null;
   match_scheduled_at: Date | null;
   match_venue_name: string | null;
+  /** P1-45 (run #249): raw activities.content json (broadcast rows only). */
+  content: unknown;
 }

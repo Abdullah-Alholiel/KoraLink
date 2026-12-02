@@ -31,6 +31,11 @@ const READ_ONLY: string[] = [];
  */
 const NO_TOKEN_YET: string[] = [
   'partner/earnings/page.tsx', // payout request — no payout.* token
+  // P1-45 (run #249): the composer is reachable only by Admin (the API is the
+  // boundary: AdminAuthGuard + 5/hour throttle); a broadcast.send action token
+  // would be a new RBAC design token (owner-gated), so the page stays listed
+  // here until the owner wants one.
+  'broadcasts/page.tsx',
 ];
 
 const ROOT = join(__dirname, '../src/app/(dashboard)');

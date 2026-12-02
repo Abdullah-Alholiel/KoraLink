@@ -1,0 +1,191 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { Megaphone, Send } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+
+import PageHeader from '@/components/PageHeader';
+import LoadingState from '@/components/LoadingState';
+import LoadError from '@/components/LoadError';
+import { api, apiErrorToMessage } from '@/lib/api';
+
+/**
+ * P1-45 (run #249 — D-20261202-01, owner decision D-20261106-06): the ops
+ * broadcast composer. Admin-only surface (SECTION_BY_ROLE 'broadcasts');
+ * the API is the boundary (AdminAuthGuard + 5/hour throttle server-side).
+ * Delivery honors every player-side gate (mutes/quiet hours) — this page
+ * only composes and shows the truthful result.
+ */
+
+interface BroadcastResult {
+  id: string | null;
+  audience: string;
+  recipients: number;
+  delivered: number;
+  failed: number;
+  createdAt: string;
+}
+
+interface BroadcastHistoryItem {
+  id: string | null;
+  audience: string;
+  venueName: string | null;
+  title: string;
+  body: string;
+  recipients: number;
+  delivered: number;
+  failed: number;
+  createdAt: string;
+}
+
+const TITLE_MAX = 120;
+const BODY_MAX = 500;
+
+export default function BroadcastsPage() {
+  const t = useTranslations('broadcasts');
+  const terr = useTranslations('errors');
+
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState<BroadcastResult | null>(null);
+  const [error, setError] = useState('');
+  const [history, setHistory] = useState<BroadcastHistoryItem[] | null>(null);
+  const [historyError, setHistoryError] = useState('');
+  const [historyLoading, setHistoryLoading] = useState(true);
+
+  async function loadHistory() {
+    setHistoryLoading(true);
+    setHistoryError('');
+    try {
+      const res = await api.get<{ items: BroadcastHistoryItem[]; total: number }>('/admin/broadcasts');
+      setHistory(res.items);
+    } catch (e) {
+      setHistoryError(apiErrorToMessage(e, terr, 'errors.failed'));
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadHistory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const canSend = title.trim().length >= 4 && body.trim().length >= 4 && !sending;
+
+  async function handleSend() {
+    if (!canSend) return;
+    if (!window.confirm(t('sendConfirm'))) return;
+    setSending(true);
+    setSent(null);
+    setError('');
+    try {
+      const res = await api.post<BroadcastResult>('/admin/broadcasts', { title: title.trim(), body: body.trim() });
+      setSent(res);
+      setTitle('');
+      setBody('');
+      loadHistory();
+    } catch (e) {
+      // What + why + next (error-message standard): the API message is
+      // user-readable (throttle/permission); the banner stays until the
+      // next attempt or success.
+      setError(apiErrorToMessage(e, terr, 'errors.failed'));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div>
+      <PageHeader title={t('title')} subtitle={t('subtitle')} />
+
+      <div className="max-w-2xl mx-8 my-8 space-y-6">
+        {/* Composer card */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <div className="flex items-center gap-2 mb-4">
+            <Megaphone className="w-5 h-5 text-brand-green" />
+            <h2 className="text-sm font-bold text-gray-900">{t('composerTitle')}</h2>
+          </div>
+
+          <label className="block text-xs font-semibold text-gray-500 mb-1" htmlFor="broadcast-title">
+            {t('titleLabel')}
+          </label>
+          <input
+            id="broadcast-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value.slice(0, TITLE_MAX))}
+            maxLength={TITLE_MAX}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm mb-1 focus:outline-none focus:ring-2 focus:ring-brand-green/40"
+            placeholder={t('titlePlaceholder')}
+          />
+          <p className="text-[11px] text-gray-400 mb-4">{t('charCount', { count: title.length, max: TITLE_MAX })}</p>
+
+          <label className="block text-xs font-semibold text-gray-500 mb-1" htmlFor="broadcast-body">
+            {t('bodyLabel')}
+          </label>
+          <textarea
+            id="broadcast-body"
+            value={body}
+            onChange={(e) => setBody(e.target.value.slice(0, BODY_MAX))}
+            maxLength={BODY_MAX}
+            rows={4}
+            className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm mb-1 focus:outline-none focus:ring-2 focus:ring-brand-green/40"
+            placeholder={t('bodyPlaceholder')}
+          />
+          <p className="text-[11px] text-gray-400 mb-4">{t('charCount', { count: body.length, max: BODY_MAX })}</p>
+
+          {error && (
+            <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          {sent && (
+            <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+              {t('sent', { delivered: sent.delivered, recipients: sent.recipients })}
+            </p>
+          )}
+
+          <button
+            onClick={handleSend}
+            disabled={!canSend}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-green px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {sending ? <Megaphone className="h-4 w-4 animate-pulse" /> : <Send className="h-4 w-4" />}
+            {sending ? t('sending') : t('send')}
+          </button>
+        </div>
+
+        {/* History card */}
+        <div className="bg-white rounded-xl border border-gray-200 p-6">
+          <h2 className="text-sm font-bold text-gray-900 mb-4">{t('historyTitle')}</h2>
+          {historyLoading ? (
+            <LoadingState message={t('loadingHistory')} />
+          ) : historyError ? (
+            <LoadError error={historyError} onRetry={loadHistory} />
+          ) : !history || history.length === 0 ? (
+            <p className="text-sm text-gray-500">{t('historyEmpty')}</p>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {history.map((b) => (
+                <li key={b.id ?? b.createdAt} className="py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{b.title}</p>
+                    <span className="text-[11px] text-gray-400 flex-shrink-0">
+                      {t('stats', { delivered: b.delivered, recipients: b.recipients })}
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{b.body}</p>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    {b.audience === 'venue' && b.venueName ? t('audienceVenueTag', { venue: b.venueName }) : t('audienceAllTag')}
+                    {b.failed > 0 ? ` · ${t('failedTag', { failed: b.failed })}` : ''}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

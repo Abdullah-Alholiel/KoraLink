@@ -21,6 +21,7 @@ import {
   Ban,
   Flag,
   CalendarClock,
+  Megaphone,
   Loader2,
   type LucideIcon,
 } from 'lucide-react';
@@ -59,6 +60,7 @@ const VERB_ICON: Record<ActivityVerb, LucideIcon> = {
   waitlist_removed: XCircle,
   match_rescheduled: CalendarClock,
   payout_paid: Wallet,
+  broadcast_sent: Megaphone,
 };
 
 const VERB_LABEL: Record<ActivityVerb, string> = {
@@ -84,6 +86,7 @@ const VERB_LABEL: Record<ActivityVerb, string> = {
   waitlist_removed: 'notifications.waitlistRemoved',
   match_rescheduled: 'notifications.matchRescheduled',
   payout_paid: 'notifications.payoutPaid',
+  broadcast_sent: 'notifications.broadcastSent',
 };
 
 /**
@@ -281,6 +284,13 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
                           title: item.match?.title ?? '',
                         })}
                       </p>
+                      {/* P1-45 (run #249): the broadcast message itself — the
+                          label only says who sent it; the content carries it. */}
+                      {item.verb === 'broadcast_sent' && item.content?.body && (
+                        <p className="text-xs text-gray-500 mt-0.5 line-clamp-3 whitespace-normal">
+                          {item.content.body}
+                        </p>
+                      )}
                       {item.match?.venueName && (
                         <p className="text-xs text-gray-400 mt-0.5 truncate">
                           {item.match.venueName}

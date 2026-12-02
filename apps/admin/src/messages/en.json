@@ -97,7 +97,29 @@
     "rolePartner": "Partner",
     "roleHq": "HQ",
     "pitches": "Pitches",
-    "reviews": "Reviews"
+    "reviews": "Reviews",
+    "broadcasts": "Broadcasts"
+  },
+  "broadcasts": {
+    "title": "Broadcasts",
+    "subtitle": "Compose ops announcements; delivery respects each player's mute and quiet-hours settings.",
+    "composerTitle": "New announcement",
+    "titleLabel": "Title",
+    "titlePlaceholder": "e.g. Maintenance window tonight",
+    "bodyLabel": "Message",
+    "bodyPlaceholder": "What should players know?",
+    "charCount": "{count}/{max} characters",
+    "send": "Send broadcast",
+    "sending": "Sending…",
+    "sendConfirm": "Send this broadcast to all opted-in players now?",
+    "sent": "Sent — delivered to {delivered} of {recipients} players.",
+    "historyTitle": "Recent broadcasts",
+    "historyEmpty": "No broadcasts sent yet.",
+    "loadingHistory": "Loading history…",
+    "stats": "{delivered}/{recipients} delivered",
+    "audienceAllTag": "Audience: all players",
+    "audienceVenueTag": "Audience: {venue} roster",
+    "failedTag": "{failed} failed"
   },
   "language": {
     "label": "Language",
@@ -337,6 +359,19 @@
       "failServer": "The server had a problem — nothing was closed. Try again in a moment; if it keeps failing, contact support.",
       "failAccess": "You can't close slots on this pitch — it was not found or isn't linked to your account. Refresh the page; if it persists, contact KoraLink support.",
       "failNetwork": "Couldn't reach the server, so no slots were closed. Check your connection and try again."
+    },
+    "broadcast": {
+      "title": "Announce to your venue",
+      "subtitle": "Reaches players who have matches at your venues. Rate-limited; respects player mutes.",
+      "venueLabel": "Venue",
+      "titleLabel": "Title",
+      "titlePlaceholder": "e.g. Closed tonight for a private event",
+      "bodyLabel": "Message",
+      "bodyPlaceholder": "What should your players know?",
+      "send": "Send announcement",
+      "sending": "Sending…",
+      "sendConfirm": "Send this announcement to your venue roster now?",
+      "sent": "Sent — delivered to {delivered} of {recipients} players."
     }
   },
   "slotManager": {

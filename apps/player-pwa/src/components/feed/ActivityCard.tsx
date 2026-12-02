@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Plus, Users, UserPlus, UserMinus, MessageSquare, Trophy, ShieldCheck, ShieldAlert, Wallet, XCircle, PauseCircle, Ban, AlertTriangle, Flag, CalendarClock, type LucideIcon } from 'lucide-react';
+import { Plus, Users, UserPlus, UserMinus, MessageSquare, Trophy, ShieldCheck, ShieldAlert, Wallet, XCircle, PauseCircle, Ban, AlertTriangle, Flag, CalendarClock, Megaphone, type LucideIcon } from 'lucide-react';
 import type { FeedItem, ActivityVerb } from '@/hooks/useFeed';
 import { formatRelativeTime } from '@/lib/format';
 
@@ -35,6 +35,8 @@ const VERB_ICON: Record<ActivityVerb, LucideIcon> = {
   match_rescheduled: CalendarClock,
   // ── Partner money flows (P1-67, run #141) ──
   payout_paid: Wallet,
+  // ── Ops broadcast (P1-45, run #249 — admin push composer) ──
+  broadcast_sent: Megaphone,
 };
 
 const VERB_LABEL: Record<ActivityVerb, string> = {
@@ -60,6 +62,7 @@ const VERB_LABEL: Record<ActivityVerb, string> = {
   waitlist_removed: 'feed.waitlistRemoved',
   match_rescheduled: 'feed.matchRescheduled',
   payout_paid: 'feed.payoutPaid',
+  broadcast_sent: 'feed.broadcastSent',
 };
 
 export default function ActivityCard({ item, locale }: ActivityCardProps) {
@@ -94,6 +97,13 @@ export default function ActivityCard({ item, locale }: ActivityCardProps) {
 
       <div className="flex-1 min-w-0">
         <p className="text-sm text-brand-black leading-snug">{label}</p>
+
+        {/* P1-45 (run #249): the broadcast message itself (bell + feed parity). */}
+        {item.verb === 'broadcast_sent' && item.content?.body && (
+          <p className="text-xs text-gray-500 mt-0.5 line-clamp-3 whitespace-normal">
+            {item.content.body}
+          </p>
+        )}
 
         {item.match && (
           <p className="text-xs text-gray-400 mt-0.5 truncate">
