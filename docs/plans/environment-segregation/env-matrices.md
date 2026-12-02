@@ -26,6 +26,7 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | Staging admin fixture | DB row `813f7bd8-…` (seed admin `+96650000000**`) — `email=factory-admin@example.com` (reserved address; replaced the real gmail run-161 had seeded, 2026-12-02), role `Admin`, `email_verified_at` set | — | — |
 | `UNIFONIC_SENDER_ID` | empty until Abdullah provides | — | — |
 | `SSL_MODE`, `WS_REDIS_ADAPTER`, `REDIS_*`, `SENTRY_DSN` | unchanged current values | `NEXT_PUBLIC_SENTRY_DSN` unchanged | unchanged |
+| `CACHE_STORE` (t_00531d86) | **unset** (derives redis from `NODE_ENV=staging`) — redis = `coolify-redis` @ `10.0.2.8:6379` (REDIS_PASSWORD already set in `.env`); set `CACHE_STORE=memory` ONLY to deliberately downgrade | unset (dev defaults memory) | — |
 
 ## 🔴 PRODUCTION (Vercel ×2 + Render + Neon — branch `main`)
 

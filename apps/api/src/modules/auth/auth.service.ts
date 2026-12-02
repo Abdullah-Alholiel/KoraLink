@@ -72,7 +72,10 @@ export class AuthService {
     private readonly unifonic: UnifonicService,
     private readonly otpStore: OtpStoreService,
   ) {
-    this.logger.log('OTP store backed by in-memory cache-manager.');
+    // The store-kind boot log MOVED to main.ts (t_00531d86): the old line
+    // here logged "in-memory cache-manager." unconditionally — a lie once
+    // the redis store actually loads. main.ts logs the DETECTED store name
+    // next to assertCacheStore (the fail-loud guard for this exact class).
   }
 
   async sendOtp(phone: string, ip?: string): Promise<void> {
