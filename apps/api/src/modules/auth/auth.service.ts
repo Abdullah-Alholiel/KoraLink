@@ -44,8 +44,19 @@ export function assertSurfaceRole(surface: 'player' | 'ops' | undefined, role: s
   if (!SURFACE_ROLES[surface].includes(role)) {
     throw new ForbiddenException(
       surface === 'player'
-        ? 'This account is not a player account. Use the ops console.'
-        : 'This console is for admins and venue owners only. Players use the KoraLink app.',
+        ? {
+            message: 'This account is not a player account. Use the ops console.',
+            code: 'PLAYER_ROLE_REQUIRED',
+          }
+        : {
+            message: 'This console is for admins and venue owners only. Players use the KoraLink app.',
+            // t_5b44559a (admin prod login): stable machine code so the ops
+            // console can render specific "no admin access" copy instead of
+            // the generic auth bucket. Message text unchanged; the PWA
+            // ignores unknown codes (code-first mapping, falls through by
+            // status) so this is additive for every existing caller.
+            code: 'OPS_ROLE_REQUIRED',
+          },
     );
   }
 }

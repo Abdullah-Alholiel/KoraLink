@@ -841,7 +841,21 @@
     "offlineNotice": "You are offline. Reconnect to sign in — nothing was sent.",
     "offlineActionTitle": "You're offline — reconnect to make changes.",
     "playerRedirect": "This console is for admins and venue owners only. Players use the KoraLink app.",
-    "otpNoToken": "Sign-in was verified, but no session token was returned. This console requires cookie sessions in production. Please try again."
+    "otpNoToken": "Sign-in was verified, but no session token was returned. This console requires cookie sessions in production. Please try again.",
+    "loginTabPhone": "Phone",
+    "loginTabEmail": "Email",
+    "loginEmail": "Email address",
+    "loginInvalidEmail": "Enter a valid email address.",
+    "loginEmailPlaceholder": "admin@company.com",
+    "loginSendCode": "Send code",
+    "loginCodeSent": "Code sent. Check your inbox — it expires in 5 minutes.",
+    "loginCodePlaceholder": "6-digit code",
+    "loginVerify": "Verify & sign in",
+    "loginSendSms": "Send SMS code",
+    "loginRolesTitle": "Roles",
+    "loginTurnstileLabel": "Human verification",
+    "loginTurnstileHint": "Complete the verification above to continue.",
+    "loginNoPhoneCodeNote": "No SMS? Use the Email tab instead."
   },
   "list": {
     "sortLabel": "Sort",
@@ -965,6 +979,11 @@
     "network": "Could not reach the server — your connection may be offline. Check your connection and try again.",
     "offline": "You're offline — reconnect to make changes. Nothing was sent.",
     "generic": "Something went wrong and the action did not complete. Please try again; if it keeps happening, contact support.",
-    "failed": "The action failed and no changes were saved. Check your input and try again."
+    "failed": "The action failed and no changes were saved. Check your input and try again.",
+    "captchaRequired": "Complete the human verification, then try again.",
+    "captchaFailed": "Verification failed — the check has been reset. Please try again.",
+    "captchaUnavailable": "The verification service is temporarily unavailable. Please try again shortly.",
+    "smsUnavailable": "SMS sign-in is not available right now — use the Email tab to receive a code.",
+    "opsRole": "This account has no admin access. Sign in with an Admin or Venue Owner account."
   }
 }

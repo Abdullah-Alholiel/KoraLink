@@ -204,6 +204,11 @@ export type ApiErrorBucket =
   | 'server'
   | 'network'
   | 'offline'
+  | 'captchaRequired'
+  | 'captchaFailed'
+  | 'captchaUnavailable'
+  | 'smsUnavailable'
+  | 'opsRole'
   | 'generic';
 
 /**
@@ -228,6 +233,28 @@ const DUPLICATE_VALUE_CODES = new Set([
   'EMAIL_TAKEN',
 ]);
 
+/**
+ * t_5b44559a (admin prod login): stable backend codes the LOGIN screens need
+ * specific copy for (brief done-when item 3). Code-first so each lands in its
+ * dedicated bucket before the status heuristics:
+ *  - CAPTCHA_REQUIRED / CAPTCHA_INVALID / CAPTCHA_UNAVAILABLE (400, Turnstile
+ *    armed — common/captcha/turnstile.service.ts): token missing/stale vs
+ *    verify-service trouble.
+ *  - SMS_UNAVAILABLE (503, phone send with no SMS provider — prod): the phone
+ *    channel cannot deliver; copy points at the email tab.
+ *  - OPS_ROLE_REQUIRED (403, ops-surface role gate — auth.service.ts
+ *    assertSurfaceRole): the account verified but has no Admin/VenueOwner
+ *    role; "no admin access" copy, NOT the generic auth bucket.
+ * Unknown codes stay with their status bucket (fail-safe for future codes).
+ */
+const LOGIN_CODE_BUCKETS: Record<string, ApiErrorBucket> = {
+  CAPTCHA_REQUIRED: 'captchaRequired',
+  CAPTCHA_INVALID: 'captchaFailed',
+  CAPTCHA_UNAVAILABLE: 'captchaUnavailable',
+  SMS_UNAVAILABLE: 'smsUnavailable',
+  OPS_ROLE_REQUIRED: 'opsRole',
+};
+
 function statusOf(e: unknown): number | null {
   if (e instanceof ApiError) return e.status;
   if (typeof e === 'object' && e !== null && 'status' in e) {
@@ -248,6 +275,9 @@ export function classifyApiError(e: unknown): ApiErrorBucket {
     if (code === 'OFFLINE') return 'offline';
     if (CONFLICT_CODES.has(code)) return 'conflict';
     if (DUPLICATE_VALUE_CODES.has(code)) return 'validation';
+    // t_5b44559a: login-specific coded failures (captcha / SMS / ops role)
+    // before the status heuristics — see LOGIN_CODE_BUCKETS.
+    if (LOGIN_CODE_BUCKETS[code]) return LOGIN_CODE_BUCKETS[code];
   }
 
   const status = statusOf(e);
