@@ -433,6 +433,19 @@ export class AuthService {
      });
    }
 
+   // P2-423 (run #248, Strix run koralink-src_a28e): dev-login on a staging
+   // deployment reachable over Tailscale previously minted a 7-DAY ADMIN JWT
+   // for any seeded phone under one flag. Admin-role mints now need their own
+   // explicit opt-in (default OFF), and every dev token is short-lived
+   // (DEV_LOGIN_JWT_EXPIRY, default 8h) — a leaked/abused dev token expires
+   // hours, not days, after it was minted.
+   if (user.role === 'Admin' && this.config.get<string>('DEV_LOGIN_ADMIN_ENABLED') !== 'true') {
+     throw new ForbiddenException({
+       message: 'Admin dev-login requires DEV_LOGIN_ADMIN_ENABLED=true in this environment.',
+       code: 'DEV_LOGIN_ADMIN_DISABLED',
+     });
+   }
+
    assertSurfaceRole(surface, user.role);
 
    return this.jwt.signAsync(
@@ -442,7 +455,10 @@ export class AuthService {
        role: user.role,
      },
      {
-       expiresIn: this.config.get<string>('JWT_EXPIRY', '7d'),
+       // P2-423: dev tokens are SHORT-LIVED by default (8h) — deliberately
+       // separate from JWT_EXPIRY so real OTP-issued sessions keep their
+       // production lifetime. Set DEV_LOGIN_JWT_EXPIRY to override in dev.
+       expiresIn: this.config.get<string>('DEV_LOGIN_JWT_EXPIRY', '8h'),
      },
    );
 }

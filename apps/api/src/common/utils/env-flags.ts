@@ -95,4 +95,16 @@ export function assertEnvFlags(config: ConfigService): void {
       'DEV_LOGIN_ENABLED=true is not allowed when NODE_ENV=production — dev-login must be off in production (set DEV_LOGIN_ENABLED=false)',
     );
   }
+  // P2-423 (run #248): the Admin-mint second flag joins the same fail-loud
+  // family — DEV_LOGIN_ADMIN_ENABLED=true + NODE_ENV=production throws at
+  // boot (defense in depth on top of the dev-login gate above; an Admin
+  // OTP-bypass must never boot in prod even if DEV_LOGIN_ENABLED drifts).
+  if (
+    config.get<string>('NODE_ENV') === 'production' &&
+    config.get<string>('DEV_LOGIN_ADMIN_ENABLED') === 'true'
+  ) {
+    throw new Error(
+      'DEV_LOGIN_ADMIN_ENABLED=true is not allowed when NODE_ENV=production — Admin dev-login must be off in production (set DEV_LOGIN_ADMIN_ENABLED=false)',
+    );
+  }
 }

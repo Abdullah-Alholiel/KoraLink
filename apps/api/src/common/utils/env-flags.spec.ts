@@ -111,6 +111,25 @@ describe('env-flags (P1-72)', () => {
       ).not.toThrow();
     });
 
+    // P2-423 (run #248): the Admin-mint second flag joins the fail-loud
+    // family — same NODE_ENV=production scoping as DEV_LOGIN_ENABLED.
+    it('throws when production boots with DEV_LOGIN_ADMIN_ENABLED=true (P2-423)', () => {
+      expect(() =>
+        assertEnvFlags(makeConfig({ NODE_ENV: 'production', DEV_LOGIN_ADMIN_ENABLED: 'true' })),
+      ).toThrow('DEV_LOGIN_ADMIN_ENABLED=true is not allowed when NODE_ENV=production');
+    });
+
+    it.each([
+      ['production', 'false'],
+      ['production', undefined],
+      ['staging', 'true'],
+      ['development', 'true'],
+    ])('allows NODE_ENV=%s with DEV_LOGIN_ADMIN_ENABLED=%s (no throw)', (nodeEnv, flag) => {
+      expect(() =>
+        assertEnvFlags(makeConfig({ NODE_ENV: nodeEnv, DEV_LOGIN_ADMIN_ENABLED: flag })),
+      ).not.toThrow();
+    });
+
     it('compose: the assert is the guard — without it the getters fall through to legacy', () => {
       const cfg = makeConfig({ COOKIE_SECURE: 'True', NODE_ENV: 'staging' });
       expect(() => assertEnvFlags(cfg)).toThrow('COOKIE_SECURE=True is invalid');
