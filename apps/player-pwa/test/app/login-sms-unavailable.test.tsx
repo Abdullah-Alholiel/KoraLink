@@ -81,6 +81,16 @@ beforeEach(() => {
     localStorage.clear();
 });
 
+/**
+ * t_73b5b0dd: the login decides its channel only after the /health fetch
+ * settles (test/setup.ts serves a NEUTRAL sms.enabled:true default; this
+ * suite's send-path errors are unaffected). Await the decided state — the
+ * channel selector testid — before touching the form.
+ */
+const channelDecided = async () => {
+    await screen.findByTestId('channel-selector');
+};
+
 describe('login — SMS_UNAVAILABLE (2026-11-16 P0)', () => {
     it('shows the specific localized message + the one-tap email switch (EN)', async () => {
         fetcherMock.mockRejectedValueOnce(
@@ -92,6 +102,7 @@ describe('login — SMS_UNAVAILABLE (2026-11-16 P0)', () => {
             ),
         );
         renderPage('en');
+        await channelDecided();
         fillPhoneAndContinue('en');
 
         const expected = enMessages.errors.smsUnavailable as string;
@@ -111,6 +122,7 @@ describe('login — SMS_UNAVAILABLE (2026-11-16 P0)', () => {
             ),
         );
         renderPage('ar');
+        await channelDecided();
         fillPhoneAndContinue('ar');
 
         const expected = arMessages.errors.smsUnavailable as string;
@@ -128,6 +140,7 @@ describe('login — SMS_UNAVAILABLE (2026-11-16 P0)', () => {
             ),
         );
         renderPage('en');
+        await channelDecided();
         fillPhoneAndContinue('en');
         await screen.findByTestId('switch-to-email');
 
@@ -149,6 +162,7 @@ describe('login — SMS_UNAVAILABLE (2026-11-16 P0)', () => {
             new FetchError('Request failed with status 503', 503, 'http://api.test/auth/send-otp'),
         );
         renderPage('en');
+        await channelDecided();
         fillPhoneAndContinue('en');
 
         const generic = enMessages.errors.otpSendFailed as string;

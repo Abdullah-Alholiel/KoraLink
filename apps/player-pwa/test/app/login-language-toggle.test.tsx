@@ -112,10 +112,13 @@ describe('login header language toggle (segmented ع/EN)', () => {
         expect(container.querySelector('.lucide-arrow-left')).toBeNull();
     });
 
-    it('content block is click-transparent (its -mt-16 overlaps the header row)', () => {
+    it('content block is click-transparent (its -mt-16 overlaps the header row)', async () => {
         // Dead-tap incident 2026-09-11: the centered content block slid up over
         // the header and intercepted every header-button tap. Guard the fix:
         const { container } = renderPage('en');
+        // t_73b5b0dd: wait for the channel decision so the phone input exists
+        // (neutral sms:true default from test/setup.ts).
+        await screen.findByTestId('channel-selector');
         const block = container.querySelector('.-mt-16');
         expect(block).not.toBeNull();
         expect(block?.className).toContain('pointer-events-none');

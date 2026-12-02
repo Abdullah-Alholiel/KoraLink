@@ -56,8 +56,11 @@ describe('login flow state survives remount', () => {
         sessionStorage.clear();
     });
 
-    it('email typed + remount → email input restored WITH the typed address', () => {
+    it('email typed + remount → email input restored WITH the typed address', async () => {
         let view = renderLogin();
+        // t_73b5b0dd: the channel decided only after the /health fetch settles
+        // (neutral sms.enabled:true default from test/setup.ts).
+        await screen.findByTestId('channel-selector');
         // Switch to email channel via the segmented selector (design A) and
         // type a (wrong) address — the exact incident scenario before heading
         // to verify and coming back.
@@ -67,24 +70,29 @@ describe('login flow state survives remount', () => {
 
         // "Reload": full unmount + fresh mount.
         remount(view);
+        await screen.findByTestId('channel-selector');
 
         // Email segment still active + the typed address restored.
         expect(screen.getByRole('button', { name: 'Email' })).toHaveAttribute('aria-pressed', 'true');
         expect((screen.getByPlaceholderText('Email address') as HTMLInputElement).value).toBe('wrong@typo.com');
     });
 
-    it('phone typed + remount → phone restored', () => {
+    it('phone typed + remount → phone restored', async () => {
         const view = renderLogin();
+        await screen.findByTestId('channel-selector');
         const input = screen.getByPlaceholderText('5X XXX XXXX') as HTMLInputElement;
         fireEvent.change(input, { target: { value: '501234567' } });
 
         remount(view);
+        await screen.findByTestId('channel-selector');
 
         expect((screen.getByPlaceholderText('5X XXX XXXX') as HTMLInputElement).value).toBe('501234567');
     });
 
-    it('empty session → phone mode, empty form (fresh visitor unchanged)', () => {
+    it('empty session → phone mode, empty form (fresh visitor unchanged)', async () => {
         renderLogin();
+        // Fresh visitor: phone-first once the channel decision lands.
+        await screen.findByTestId('channel-selector');
         expect(screen.getByPlaceholderText('5X XXX XXXX')).toBeInTheDocument();
         expect(screen.queryByPlaceholderText('Email address')).toBeNull();
     });

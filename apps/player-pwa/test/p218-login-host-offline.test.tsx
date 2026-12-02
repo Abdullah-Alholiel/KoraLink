@@ -87,6 +87,9 @@ describe('login — offline affordance (run #218 P2-386)', () => {
     it('(b) submit offline does not fire send-otp and shows the inline notice', async () => {
         onlineMock.mockReturnValue(false);
         wrap(<LoginPage />);
+        // t_73b5b0dd: wait for the channel decision (neutral sms:true default)
+        // so the phone input exists.
+        await screen.findByTestId('channel-selector');
         fireEvent.change(screen.getByPlaceholderText('5X XXX XXXX'), {
             target: { value: '501234567' },
         });
@@ -102,6 +105,9 @@ describe('login — offline affordance (run #218 P2-386)', () => {
     it('(d) online: no banner, submit fires send-otp', async () => {
         wrap(<LoginPage />);
         expect(screen.queryByText(LOGIN_NOTICE)).not.toBeInTheDocument();
+        // t_73b5b0dd: wait for the channel decision (neutral sms:true default)
+        // so the phone input exists.
+        await screen.findByTestId('channel-selector');
         fireEvent.change(screen.getByPlaceholderText('5X XXX XXXX'), {
             target: { value: '501234567' },
         });
