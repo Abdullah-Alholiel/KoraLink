@@ -21,6 +21,9 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | `NEXT_PUBLIC_SENTRY_ENV` | — | `staging` | `staging` |
 | Sentry `environment` | via `NODE_ENV=staging` (existing init) | `NEXT_PUBLIC_SENTRY_ENV` | `NEXT_PUBLIC_SENTRY_ENV` |
 | `UNIFONIC_APP_SID` | empty (graceful: OTP logged to journalctl) | — | — |
+| `TURNSTILE_ENABLED` | `true` (armed 2026-12-02, t_5b44559a browser proof) | — | — |
+| `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | official Cloudflare TEST pair: visible always-pass sitekey `1x00000000000000000000AA` + always-pass secret `1x0000000000000000000000000000000AA` (staging `NODE_ENV=staging` → the prod boot-guard that rejects dummy secrets does NOT apply; the widget shows the "for testing only" banner). **Prod must NEVER receive the test secret** — `assertEnvFlags`/turnstile boot-guard throws under `NODE_ENV=production`. Revert = remove the 3 `TURNSTILE_*` lines from `apps/api/.env` + restart (widget unmounts; page falls back to token-less sends) | — | — |
+| Staging admin fixture | DB row `813f7bd8-…` (seed admin `+96650000000**`) — `email=factory-admin@example.com` (reserved address; replaced the real gmail run-161 had seeded, 2026-12-02), role `Admin`, `email_verified_at` set | — | — |
 | `UNIFONIC_SENDER_ID` | empty until Abdullah provides | — | — |
 | `SSL_MODE`, `WS_REDIS_ADAPTER`, `REDIS_*`, `SENTRY_DSN` | unchanged current values | `NEXT_PUBLIC_SENTRY_DSN` unchanged | unchanged |
 
