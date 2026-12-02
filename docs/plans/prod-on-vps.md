@@ -1,12 +1,42 @@
-# P0-11 — KoraLink prod + staging on the VPS via Coolify (PLAN ONLY)
+# P0-11 — KoraLink prod + staging on the VPS via Coolify
 
-**Status:** DRAFT awaiting owner go/no-go (see `kanban/OWNER-QUEUE.md`, item 1).
+**Status (2026-11-29, post-cutover): EXECUTED A1–A5; A6/A7/A8 remain.** The sections
+below are kept as the design record — where live reality has moved past them, the
+**STATUS 2026-11-29** block at the top of each section wins. Historical markers flag
+steps that must NOT be run against the live database.
 **Requested by:** Abdullah, 2026-11-05 (kanban card `t_459699ef`, DECISIONS.md 2026-11-05 row).
 **Written by:** Factory run #190, 2026-11-06.
-**Nothing in this plan executes without the owner's numbered approvals.** This document
-contains no secrets.
+**This document contains no secrets.**
 
 ---
+
+## ★ STATUS 2026-11-29 — CUTOVER DONE (read this first)
+
+| Fact (verified live by Claude, 2026-11-29) | State |
+|---|---|
+| Production | Runs on THIS VPS in Coolify since **2026-11-16** (steps A2–A5 done that day in an owner session) |
+| Prod DB | Coolify database `koralink-prod-pg` (uuid/container `pueuhjtpfzarvotzbpqtude4`, `imresamu/postgis:17-3.5`, PG 17.6, 1g/2g cap) — on the `coolify` Docker network only, **not reachable by URI from the host** |
+| Prod apps | `koralink-api`, `koralink-pwa`, `koralink-admin` (Coolify apps) + `koralink-prod-storage` (SeaweedFS) |
+| Production URLs | `https://api.145.241.109.213.sslip.io/api/v1` · `https://app.145.241.109.213.sslip.io` · `https://admin.145.241.109.213.sslip.io` — VPS region `me-riyadh-1` (Oracle) |
+| Restore | **NOT performed — owner decision 2026-11-29.** The live VPS database already held everything in the preserved 2026-11-20 Neon dump (same 2 users, identical rows, same 62 journal hashes) plus 2 users created 2026-11-16 — it was a superset. Neon stays quota-dead and unpaid. |
+| Migration 0061 | Applied to the VPS prod DB 2026-11-29 (journal 63 = repo head) |
+| Release | Promote PR #317 squash-merged (main `086f625c`, tag `release/v2`); all three Coolify apps deployed from that commit; `release-verify.sh` vs the three sslip URLs ALL GREEN (`/health` commit `086f625c`) |
+| Nightly backup | Dumps the **VPS** database since 2026-11-29 (03:20 UTC timer, VPS-side drop-in; first run OK 17:04 UTC, watchdog green). Repo `scripts/db-backup-prod.sh` now carries the same VPS path as its default (t_506240cb). |
+| Deploys | **EXPLICIT.** Coolify auto-deploy OFF; a merge to main deploys nothing by itself. After a promote, Claude or the owner deploys the three apps; Vercel skips main. |
+| Bookkeeping | `main` sits one squash ahead of `staging` after every promote — fold it back with the usual `-s ours` bookkeeping merge (done after #178, #276, #317). |
+
+**Still open (owner-paced):**
+- **A6** — public go-live preconditions: OTP rate-limit review (§8.1/§8.6), Turnstile keys (NEW-9), Moyasar/Unifonic callback URLs on the new hosts (§8.3).
+- **A7** — offsite backup target (owner queue NEW-10: private GH repo + age-key escrow).
+- **A8** — retirement of Render/Vercel/Neon + `koralink-keepwarm.timer` (owner decides; they are NOT production).
+
+**HISTORICAL — do not run against the live database:** §4 (restore path) describes the
+restore that was PLANNED but NOT executed (owner decision above). Read it as archaeology
+and as the rollback recipe (`koralink-prod-pg` re-restore, strict mode) only. §7 rows
+C3/C4 and sheet step A4 in `cutover-session-sheet.md` are historical for the same reason.
+
+---
+
 
 ## 0. What already exists (verified live, run #190)
 
@@ -108,6 +138,13 @@ and confirm the container boots before wiring Coolify.
   `koralink-backup-prod.timer` (Neon) after cutover; watchdog §4b path repointed.
 
 ## 4. Migration path Neon → VPS Postgres (one-time, owner-executed)
+
+> **★ HISTORICAL — NOT EXECUTED (owner decision 2026-11-29).** The restore described
+> here never ran: the live VPS database was already a superset of the preserved dump
+> (see the STATUS block at the top). Do NOT restore anything into the live
+> `koralink-prod-pg`. This section survives as (a) the record of what was planned and
+> (b) the ROLLBACK recipe — re-restore into a FRESH `koralink-prod-pg` container,
+> strict mode, with the same verify gates.
 
 1. **NO Neon dump — Neon is quota-dead.** Restore the PRESERVED dump
    `~/backups/koralink-prod-preserved/koralink-prod-20261120-032325.sql.gz`

@@ -115,18 +115,58 @@ function VerifyContent() {
         inputRefs.current[0]?.focus();
     }, []);
 
+    // Shared fill primitive for BOTH multi-character entry paths (clipboard
+    // paste AND the iOS "From Mail / From Messages" suggestion, which inserts
+    // the whole code into the focused box as ordinary input — an input event,
+    // NOT a paste event). Digits land from `startIndex` (paste restarts at 0;
+    // autofill continues from the focused box), Arabic-Indic normalized.
+    const applyDigits = useCallback(
+        (raw: string, startIndex: number) => {
+            const digits = normalizeDigits(raw).replace(/\D/g, '').slice(0, OTP_LENGTH);
+            if (!digits) return false;
+            setOtp((prev) => {
+                const next = [...prev];
+                for (let i = 0; i < digits.length && startIndex + i < OTP_LENGTH; i++) {
+                    next[startIndex + i] = digits[i];
+                }
+                return next;
+            });
+            inputRefs.current[
+                Math.min(startIndex + digits.length, OTP_LENGTH - 1)
+            ]?.focus();
+            return true;
+        },
+        [],
+    );
+
     const handleChange = useCallback(
         (index: number, value: string) => {
+            // Multi-character arrival (autofill suggestion, OEM keypad
+            // "fill code", long-press insert): spread the digits over the
+            // boxes from the current index instead of truncating to one.
+            // maxLength no longer cuts the value before this handler sees it.
+            // Runs BEFORE the single-char digit guard — applyDigits strips
+            // non-digits itself, so "123-456"-style codes still land.
+            const digitCount = normalizeDigits(value).replace(/\D/g, '').length;
+            if (digitCount > 1) {
+                // A FULL-length arrival IS the whole code (iOS suggestion,
+                // keypad fill) — restart at box 0 no matter which box holds
+                // focus: any partial entry before the suggestion is stale
+                // (PR-Agent r1: spreading from a later box overwrote the
+                // partial at wrong positions and never completed).
+                applyDigits(value, digitCount >= OTP_LENGTH ? 0 : index);
+                return;
+            }
             const normalized = normalizeDigits(value);
             if (!/^\d*$/.test(normalized)) return;
             const newOtp = [...otp];
-            newOtp[index] = normalized.slice(-1);
+            newOtp[index] = normalized;
             setOtp(newOtp);
             if (normalized && index < OTP_LENGTH - 1) {
                 inputRefs.current[index + 1]?.focus();
             }
         },
-        [otp],
+        [otp, applyDigits],
     );
 
     // Support pasting the full 6-digit code (email clients, password managers,
@@ -135,15 +175,9 @@ function VerifyContent() {
     const handlePaste = useCallback(
         (e: React.ClipboardEvent<HTMLInputElement>) => {
             e.preventDefault();
-            const pasted = normalizeDigits(e.clipboardData.getData('text'));
-            const digits = pasted.replace(/\D/g, '').slice(0, OTP_LENGTH);
-            if (!digits) return;
-            const next = Array(OTP_LENGTH).fill('');
-            digits.split('').forEach((d, i) => { next[i] = d; });
-            setOtp(next);
-            inputRefs.current[Math.min(digits.length, OTP_LENGTH - 1)]?.focus();
+            applyDigits(e.clipboardData.getData('text'), 0);
         },
-        [],
+        [applyDigits],
     );
 
     const handleKeyDown = useCallback(
@@ -156,6 +190,13 @@ function VerifyContent() {
     );
 
     const isComplete = otp.every((d) => d !== '');
+    const code = otp.join('');
+    // Auto-submit dedup: the LAST code we already fired a verify request for.
+    // One attempt per code — after a wrong-code failure (boxes cleared), the
+    // ref keeps blocking that exact digit string from auto-resubmitting until
+    // the user actually changes a digit. The Verify button stays free to
+    // retry manually; a resend invalidates the marker below.
+    const submittedCodeRef = useRef<string | null>(null);
 
     const handleVerify = () => {
         if (!isComplete) return;
@@ -167,6 +208,9 @@ function VerifyContent() {
             return;
         }
         setError(null);
+        // Committed to a request — mark THIS code as attempted so the
+        // auto-submit effect never fires it twice.
+        submittedCodeRef.current = code;
 
         const onSuccess = async (data: { isNewUser: boolean; token?: string }) => {
             // P2-11 exception consumption (email channel): the verify call opts
@@ -309,6 +353,8 @@ function VerifyContent() {
         // overwrites it). Keeping the old digits in the boxes is exactly how
         // users ended up verifying a dead code → 401. Clear them.
         clearOtp();
+        // The old code is dead — forget it so a fresh auto-submit can arm.
+        submittedCodeRef.current = null;
         // P1-47: a blocked account also blocks the send path — surface the
         // localized moderation copy instead of a generic "send failed".
         const onSendError = (err: unknown) => {
@@ -357,6 +403,26 @@ function VerifyContent() {
             },
         );
     };
+
+    // Auto-submit: the 6th digit completing the code IS the submit intent —
+    // the user should never have to tap Verify (owner report 2026-11-29).
+    // Fires for typing, paste AND autofill; both channels. Guards:
+    //  - one attempt per code (submittedCodeRef) — a wrong-code error does
+    //    NOT loop: auto-submit waits until the user changes a digit;
+    //  - not while a verify request is pending (either channel's mutation);
+    //  - not while offline (the offline notice from handleVerify stays the
+    //    UX for a manual tap; here we simply wait for connectivity).
+    // The Verify button REMAINS as the accessible/fallback submit.
+    useEffect(() => {
+        if (!isComplete) return;
+        if (verifyOtp.isPending || verifyEmailOtp.isPending) return;
+        if (submittedCodeRef.current === code) return;
+        handleVerify();
+        // handleVerify identity changes every render (plain closure) —
+        // intentionally excluded; all of its real inputs (code, channel,
+        // isOnline, mutation pending flags) are in the dependency list.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [code, isComplete, isOnline, verifyOtp.isPending, verifyEmailOtp.isPending]);
 
     // Channel-appropriate identifier display. Phone: +966 5X XXX XXXX.
     // Email: local part masked, domain kept (ab****@gmail.com).
@@ -449,7 +515,17 @@ function VerifyContent() {
                             }}
                             type="tel"
                             inputMode="numeric"
-                            maxLength={1}
+                            // OTP_LENGTH, not 1: the iOS keyboard suggestion
+                            // ("From Mail"/"From Messages") inserts the WHOLE
+                            // code into the focused box as ordinary input —
+                            // maxLength=1 truncated it to one digit before the
+                            // handler could spread it.
+                            maxLength={OTP_LENGTH}
+                            // iOS/Android offer the code via the keyboard
+                            // suggestion bar (SMS + mail autofill) only when
+                            // at least one box advertises one-time-code.
+                            autoComplete="one-time-code"
+                            aria-label={`${t('title')} ${idx + 1}/${OTP_LENGTH}`}
                             value={digit}
                             onChange={(e) => handleChange(idx, e.target.value)}
                             onKeyDown={(e) => handleKeyDown(idx, e)}

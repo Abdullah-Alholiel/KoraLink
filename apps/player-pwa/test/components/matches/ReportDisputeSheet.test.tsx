@@ -46,7 +46,7 @@ const baseProps = {
     isOpen: true,
     onClose: vi.fn(),
     matchTitle: 'Padel at Lotus Club',
-    openDispute: null as { type: string; status: string } | null,
+    openDispute: null as { id: string; type: string; status: string } | null,
     isPending: false,
     error: null as Error | null,
     isOffline: false,
@@ -81,7 +81,8 @@ describe('ReportDisputeSheet (P1-69)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Submit report' }));
 
         expect(baseProps.onSubmit).toHaveBeenCalledTimes(1);
-        expect(baseProps.onSubmit).toHaveBeenCalledWith('double_booking', 'They booked the slot twice');
+        // Run #244: third arg = picked evidence files ([] = unchanged request).
+        expect(baseProps.onSubmit).toHaveBeenCalledWith('double_booking', 'They booked the slot twice', []);
     });
 
     it('RDR-2: a 400 failure renders the CLASSIFIED validation copy (never raw backend text)', () => {
@@ -112,7 +113,7 @@ describe('ReportDisputeSheet (P1-69)', () => {
     });
 
     it('RDR-4: an open dispute swaps the form for a status card and hides the category picker', () => {
-        renderSheet({ openDispute: { type: 'double_booking', status: 'opened' } });
+        renderSheet({ openDispute: { id: 'd-1', type: 'double_booking', status: 'opened' } });
 
         expect(screen.getByText('Report received')).toBeTruthy();
         expect(screen.getByText(/Pitch was double-booked/)).toBeTruthy();

@@ -9,6 +9,16 @@ entirely the lawyer's call.
 **Booking note:** lawyer booking is the launch critical path (D-20261113-12, due 2026-11-16).
 This brief exists so the lawyer's first pass can start from facts, not discovery.
 
+> **2026-11-30 refresh (factory run #245, Life OS worker request D-20261130-02):** the
+> send-ready package now lives in **`docs/legal/lawyer-package/`** — a README index, a
+> one-tap cover email, the 8 questions, the processor/transfer table, and the privacy
+> notice + terms + PDPL/refund extracts in **EN + AR**, all generated from the product's
+> own message files (`scripts/build-lawyer-package.py`, which asserts EN/AR parity).
+> §3 and §4 claims 1–2 below were refreshed against live state: production hosting is
+> **inside the Kingdom** since the 2026-11-16 cutover (the legacy Render/Vercel/Neon
+> rows are retired), and the privacy copy **already names PostHog (US cloud)** while the
+> key is deliberately **empty at launch** (D-20261124-03).
+
 ---
 
 ## 1. Entity & registration — INCOMPLETE
@@ -48,16 +58,19 @@ before registration vs after.
 | Moyasar | card processing | card data (tokenized; full numbers never stored by KoraLink) | KSA company (SAMA-licensed per Moyasar's public statements — **TODO-lawyer verify**) |
 | Brevo | transactional email (OTP + notifications) | email address | EU (Brevo SAS) |
 | Sentry | error monitoring (project region EU: de.sentry.io) | error payloads (may contain data fragments) | EU |
-| PostHog | product analytics | pseudonymous IDs + app events | **TODO-lawyer — see §4 claim 2** |
+| PostHog | product analytics | pseudonymous IDs + app events | **US cloud** (`us.i.posthog.com`) — **OFF at launch** (key empty per owner decision D-20261124-03; see §4 claim 2) |
 | Oracle Cloud | app + DB hosting (this VPS) | full user DB | **Riyadh, KSA** (region me-riyadh-1, verified from the instance metadata today) |
 | SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS |
-| Render (US-West) | **current prod API host** | prod user traffic | USA — retires at cutover |
-| Vercel | **current prod PWA host** | prod web traffic | Global/US — retires at cutover |
-| Neon (US-West) | **current prod Postgres** | prod user DB | USA — retires at cutover |
+| Render (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod API host | n/a (retired) |
+| Vercel | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod PWA host | n/a (retired) |
+| Neon (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod Postgres | n/a (retired) |
 
-**Cutover note (verified):** the production cutover plan (docs/plans/prod-on-vps.md) moves
-prod API + DB onto the **Riyadh VPS**, retiring Render/Vercel/Neon. So "hosting inside the
-Kingdom" is **true post-cutover, false today for prod traffic**.
+**Cutover note (verified):** the production cutover plan (docs/plans/prod-on-vps.md) moved
+prod API + DB onto the **Riyadh VPS** (completed 2026-11-16, Coolify `release/v2`; confirmed
+live 2026-11-29). "Hosting inside the Kingdom" is now TRUE for prod traffic. Database,
+object storage and local backups live on the Riyadh VPS; the planned offsite backup copy
+(encrypted, private GitHub repository — owner item NEW-10) would be stored **outside the
+Kingdom**, so the lawyer should rule on that transfer. No legal conclusions here.
 
 ## 4. Product claims that are FALSE or unverifiable TODAY (TODO-lawyer each)
 
@@ -71,8 +84,8 @@ Source file: `apps/player-pwa/src/messages/en.json` (Arabic mirror carries the s
 
 | # | Where | Claim (verbatim) | Verified reality | TODO-lawyer |
 |---|---|---|---|---|
-| 1 | en.json:1163 `privacySharingBody1` / :1186 `privacyTransfersBody1` | ~~"Our primary hosting and databases run inside the Kingdom."~~ **FIXED by PR #283** — copy now reads "currently run outside the Kingdom; at launch it moves to servers inside the Kingdom" (EN+AR pinned). | Underlying reality unchanged: prod = Render US-West + Vercel + Neon US-West until the Coolify/Riyadh cutover. | **STILL OPEN:** whether pre-cutover US processing requires a PDPL transfer mechanism (risk assessment / contractual clause / consent) and a record of transfer. |
-| 2 | legal ns (no dedicated key) | Analytics silent: the notice never discloses product analytics. | **UNCHANGED** — PostHog IS active (`NEXT_PUBLIC_POSTHOG_KEY` in PWA env, wired in `ObservabilityProvider.tsx`); no analytics disclosure exists in the legal namespace (grep 2026-11-21). | Consent basis for product analytics under PDPL; amend the notice text before launch. |
+| 1 | en.json:1169 `privacySharingBody1` / :1192 `privacyTransfersBody1` | ~~"Our primary hosting and databases run inside the Kingdom."~~ **FIXED by PR #283, then CORRECTED by PR #318** — the copy now states hosting is inside the Kingdom (EN+AR pinned by `apps/player-pwa/test/p218-legal-truth-pins.test.ts`). | **REFRESHED 2026-11-30 (run #245):** the "underlying reality unchanged" note is STALE — the Coolify/Riyadh cutover **completed 2026-11-16** (verified live 2026-11-29). Production hosting, database and object storage now run **inside the Kingdom**; the Render/Vercel/Neon legacy stack retired. The copy is TRUE for prod today. | **STILL OPEN (narrowed):** whether the *pre-cutover* US processing (before 2026-11-16) required a transfer mechanism or a retrospective record; and which mechanism applies to the remaining foreign processors (Brevo EU, Sentry EU, push provider) — packaged as **Q6** in `docs/legal/lawyer-package/questions.md`. |
+| 2 | `privacySharingBody1` (en.json:1169) / `privacyCookiesBody1` (en.json:1200) | **DISCLOSED NOW** — the notice names product analytics as a processor: *"and product analytics (PostHog, US cloud)"*; the cookies paragraph repeats it. | **REFRESHED 2026-11-30 (run #245):** the "no disclosure" premise is STALE — the copy names PostHog (US cloud) in both the sharing and cookies paragraphs (EN + AR, `privacySharingBody1` / `privacyCookiesBody1`). What is true NOW is the **launch state**: owner decision **D-20261124-03** launches with the PostHog key **empty**, and engineering verified analytics is inert while it is (`apps/player-pwa/src/providers/ObservabilityProvider.tsx:44-46` — `initPostHog()` returns immediately on an empty key; `autocapture: false` + `disable_session_recording: true` at :53-54 regardless). The key is a build-time baked `NEXT_PUBLIC_*` value, so enabling analytics is a redeploy. | Does naming a processor that is **not running at launch** create a disclosure obligation (i.e. must the notice say "no product analytics are collected"), and if analytics is enabled later (a redeploy), does the notice need re-issue / a consent banner / a fresh PDPL consent basis? **Now packaged as Q5 in `docs/legal/lawyer-package/questions.md`.** |
 | 3 | en.json `privacyChildrenBody1` / `termsAccountsBody1` | ~~"…Saudi phone number verified by one-time code."~~ **FIXED by PR #283** — copy now says a phone number **or email address**, verified by one-time code (EN+AR pinned). | Underlying reality unchanged: email-OTP signup creates accounts without a phone (`email-otp.service.ts`). | **STILL OPEN:** whether an age gate must apply to BOTH signup channels and what verification is reasonable. |
 | 4 | en.json:1138/:1176/:1196 | "…complaints: hello@koralink.sa" | **UNCHANGED/UNVERIFIABLE** — koralink.sa has no reachable mail infrastructure; rights requests would bounce. | n/a (ops fix: provision the mailbox before launch; factory flagged to owner 2026-11-14). |
 | 5 | en.json:1219 `termsPaymentsBody2` | "…our licensed processor (Moyasar)…" | **UNCHANGED** — Moyasar publicly states SAMA licensing; KoraLink's own contract/merchant status unverifiable by the factory. | Confirm the licensing statement is accurate to repeat in terms; confirm what happens contractually while only sandbox keys exist. |

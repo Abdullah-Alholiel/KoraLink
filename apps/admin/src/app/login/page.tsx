@@ -8,6 +8,17 @@ import { Activity, Loader2, ShieldAlert } from 'lucide-react';
 import { api, apiErrorToMessage, defaultRoute, setToken } from '@/lib/api';
 import { useOnline } from '@/lib/use-online';
 
+// Card 3 (post-cutover brief 2026-11-29): the dev-login shortcut is gated by
+// a BUILD-TIME flag, mirroring the PWA's DevLoginBar gate (P0-7). When
+// NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=true is baked at build time, the button
+// and the /auth/dev-login call become a dead branch that the minifier drops
+// from the bundle — a production console must not even ship the control.
+// Staging builds leave the flag unset and keep the button. A runtime-only
+// gate is not enough (and a NODE_ENV gate is wrong here: staging runs
+// NODE_ENV=production and must keep dev sign-in).
+const DEV_LOGIN_DISABLED =
+  process.env.NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR === 'true';
+
 export default function LoginPage() {
   const t = useTranslations('hq');
   const tr = useTranslations();
@@ -102,14 +113,16 @@ export default function LoginPage() {
 
         {!otpSent ? (
           <div className="space-y-2">
-            <button
-              onClick={handleDevLogin}
-              disabled={!online || loading}
-              className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-            >
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              Sign in (dev)
-            </button>
+            {!DEV_LOGIN_DISABLED && (
+              <button
+                onClick={handleDevLogin}
+                disabled={!online || loading}
+                className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+                Sign in (dev)
+              </button>
+            )}
             <button
               onClick={handleSendOtp}
               disabled={!online || loading}

@@ -28,6 +28,30 @@ const MIME_EXT: Record<string, string> = {
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 /** 2 MB — avatars are small square photos; the client downscale target. */
 export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+/** 3 MB — dispute evidence (transaction screenshots / pitch photos), run #244. */
+export const MAX_DISPUTE_BYTES = 3 * 1024 * 1024;
+/**
+ * Hard ceiling on dispute-evidence objects stored per dispute, INCLUDING
+ * never-attached uploads (P2-428, run #247). The attach path counts evidence
+ * entries (MAX_DISPUTE_ATTACHMENTS); this counts STORED OBJECTS under
+ * `disputes/<disputeId>/` so a client that uploads without attaching cannot
+ * accumulate unlimited storage on one dispute id.
+ */
+export const MAX_DISPUTE_UPLOAD_OBJECTS = 12;
+
+/**
+ * Managed dispute-attachment path: `/media/disputes/<disputeId>/<uploadId>.<ext>`
+ * (run #244). Strict shape — uuid dispute id, [A-Za-z0-9_-] upload id, image ext.
+ * Shared by StorageService.isManagedDisputePath and CreateDisputeDto so the
+ * DTO-level 400 and the storage-level pin can never drift apart.
+ */
+export const DISPUTE_PATH_RE =
+  /^\/media\/disputes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9_-]{1,128}\.(jpg|png|webp)$/i;
+
+/** Max evidence attachments per dispute submission (run #244). */
+export const MAX_DISPUTE_ATTACHMENTS = 3;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Sentinel error for "this storage surface has no env configured" (P2-385a,
@@ -37,7 +61,7 @@ export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
  * class and media.service.ts maps it by instanceof.
  */
 export class StorageNotConfiguredError extends Error {
-  constructor(surface: 'venues' | 'avatars') {
+  constructor(surface: 'venues' | 'avatars' | 'disputes') {
     super(`${surface} bucket not configured`);
     this.name = 'StorageNotConfiguredError';
   }
@@ -86,6 +110,8 @@ export class StorageService {
   private warnedVenueDelete = false;
   private warnedAvatarServe = false;
   private warnedAvatarDelete = false;
+  private warnedDisputeServe = false;
+  private warnedDisputeDelete = false;
   private readonly logger = new Logger(StorageService.name);
 
   constructor(config: ConfigService) {
@@ -334,12 +360,251 @@ export class StorageService {
     }
   }
 
+  // ── Dispute attachments (run #244) — venues bucket, `disputes/` key prefix ──
+  //
+  // Decision (run #244 Gate 2): no new bucket — dispute evidence lives in the
+  // EXISTING venues bucket under the `disputes/<disputeId>/` prefix. Bucket
+  // pinning is by PATH PREFIX: resolveManagedObject maps each managed prefix
+  // to exactly one bucket, and the dispute getter/deleter refuse anything that
+  // does not resolve to the `disputes` surface — a /media/disputes key can
+  // never read a venues/ object (or an avatar) and vice versa.
+
+  /** Bucket + S3 key for a managed path, or null when the prefix is not one this module owns. */
+  resolveManagedObject(
+    path: string,
+  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' } | null {
+    if (typeof path !== 'string' || path.includes('..')) return null;
+    if (this.isManagedDisputePath(path)) {
+      return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'disputes' };
+    }
+    if (this.isManagedVenuePath(path)) {
+      return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'venues' };
+    }
+    if (this.isManagedAvatarPath(path)) {
+      return { bucket: this.avatarBucket, key: path.slice('/media/'.length), surface: 'avatars' };
+    }
+    return null;
+  }
+
+  /** True when the path is a managed dispute-attachment path (strict shape, no traversal). */
+  isManagedDisputePath(path: string): boolean {
+    return typeof path === 'string' && !path.includes('..') && DISPUTE_PATH_RE.test(path);
+  }
+
+  /**
+   * Store a dispute evidence image. Returns the canonical
+   * /media/disputes/<disputeId>/<uploadId>.<ext> path. Same error contract as
+   * putVenueImage/putAvatar: StorageNotConfiguredError when env is absent,
+   * Error('unsupported image type') / Error('file too large') / PUT errors.
+   */
+  async putDisputeAttachment(disputeId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
+    if (!this.venuesConfigured) throw new StorageNotConfiguredError('disputes');
+    void declaredMime; // never trusted — magic bytes only
+    if (!UUID_RE.test(disputeId)) throw new Error('invalid dispute id');
+    if (!buf.length) throw new Error('empty body');
+    if (buf.length > MAX_DISPUTE_BYTES) throw new Error('file too large');
+    const mime = sniffMime(buf);
+    if (!mime || !ALLOWED_MIME.has(mime)) throw new Error('unsupported image type');
+
+    // uploadId = content hash — immutable, and a retried upload of the same
+    // file lands on the same key instead of duplicating the object.
+    const uploadId = createHash('sha256').update(buf).digest('hex');
+    const key = `disputes/${disputeId.toLowerCase()}/${uploadId}.${MIME_EXT[mime]}`;
+
+    // P2-428 (run #247): cap STORED OBJECTS per dispute (attach entries are
+    // capped separately at MAX_DISPUTE_ATTACHMENTS — uploads without attach
+    // would otherwise accumulate unbounded storage on one dispute id). The
+    // PUT is refused when the prefix already holds the ceiling; identical
+    // content is idempotent (same sha256 key → the PUT replaces the same
+    // object, never growing the count). LIST-then-PUT is deliberately NON-
+    // atomic (PR-Agent r3 MINOR): concurrent uploads can race past the
+    // ceiling by a small factor — the SAME accepted trade-off as the
+    // venue-images cap (run #170, documented) — while the attach path (row
+    // lock, ≤3 entries) and the terminal-dispute reaper bound the real
+    // accumulation; an atomic ceiling would need a distributed lock on the
+    // list endpoint, not worth it for an abuse-cost guard.
+    const existing = await this.listDisputeAttachmentKeys(disputeId);
+    if (!existing.includes(uploadId) && existing.length >= MAX_DISPUTE_UPLOAD_OBJECTS) {
+      throw new Error(`dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`);
+    }
+
+    const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
+      'Content-Type': mime,
+    });
+    if (res.status !== 200) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
+    }
+    return { path: `/media/${key}`, bytes: buf.length, mime };
+  }
+
+  /**
+   * List stored objects under a `disputes/...` key prefix
+   * (`disputes/<disputeId>/<sha256>.<ext>`). S3 ListObjectsV2, paginated,
+   * best-effort: any listing error returns [] so the upload cap can NEVER
+   * block an upload because the list endpoint hiccuped (fail-open by design —
+   * the attach path cap and the daily reaper remain the correctness owners).
+   *
+   * The raw S3 LIST verb is NOT in sigv4Request's method union, so the list
+   * call reuses the signing core with 'GET' + a pre-encoded canonical query —
+   * equivalent SigV4 output (the verb enters the canonical request only).
+   * P2-428, run #247.
+   */
+  async listDisputeObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    if (!this.venuesConfigured) return [];
+    if (!prefix.startsWith('disputes/')) return [];
+    const out: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
+    let token: string | null = null;
+    try {
+      do {
+        // SigV4 REQUIRES canonical query params sorted by encoded key name —
+        // continuation-token < list-type < prefix (PR-Agent r1, run #247:
+        // an unsorted query re-derives a different canonical request from
+        // page 2 on and would 403 SignatureDoesNotMatch → silently
+        // truncated lists). The SENT string IS the canonical string.
+        const listQ = token
+          ? `continuation-token=${encodeURIComponent(token)}&list-type=2&prefix=${encodeURIComponent(prefix)}`
+          : `list-type=2&prefix=${encodeURIComponent(prefix)}`;
+        const res = await this.sigv4Request(
+          'GET' as const,
+          `/${this.bucket}?${listQ}`,
+          null,
+          {},
+          listQ,
+        );
+        if (!res.ok) break;
+        const xml = await res.text();
+        // Parse per-<Contents> block — the page holds one LastModified PER key.
+        for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+          const block = c[1];
+          const key = /<Key>([^<]+)<\/Key>/.exec(block)?.[1];
+          if (!key || !key.startsWith(prefix)) continue;
+          const base = key.slice(prefix.length);
+          const dot = base.lastIndexOf('.');
+          const uploadId = dot > 0 ? base.slice(0, dot) : base;
+          const lm = /<LastModified>([^<]+)<\/LastModified>/.exec(block)?.[1] ?? null;
+          out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
+        }
+        token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
+        if (out.length > 10_000) break; // paranoid loop guard
+      } while (token);
+    } catch {
+      return []; // fail-open (see docstring)
+    }
+    return out;
+  }
+
+  /** Stored-object upload ids for one dispute (the upload cap's counter). */
+  async listDisputeAttachmentKeys(disputeId: string): Promise<string[]> {
+    if (!UUID_RE.test(disputeId)) return [];
+    const objects = await this.listDisputeObjects(`disputes/${disputeId.toLowerCase()}/`);
+    return objects.map((o) => o.uploadId);
+  }
+
+  /** Fetch a managed dispute attachment (auth-gated serve route backing; prefix-pinned). */
+  async getDisputeAttachment(
+    path: string,
+  ): Promise<{ body: Buffer; contentType: string; length: number } | null> {
+    if (!this.venuesConfigured) {
+      if (!this.warnedDisputeServe) {
+        this.warnedDisputeServe = true;
+        this.logger.warn(
+          'Dispute attachment reads degrade to 404: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+        );
+        Sentry.captureMessage('dispute attachment serving degraded: storage env incomplete', {
+          level: 'warning',
+          tags: { scope: 'storage.degraded' },
+        });
+      }
+      return null;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'disputes') return null;
+    try {
+      const res = await this.sigv4Request('GET', `/${resolved.bucket}/${resolved.key}`, null, {});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw new Error(`storage GET ${res.status}`);
+      const body = Buffer.from(await res.arrayBuffer());
+      return { body, contentType: res.headers.get('content-type') ?? 'application/octet-stream', length: body.length };
+    } catch (err) {
+      Sentry.captureException(err, { tags: { scope: 'media.disputeServe' } });
+      return null;
+    }
+  }
+
+  /** Best-effort delete when an upload's dispute vanished mid-request (prefix-pinned). */
+  async deleteDisputeAttachment(path: string): Promise<void> {
+    if (!this.venuesConfigured) {
+      this.warnDeleteDegraded();
+      return;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'disputes') return;
+    try {
+      await this.sigv4Request('DELETE', `/${resolved.bucket}/${resolved.key}`, null, {});
+    } catch {
+      // Orphan cleanup is best-effort.
+    }
+  }
+
+  /**
+   * P2-432 (run #248): delete ONE stored dispute upload keyed by (disputeId,
+   * uploadId) — the caller (MediaService.deleteDisputeUpload) has already
+   * proven the object exists and is unattached. Strict key shape
+   * `disputes/<disputeId>/<uploadId>.<ext>`: the extension is resolved from
+   * the LIST result (never guessed), so a wrong uploadId can never address
+   * another object; id-based (not path-based) unlike deleteDisputeAttachment.
+   * Storage-outage/list-error → removed:false; the CALLER maps that to 404
+   * (deliberate: the object is id-addressed, so "not found" is honest for
+   * both an unknown id and a transient storage miss — the reporter retries
+   * via the sheet's Refresh; PR-Agent r2 MINOR doc/code fix, run #248).
+   */
+  async deleteDisputeUpload(
+  disputeId: string,
+  uploadId: string,
+  ): Promise<{ removed: boolean }> {
+    if (!this.venuesConfigured) {
+      this.warnDeleteDegraded();
+      return { removed: false };
+    }
+    if (!UUID_RE.test(disputeId) || !/^[0-9a-f]{64}$/i.test(uploadId)) return { removed: false };
+    const prefix = `disputes/${disputeId.toLowerCase()}/`;
+    const objects = await this.listDisputeObjects(prefix);
+    const target = objects.find((o) => o.uploadId === uploadId);
+    if (!target) return { removed: false };
+    if (!target.key.startsWith(prefix) || !target.key.includes(`/${uploadId}.`)) {
+      return { removed: false }; // defense-in-depth: key must address exactly this upload
+    }
+    try {
+      const res = await this.sigv4Request('DELETE', `/${this.bucket}/${target.key}`, null, {});
+      return { removed: res.status === 200 || res.status === 204 };
+    } catch {
+      return { removed: false };
+    }
+  }
+
+  /** Shared degraded-mode warn (once) for both delete paths. */
+  private warnDeleteDegraded(): void {
+    if (this.warnedDisputeDelete) return;
+    this.warnedDisputeDelete = true;
+    this.logger.warn(
+      'Dispute attachment deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+    );
+    Sentry.captureMessage('dispute attachment deletion degraded: storage env incomplete', {
+      level: 'warning',
+      tags: { scope: 'storage.degraded' },
+    });
+  }
+
   /** Signed request against the SeaweedFS S3 gateway. */
   private async sigv4Request(
     method: 'PUT' | 'GET' | 'DELETE',
     pathAndQuery: string,
     body: Buffer | null,
     extraHeaders: Record<string, string>,
+    canonicalQuery = '',
   ): Promise<Response> {
     const url = new URL(this.endpoint + pathAndQuery);
     const now = new Date();
@@ -358,7 +623,7 @@ export class StorageService {
     const canonicalRequest = [
       method,
       url.pathname,
-      '', // no query string used
+      canonicalQuery, // '' for PUT/GET/DELETE object; pre-encoded list query for LIST
       canonicalHeaders,
       signedHeaders,
       payloadHash,

@@ -14,6 +14,25 @@
 const MANAGED_IMAGE_RE = /^\/media\/venues\/[A-Za-z0-9/._-]+$/;
 
 /**
+ * P2-432 (run #248): full URL for one MANAGED dispute-evidence path
+ * (`/media/disputes/<disputeId>/<sha256>.<ext>` — written exclusively by the
+ * API media service; the serve route is auth-gated and the JWT cookie is
+ * host-wide, so a plain <img src> renders it exactly like the admin console's
+ * evidence grid). Same managed-prefix rules as mediaUrl.
+ */
+const MANAGED_DISPUTE_IMAGE_RE = /^\/media\/disputes\/[A-Za-z0-9/._-]+$/;
+
+/** Full URL for one managed dispute-evidence path, or null when foreign. */
+export function disputeUrl(path: string | undefined | null): string | null {
+  if (!path || !MANAGED_DISPUTE_IMAGE_RE.test(path) || path.includes('..')) return null;
+  const origin = (process.env.NEXT_PUBLIC_API_URL ?? '')
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1$/, '');
+  if (!origin) return null;
+  return `${origin}${path}`;
+}
+
+/**
  * Full URL for one managed venue-image path, or null when the path is
  * missing/foreign (caller renders its fallback state).
  */

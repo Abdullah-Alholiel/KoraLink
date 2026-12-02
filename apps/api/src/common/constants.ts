@@ -16,3 +16,12 @@
  * docs/plans/p2-332-refund-window-12h/00-retro.md).
  */
 export const REFUND_WINDOW_HOURS = 12;
+
+/**
+ * Public support / contact address used as the default VAPID push subject
+ * (notifications.service.ts). Mirror of the PWA's
+ * apps/player-pwa/src/lib/support-contact.ts SUPPORT_EMAIL — keep the two in
+ * sync when the address changes (koralink.sa is not registered yet,
+ * D-20261124-04; Life OS worker request D-20261201-01, run #247).
+ */
+export const SUPPORT_CONTACT_EMAIL = 'hello@koralink.sa';

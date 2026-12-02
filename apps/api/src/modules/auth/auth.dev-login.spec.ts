@@ -1,5 +1,6 @@
 import { AuthService } from './auth.service';
 import { OtpStoreService } from './otp-store.service';
+import { ForbiddenException } from '@nestjs/common';
 
 /**
  * P0-7 (run #26) — dev-login security tests.
@@ -27,9 +28,11 @@ describe('AuthService.devLogin (P0-7 — dev-login always-expiresIn)', () => {
     };
     const jwt = { signAsync: jest.fn().mockResolvedValue('signed-token') };
     const config = {
-      get: jest.fn((key: string) =>
-        key === 'JWT_EXPIRY' ? '7d' : undefined,
-      ),
+      get: jest.fn((key: string, fallback?: string) => {
+        if (key === 'JWT_EXPIRY') return '7d';
+        if (key === 'DEV_LOGIN_ADMIN_ENABLED') return 'true';
+        return fallback;
+      }),
     };
     const otpStore = {} as OtpStoreService;
     const unifonic = {} as any;
@@ -63,11 +66,13 @@ describe('AuthService.devLogin (P0-7 — dev-login always-expiresIn)', () => {
       phone: '+966****0001',
       role: 'Player',
     });
-    expect(options).toEqual({ expiresIn: '7d' });
-    expect(config.get).toHaveBeenCalledWith('JWT_EXPIRY', '7d');
+    // P2-423: dev tokens are SHORT-LIVED (DEV_LOGIN_JWT_EXPIRY, default 8h) —
+    // JWT_EXPIRY stays reserved for real OTP-issued sessions.
+    expect(options).toEqual({ expiresIn: '8h' });
+    expect(config.get).toHaveBeenCalledWith('DEV_LOGIN_JWT_EXPIRY', '8h');
   });
 
-  it('2) reads JWT_EXPIRY from config when set (not the default)', async () => {
+  it('2) reads DEV_LOGIN_JWT_EXPIRY from config when set (not the default)', async () => {
     const { service, jwt, config } = setup({
       id: 'u1',
       phone: '+966****0001',
@@ -76,13 +81,13 @@ describe('AuthService.devLogin (P0-7 — dev-login always-expiresIn)', () => {
       suspended_until: null,
     });
     (config.get as jest.Mock).mockImplementation((key: string, fallback: string) =>
-      key === 'JWT_EXPIRY' ? '1h' : fallback,
+      key === 'DEV_LOGIN_JWT_EXPIRY' ? '30m' : fallback,
     );
 
     await service.devLogin('+966****0001', 'player');
 
     const [, options] = jwt.signAsync.mock.calls[0];
-    expect(options).toEqual({ expiresIn: '1h' });
+    expect(options).toEqual({ expiresIn: '30m' });
   });
 
   it('3) throws NotFoundException when no user matches the phone', async () => {
@@ -132,7 +137,7 @@ describe('AuthService.devLogin (P0-7 — dev-login always-expiresIn)', () => {
     expect(jwt.signAsync).toHaveBeenCalledTimes(1);
   });
 
-  it('7) Admin surface: dev-login can mint an Admin token (gated by controller, not the service)', async () => {
+  it('7) Admin surface: dev-login CAN mint an Admin token when DEV_LOGIN_ADMIN_ENABLED=true', async () => {
     const { service, jwt } = setup({
       id: 'admin1',
       phone: '+966****0000',
@@ -144,7 +149,44 @@ describe('AuthService.devLogin (P0-7 — dev-login always-expiresIn)', () => {
     expect(token).toBe('signed-token');
     const [payload, options] = jwt.signAsync.mock.calls[0];
     expect(payload.role).toBe('Admin');
-    expect(options).toEqual({ expiresIn: '7d' });
+    expect(options).toEqual({ expiresIn: '8h' });
+  });
+
+  it('8) P2-423: Admin-role mints are REFUSED unless DEV_LOGIN_ADMIN_ENABLED=true (default OFF)', async () => {
+    const { service, jwt } = setup({
+      id: 'admin1',
+      phone: '+966****0000',
+      role: 'Admin',
+      banned_at: null,
+      suspended_until: null,
+    });
+    // setup() enables the flag — flip it off for this case.
+    (service as unknown as { config: { get: jest.Mock } }).config.get.mockImplementation(
+      (key: string, fallback?: string) => {
+        void key;
+        void fallback;
+        return undefined;
+      },
+    );
+    await expect(service.devLogin('+966****0000', 'ops')).rejects.toMatchObject({
+      constructor: ForbiddenException,
+      response: expect.objectContaining({ code: 'DEV_LOGIN_ADMIN_DISABLED' }),
+    });
+    expect(jwt.signAsync).not.toHaveBeenCalled();
+  });
+
+  it('9) P2-423: Player mints are unaffected by the Admin flag (flag OFF still works)', async () => {
+    const { service, jwt, config } = setup({
+      id: 'u1',
+      phone: '+966****0001',
+      role: 'Player',
+      banned_at: null,
+      suspended_until: null,
+    });
+    (config.get as jest.Mock).mockImplementation((key: string, fallback?: string) => fallback);
+    const token = await service.devLogin('+966****0001', 'player');
+    expect(token).toBe('signed-token');
+    expect(jwt.signAsync).toHaveBeenCalledTimes(1);
   });
 });
 

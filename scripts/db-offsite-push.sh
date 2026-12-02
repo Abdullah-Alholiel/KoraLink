@@ -11,11 +11,18 @@
 #      DB inside koralink-postgres, assert the schema surfaced, drop it
 #      (the drop lives in cleanup() so even a mid-restore kill cannot leave
 #      plaintext prod data behind)
-#   4. push ciphertext to the owner's private GitHub backup repo via
+#   4. push ciphertext to the private GitHub backup repo via
 #      `gh api --input` (JSON body in a FILE — a base64 argv would hit the
-#      ~128 KiB single-argument limit on real dumps), then re-fetch the RAW
-#      blob (Accept: application/vnd.github.raw — the Contents JSON .content
-#      field is empty for files >1MB) and decrypt-verify the REMOTE copy
+#      ~128 KiB single-argument limit on real dumps). The body's `content`
+#      is base64-encoded OUTSIDE jq (`base64 -w0`): age output is binary,
+#      and jq --rawfile would read it as UTF-8 text and corrupt it (the
+#      2026-11-29 bug). Then re-fetch the RAW blob (Accept:
+#      application/vnd.github.raw — the Contents JSON .content field is
+#      empty for files >1MB) and decrypt-verify the REMOTE copy.
+#      If an existing remote blob fails that verification, it is OVERWRITTEN
+#      once (PUT carrying the stale remote sha) and re-verified — recovery
+#      for the corrupt 2026-11-29 first push — failing loud only if the
+#      second verification also fails.
 #   5. mark the dump pushed (digest + last-success state for watchdog §8b)
 #
 # No data leaves the VPS except ciphertext. Local dumps are never modified.
@@ -38,8 +45,15 @@ BACKUP_DIR="/home/ubuntu/backups/koralink-prod"
 AGE_BIN="/home/ubuntu/.local/bin/age"
 KEY_FILE="/home/ubuntu/.config/koralink/koralink-offsite.key"
 PUB_FILE="/home/ubuntu/.config/koralink/koralink-offsite.pub"
-ENV_FILE="/home/ubuntu/.config/koralink/offsite.env"
-STATE_DIR="/home/ubuntu/backups/koralink-prod/.offsite"
+# Testability seams (defaults are the real production paths — unchanged):
+# OFFSITE_ENV_FILE / OFFSITE_STATE_DIR / OFFSITE_BACKUP_DIR let an
+# end-to-end test run against a scratch backup repo, scratch state dir and
+# scratch dump dir WITHOUT touching any owner-managed file under
+# ~/.config/koralink, the real .offsite state (a scratch-run digest mark
+# would make the REAL push SKIP its dump) or the real dumps.
+ENV_FILE="${OFFSITE_ENV_FILE:-/home/ubuntu/.config/koralink/offsite.env}"
+STATE_DIR="${OFFSITE_STATE_DIR:-/home/ubuntu/backups/koralink-prod/.offsite}"
+BACKUP_DIR="${OFFSITE_BACKUP_DIR:-/home/ubuntu/backups/koralink-prod}"
 DB_CONTAINER="koralink-postgres"
 FINAL_DB="offsite_restore_check"
 MAX_CIPHER_BYTES=$((95 * 1024 * 1024))   # GitHub hard-rejects blobs >100MB
@@ -71,6 +85,11 @@ flock -n 9 || { log "SKIP: another offsite run holds the lock"; exit 0; }
 # shellcheck disable=SC1090
 . "$ENV_FILE"
 [ -n "${GH_BACKUP_REPO:-}" ] || fail "GH_BACKUP_REPO empty in $ENV_FILE (owner step: create the private backup repo)"
+# D-20261201-02 (run #247): the placeholder VALUE is a documented owner step,
+# but fail LOUD here instead of silently pushing to a junk repo path.
+case "${GH_BACKUP_REPO}" in
+  OWNER-STEP-PENDING*) fail "GH_BACKUP_REPO still holds the OWNER-STEP-PENDING placeholder (owner step: create the private backup repo and set owner/repo in $ENV_FILE)" ;;
+esac
 
 RECIPIENT="$(tr -d '[:space:]' < "$PUB_FILE")"
 case "$RECIPIENT" in age1*) ;; *) fail "recipient file does not contain an age1... public key" ;; esac
@@ -94,6 +113,7 @@ fi
 ENC="$WORK/$BASE.age"
 ENC_TMP="$WORK/$BASE.age.tmp"
 DEC="$WORK/$BASE.dec.sql.gz"
+ENC_B64="$WORK/enc.b64"
 BODY_JSON="$WORK/body.json"
 
 # --- 1) encrypt (atomic: tmp → mv) ----------------------------------------
@@ -158,26 +178,54 @@ verify_remote_blob() {
   [ "$(sha256sum "$WORK/remote.sql.gz" | cut -d' ' -f1)" = "$LOCAL_SHA" ]
 }
 
+# GitHub Contents PUT takes a JSON body whose `content` field is the file
+# base64-encoded. The ciphertext is BINARY — it must NEVER pass through jq's
+# --rawfile: --rawfile reads the file as UTF-8 TEXT and silently replaces
+# every invalid byte sequence with U+FFFD before @base64 runs, which uploads
+# a corrupted, undecryptable blob (found on the first real push, 2026-11-29:
+# 23,374-byte blob with 42 U+FFFD runs, age -d rejects the payload chunk).
+# So: base64 OUTSIDE jq with `base64 -w0` (pure ASCII, always valid UTF-8) —
+# jq only ever touches ASCII text. Built ONCE here; both the fresh push and
+# the recovery overwrite below PUT from this same proven-intact encoding.
+base64 -w0 "$ENC" > "$ENC_B64"
+[ -s "$ENC_B64" ] || fail "base64 encoding of ciphertext produced empty output"
+
 if [ -n "$EXISTING_SHA" ]; then
   if verify_remote_blob; then
     log "SKIP push: ${YYYY}/${MM}/${BASE}.age already exists and decrypts byte-identical"
   else
-    fail "remote blob exists but does NOT decrypt to the source dump — investigate before marking pushed"
+    # RECOVERY OVERWRITE: the remote file exists but does not decrypt to the
+    # source dump — exactly the state the 2026-11-29 corrupt first push left
+    # behind. Without this path the corrupt blob would block this dump's
+    # digest mark forever ("exists but does NOT decrypt" on every run).
+    # The local ciphertext is proven intact by checks 1-3, so overwrite via
+    # Contents PUT carrying the CURRENT remote sha, then re-verify; fail
+    # loud only if the SECOND verification fails too.
+    log "existing remote blob corrupt — RECOVERY OVERWRITE (remote sha ${EXISTING_SHA})"
+    jq -n --arg msg "offsite backup ${BASE} (age-encrypted; recovery overwrite of corrupt blob)" \
+          --arg sha "$EXISTING_SHA" \
+          --rawfile content "$ENC_B64" \
+          '{message: $msg, sha: $sha, content: $content}' > "$BODY_JSON"
+    gh api --method PUT "$API_URL" --input "$BODY_JSON" \
+      --jq '.commit.sha' > "$WORK/push.sha" \
+      || fail "recovery overwrite PUT failed (remote sha moved? re-run the push)"
+    log "RECOVERY OVERWRITE DONE: new commit $(cat "$WORK/push.sha")"
+    verify_remote_blob \
+      || fail "recovery overwrite verification FAILED — remote blob still not intact; run NOT marked pushed"
+    log "REMOTE OK: recovered GitHub blob decrypts byte-identical"
   fi
 else
   jq -n --arg msg "offsite backup ${BASE} (age-encrypted)" \
-        --rawfile content "$ENC" \
-        '{message: $msg, content: ($content | @base64)}' > "$BODY_JSON"
+        --rawfile content "$ENC_B64" \
+        '{message: $msg, content: $content}' > "$BODY_JSON"
   gh api --method PUT "$API_URL" --input "$BODY_JSON" \
     --jq '.commit.sha' > "$WORK/push.sha" \
     || fail "gh api push failed (repo created? PAT has Contents:write? network?)"
   log "PUSHED ${YYYY}/${MM}/${BASE}.age commit $(cat "$WORK/push.sha")"
   # Remote-blob verification: re-fetch and decrypt what GitHub actually holds.
-  if verify_remote_blob; then
-    log "REMOTE OK: GitHub blob decrypts byte-identical"
-  else
-    fail "remote blob verification FAILED — upload not provably intact; run NOT marked pushed"
-  fi
+  verify_remote_blob \
+    || fail "remote blob verification FAILED — upload not provably intact; run NOT marked pushed"
+  log "REMOTE OK: GitHub blob decrypts byte-identical"
 fi
 
 # --- 5) mark done ----------------------------------------------------------

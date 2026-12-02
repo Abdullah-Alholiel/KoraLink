@@ -1,21 +1,31 @@
-import { BadRequestException, ForbiddenException, Injectable, InternalServerErrorException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
-import { users, venues } from '../../database/schema';
+import { disputes, match_players, users, venues } from '../../database/schema';
 import {
   StorageService,
   StorageNotConfiguredError,
   MAX_UPLOAD_BYTES,
   MAX_AVATAR_BYTES,
+  MAX_DISPUTE_BYTES,
+  MAX_DISPUTE_UPLOAD_OBJECTS,
 } from '../../common/storage/storage.service';
 
 type DB = PostgresJsDatabase<typeof schema>;
 
 /** venues.images cap — moderation-sane, keeps the admin grid tidy. */
 export const MAX_VENUE_IMAGES = 6;
+/**
+ * P2-428 (run #247): dispute attachments on TERMINAL disputes (resolved /
+ * rejected) are reaped 72h after their last attach evidence entry (or after
+ * the terminal transition when no attach ever happened). The party-scoped
+ * serve route keeps working through the grace window; after that the object
+ * is storage cost with no product purpose.
+ */
+export const ORPHAN_GRACE_HOURS = 72;
 
 /**
  * Media service (P1-38, run #170): venue photo upload + serve.
@@ -27,6 +37,8 @@ export const MAX_VENUE_IMAGES = 6;
  */
 @Injectable()
 export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
+
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly storage: StorageService,
@@ -204,6 +216,238 @@ export class MediaService {
     return img ? { body: img.body, contentType: img.contentType } : null;
   }
 
+  // ── Dispute attachments (run #244) ────────────────────────────────────────
+
+  /**
+   * Store one dispute evidence image. Authorization: the caller must be a
+   * roster member (match_players row) of the match the dispute belongs to, OR
+   * an Admin. The returned path is then referenced by the player's
+   * POST /matches/:id/dispute { evidencePaths } — the dispute row stays the
+   * source of truth for which objects are evidence.
+   * Error mapping mirrors uploadVenueImage/uploadAvatar.
+   */
+  async uploadDisputeAttachment(
+    actorId: string,
+    actorRole: string,
+    disputeId: string,
+    file: { buffer: Buffer; size: number; mimetype?: string },
+  ): Promise<{ path: string; bytes: number }> {
+    if (!file || !file.buffer || !file.buffer.length) {
+      throw new BadRequestException('No file uploaded (multipart field "file").');
+    }
+    if (file.size > MAX_DISPUTE_BYTES) {
+      throw new BadRequestException('Attachment exceeds the 3 MB limit.');
+    }
+
+    const dispute = await this.findDispute(disputeId);
+    if (!dispute) throw new NotFoundException('Dispute not found.');
+    if (actorRole !== 'Admin') {
+      if (!dispute.match_id || !(await this.isRosterMember(actorId, dispute.match_id))) {
+        throw new ForbiddenException('Only match participants can attach dispute evidence.');
+      }
+    }
+
+    let stored: { path: string; bytes: number; mime: string };
+    try {
+      stored = await this.storage.putDisputeAttachment(dispute.id, file.buffer, file.mimetype);
+    } catch (err) {
+      if (err instanceof StorageNotConfiguredError) {
+        throw new ServiceUnavailableException('Dispute attachment storage is not configured.');
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('unsupported image type')) {
+        throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+      }
+      if (msg.includes('too large')) {
+        throw new BadRequestException('Attachment exceeds the 3 MB limit.');
+      }
+      if (msg.includes('dispute upload cap reached')) {
+        // P2-428 (run #247) ceiling exceeded. P2-432 (run #248): the copy now
+        // points at the REAL self-service path — GET .../uploads lists stored
+        // objects and DELETE .../uploads/:uploadId removes UNATTACHED ones on
+        // a pre-terminal dispute (attached evidence stays immutable). The
+        // stable code lets the PWA sheet render the storage-state UI.
+        throw new ConflictException({
+          message: `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. Open the dispute's stored uploads to remove any that are not attached, or contact support.`,
+          code: 'DISPUTE_UPLOAD_CAP',
+        });
+      }
+      Sentry.captureException(err, { tags: { scope: 'media.disputeUpload' } });
+      throw new InternalServerErrorException('Image storage is unavailable — try again shortly.');
+    }
+
+    // Orphan guard: the dispute may have been deleted (reporter purge cascade)
+    // while the PUT was in flight — the object would be unreferenced forever.
+    if (!(await this.findDispute(dispute.id))) {
+      await this.storage.deleteDisputeAttachment(stored.path);
+      throw new NotFoundException('Dispute no longer exists.');
+    }
+
+    return { path: stored.path, bytes: stored.bytes };
+  }
+
+  /**
+   * PR-Agent r7 (run #244): party-scoped read — the caller must be a roster
+   * member of the attachment's match OR an Admin. Returns null on ANY denial
+   * (foreign caller, unknown key) so the route renders a uniform 404 that
+   * never reveals whether the object exists. Controller unwraps the
+   * disputeId from the served key and passes the actor through.
+   */
+  async serveDisputeAttachmentForActor(
+    actorId: string,
+    actorRole: string,
+    key: string,
+  ): Promise<{ body: Buffer; contentType: string } | null> {
+    const s3key = key.startsWith('disputes/') ? key : `disputes/${key}`;
+    const path = `/media/${s3key}`;
+    if (!this.storage.isManagedDisputePath(path)) return null;
+    if (actorRole !== 'Admin') {
+      // /media/disputes/<uuid>/<sha>.<ext> → split ['','media','disputes',<uuid>,…] → [3].
+      // (Run #244 live-E2E catch: index [2] read the literal 'disputes' segment
+      // and 404'd EVERY non-admin reader including roster members.)
+      const disputeId = path.split('/')[3];
+      const dispute = await this.findDispute(disputeId);
+      if (!dispute?.match_id || !(await this.isRosterMember(actorId, dispute.match_id))) {
+        return null;
+      }
+    }
+    const img = await this.storage.getDisputeAttachment(path);
+    return img ? { body: img.body, contentType: img.contentType } : null;
+  }
+
+  private async findDispute(disputeId: string): Promise<{ id: string; match_id: string | null } | undefined> {
+    const [row] = await this.db
+      .select({ id: disputes.id, match_id: disputes.match_id })
+      .from(disputes)
+      .where(eq(disputes.id, disputeId))
+      .limit(1);
+    return row;
+  }
+
+  /**
+   * P2-432 (run #248): the reporter's (or Admin's) view of what counts
+   * against a dispute's stored-upload ceiling. Returns the DISPUTE row shape
+   * plus the storage LIST — attached evidence paths are flattened from the
+   * evidence entries so the UI can distinguish removable (unattached) from
+   * immutable (attached) objects without parsing evidence itself.
+   */
+  async listDisputeUploads(
+    actorId: string,
+    actorRole: string,
+    disputeId: string,
+  ): Promise<{
+    disputeId: string;
+    terminal: boolean;
+    attachedPaths: string[];
+    uploads: Array<{ uploadId: string; path: string; lastModifiedIso: string | null }>;
+  }> {
+    const [dispute] = await this.db
+      .select({
+        id: disputes.id,
+        reporter_id: disputes.reporter_id,
+        status: disputes.status,
+        evidence: disputes.evidence,
+      })
+      .from(disputes)
+      .where(eq(disputes.id, disputeId))
+      .limit(1);
+    // Uniform 404 for unknown OR non-party callers (no existence leak — the
+    // party-scoped serve precedent, P2-428/r7).
+    if (!dispute || (actorRole !== 'Admin' && dispute.reporter_id !== actorId)) {
+      throw new NotFoundException('Dispute not found.');
+    }
+    const attachedPaths = Array.isArray(dispute.evidence)
+      ? (dispute.evidence as Array<{ action?: string; paths?: string[] }>).flatMap((e) =>
+          e.action === 'attach' && Array.isArray(e.paths) ? e.paths : [],
+        )
+      : [];
+    const objects = await this.storage.listDisputeObjects(`disputes/${disputeId.toLowerCase()}/`);
+    return {
+      disputeId: dispute.id,
+      terminal: dispute.status === 'resolved' || dispute.status === 'rejected',
+      attachedPaths,
+      uploads: objects.map((o) => ({
+        uploadId: o.uploadId,
+        path: `/media/${o.key}`,
+        lastModifiedIso: o.lastModified ? o.lastModified.toISOString() : null,
+      })),
+    };
+  }
+
+  /**
+   * P2-432 (run #248): reporter/admin removal of ONE unattached stored upload
+   * on a pre-terminal dispute. The ceiling stays a storage-cost guard; the
+   * product rule (attach cap, immutability after attach) is untouched. Order
+   * matters: authz → terminal guard → attached guard → EXISTS in storage.
+   */
+  async deleteDisputeUpload(
+    actorId: string,
+    actorRole: string,
+    disputeId: string,
+    uploadId: string,
+  ): Promise<{ removed: true }> {
+    const [dispute] = await this.db
+      .select({
+        id: disputes.id,
+        reporter_id: disputes.reporter_id,
+        status: disputes.status,
+        evidence: disputes.evidence,
+      })
+      .from(disputes)
+      .where(eq(disputes.id, disputeId))
+      .limit(1);
+    if (!dispute || (actorRole !== 'Admin' && dispute.reporter_id !== actorId)) {
+      throw new NotFoundException('Dispute not found.');
+    }
+    if (dispute.status === 'resolved' || dispute.status === 'rejected') {
+      // Terminal: the 72h reaper owns these objects — self-service removal
+      // would race the reaper's evidence-anchored decisions.
+      throw new ConflictException({
+        message: 'This dispute is resolved — stored evidence is managed by the system now.',
+        code: 'DISPUTE_TERMINAL',
+      });
+    }
+    const attachedPaths = Array.isArray(dispute.evidence)
+      ? (dispute.evidence as Array<{ action?: string; paths?: string[] }>).flatMap((e) =>
+          e.action === 'attach' && Array.isArray(e.paths) ? e.paths : [],
+        )
+      : [];
+    const path = `/media/disputes/${disputeId.toLowerCase()}/${uploadId}.`;
+    if (attachedPaths.some((p) => p.startsWith(path))) {
+      // Attached evidence is immutable while the dispute is live (admins
+      // rule on it); deleting the object would silently blank an admin view.
+      throw new ConflictException({
+        message: 'This image is attached as evidence and cannot be removed.',
+        code: 'DISPUTE_UPLOAD_ATTACHED',
+      });
+    }
+    // PR-Agent r2 MINOR (run #248, ACCEPTED): the attached-guard above is
+    // check-then-act — a concurrent attach committing between the evidence
+    // read and the storage DELETE could theoretically strip a just-attached
+    // object. Window requires two tabs racing an identical-content re-upload
+    // + attach within milliseconds; a re-upload restores the key (content-
+    // addressed), and the PWA awaits its rollbacks (r1 fix) so the client
+    // side cannot self-race. Row-locking the disputes row here would serialize
+    // every upload behind the evidence read — not worth it for this window.
+    const result = await this.storage.deleteDisputeUpload(disputeId, uploadId);
+    if (!result.removed) {
+      // The LIST in StorageService found nothing at this key: unknown upload
+      // (bad id from the client) or a storage hiccup — 404, never false
+      // success. Client can retry via Refresh.
+      throw new NotFoundException('Stored upload not found.');
+    }
+    return { removed: true };
+  }
+
+  private async isRosterMember(userId: string, matchId: string): Promise<boolean> {
+    const [row] = await this.db
+      .select({ id: match_players.id })
+      .from(match_players)
+      .where(and(eq(match_players.match_id, matchId), eq(match_players.user_id, userId)))
+      .limit(1);
+    return !!row;
+  }
+
   /** Current avatar_url of a user, or null when missing/unset; null-null = no user. */
   private async getCurrentUserAvatar(userId: string): Promise<string | null | undefined> {
     const [row] = await this.db
@@ -263,6 +507,93 @@ export class MediaService {
     const next = Array.isArray(updated[0]?.images) ? (updated[0]!.images as string[]) : [];
     await this.storage.deleteVenueImage(path);
     return next;
+  }
+
+  /**
+   * P2-428 (run #247): reap ORPHAN dispute attachments.
+   *
+   * An "orphan" = a stored object under `disputes/<disputeId>/` whose dispute
+   * has reached a TERMINAL status (resolved/rejected) AND (a) carries no
+   * attach evidence entry at all AND the dispute's terminal transition is
+   * older than ORPHAN_GRACE_HOURS (updated_at is stamped by every status
+   * writer), or (b) carries attach entries whose NEWEST is older than
+   * ORPHAN_GRACE_HOURS measured from NOW (the grace window protects recent
+   * evidence regardless of when the dispute resolved — the doc/code pair is
+   * deliberately "newest attach < now - grace", NOT anchored to the
+   * transition). Evidence entries are the source of truth (the board
+   * row's accepted design); object age alone never deletes a live-open
+   * dispute's uploads. Parties may legitimately keep viewing proof via the
+   * party-scoped serve route while their appeal is live, so 'opened' and
+   * 'under_review' disputes are NEVER reaped.
+   *
+   * Failure-contained like the SLA sweep: a tick never throws; deletes are
+   * per-object; storage-down is Sentry-tagged and retried on the next tick.
+   * A PER-OBJECT AGE FLOOR also applies (PR-Agent r1, run #247): an object
+   * uploaded within the grace window is spared even on an otherwise-orphan
+   * dispute — deletion requires BOTH an orphan dispute state AND an object
+   * older than the grace cutoff. Returns the number of objects deleted.
+   */
+  async reapOrphanDisputeAttachments(): Promise<number> {
+    let deleted = 0;
+    let failed = 0;
+    try {
+      const stale = await this.db
+        .select({ id: disputes.id, evidence: disputes.evidence, updatedAt: disputes.updated_at })
+        .from(disputes)
+        .where(
+          and(
+            inArray(disputes.status, ['resolved', 'rejected']),
+            lt(
+              disputes.updated_at,
+              sql`now() - (${ORPHAN_GRACE_HOURS} * interval '1 hour')`,
+            ),
+          ),
+        );
+      const graceCutoff = Date.now() - ORPHAN_GRACE_HOURS * 3_600_000;
+      const objectCutoff = new Date(graceCutoff);
+      for (const row of stale) {
+        const entries = Array.isArray(row.evidence)
+          ? (row.evidence as Array<{ action?: string; at?: string }>)
+          : [];
+        const attachTimes = entries
+          .filter((e) => e?.action === 'attach' && typeof e.at === 'string')
+          .map((e) => Date.parse(e.at as string))
+          .filter((t) => !Number.isNaN(t));
+        const newestAttach = attachTimes.length > 0 ? Math.max(...attachTimes) : null;
+        const isOrphan =
+          (attachTimes.length === 0 && row.updatedAt.getTime() < graceCutoff) ||
+          (newestAttach !== null && newestAttach < graceCutoff);
+        if (!isOrphan) continue;
+        const objects = await this.storage.listDisputeObjects(`disputes/${row.id.toLowerCase()}/`);
+        for (const obj of objects) {
+          if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
+          try {
+            // deleteDisputeAttachment consumes MANAGED paths (/media/…) — it
+            // resolves them via resolveManagedObject and refuses anything
+            // else (silent no-op). The LIST returns RAW S3 keys, so the
+            // /media/ prefix is added HERE (PR-Agent r4, run #247: the
+            // un-prefixed call deleted nothing while counting successes).
+            await this.storage.deleteDisputeAttachment(`/media/${obj.key}`);
+            deleted += 1;
+          } catch (err) {
+            failed += 1;
+            this.logger.warn(
+              `orphan reaper delete failed: ${obj.key}: ${(err as Error).message}`,
+            );
+          }
+        }
+      }
+    } catch (err) {
+      this.logger.error(`orphan dispute-attachment sweep failed: ${(err as Error).message}`);
+      Sentry.captureException(err, { tags: { scope: 'media.orphanReaper' } });
+    }
+    if (failed > 0) {
+      Sentry.captureMessage(
+        `orphan dispute-attachment deletes failed for ${failed} object(s)`,
+        { level: 'warning', tags: { scope: 'media.orphanReaper' } },
+      );
+    }
+    return deleted;
   }
 }
 

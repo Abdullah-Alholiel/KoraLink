@@ -1266,15 +1266,15 @@ export default function MatchDetailPage({
                     matchTitle={match.title}
                     openDispute={
                         myDisputeData && (myDisputeData.status === 'opened' || myDisputeData.status === 'under_review')
-                            ? { type: myDisputeData.type, status: myDisputeData.status }
+                            ? { id: myDisputeData.id, type: myDisputeData.type, status: myDisputeData.status }
                             : null
                     }
                     isPending={openDispute.isPending}
                     error={openDispute.isError ? openDispute.error : null}
                     isOffline={!isOnline}
-                    onSubmit={(type, reason) => {
+                    onSubmit={(type, reason, files) => {
                         openDispute.mutate(
-                            { type, ...(reason ? { reason } : {}) },
+                            { type, ...(reason ? { reason } : {}), files },
                             {
                                 onSuccess: () => {
                                     setShowDisputeSheet(false);
