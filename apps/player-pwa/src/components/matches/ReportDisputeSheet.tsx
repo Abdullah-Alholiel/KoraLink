@@ -16,10 +16,13 @@ import {
 } from 'lucide-react';
 import BottomSheet from '@/components/layout/BottomSheet';
 import { classifyError, errorKey } from '@/lib/error-classify';
+import { disputeUrl } from '@/lib/media-url';
 import type { FetchError } from '@/lib/fetcher';
 import {
     MAX_DISPUTE_ATTACHMENTS,
     MAX_DISPUTE_ATTACHMENT_BYTES,
+    useDisputeUploadState,
+    useDeleteDisputeUpload,
     type DisputeType,
 } from '@/hooks/useDisputes';
 
@@ -50,7 +53,7 @@ interface ReportDisputeSheetProps {
     onClose: () => void;
     matchTitle: string;
     /** The user's currently-open dispute (drives the under-review state), if any. */
-    openDispute: { type: string; status: string } | null;
+    openDispute: { id: string; type: string; status: string } | null;
     isPending: boolean;
     error?: FetchError | Error | null;
     /** P2-263 (run #168): real network state from the parent — an offline tap
@@ -85,6 +88,88 @@ const STATUS_STYLES: Record<string, { icon: typeof Clock; iconCls: string; key: 
  * AppealSheet's structure (same endpoint; the sheet adds category choice).
  * A currently-open dispute renders as an under-review card instead of the form.
  */
+/**
+ * P2-432 (run #248) — stored-upload manager for the reporter's own dispute.
+ * Rendered at sheet level ONLY while a 409 DISPUTE_UPLOAD_CAP error is shown:
+ * lists what counts against the ceiling (thumbnails via the auth-gated serve
+ * route, same pattern as the admin evidence grid), marks attached evidence
+ * immutable, offers Remove on unattached objects, Refresh after a removal.
+ */
+function StorageManager({ disputeId }: { disputeId: string | null }) {
+    const t = useTranslations('dispute');
+    const uploadState = useDisputeUploadState(disputeId, disputeId !== null);
+    const removeUpload = useDeleteDisputeUpload(disputeId);
+
+    return (
+        <div className="px-5 mt-2" data-testid="dispute-storage-state">
+            <div className="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2">
+                <p className="text-xs font-bold text-gray-600 uppercase tracking-widest">
+                    {t('storageTitle')}
+                </p>
+                {uploadState.isLoading && (
+                    <p className="text-xs text-gray-400 mt-1 flex items-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                        {t('storageLoading')}
+                    </p>
+                )}
+                {uploadState.isError && !uploadState.isLoading && (
+                    <p className="text-xs text-gray-400 mt-1">{t('storageError')}</p>
+                )}
+                {uploadState.data && (
+                    <>
+                        {uploadState.data.terminal && (
+                            <p className="text-xs text-gray-500 mt-1">{t('storageTerminal')}</p>
+                        )}
+                        <ul className="mt-2 space-y-2">
+                            {uploadState.data.uploads.map((u) => {
+                                const attached = uploadState.data!.attachedPaths.includes(u.path);
+                                const thumb = disputeUrl(u.path);
+                                return (
+                                    <li key={u.uploadId} className="flex items-center gap-2">
+                                        {thumb ? (
+                                            // eslint-disable-next-line @next/next/no-img-element -- auth-gated cross-origin API media path (cookie auth, admin-evidence precedent)
+                                            <img src={thumb} alt="" className="h-11 w-11 rounded-lg object-cover bg-gray-100 border border-gray-200" />
+                                        ) : (
+                                            <span className="h-11 w-11 rounded-lg bg-gray-100 border border-gray-200 flex items-center justify-center" aria-hidden="true">
+                                                <ImagePlus className="h-4 w-4 text-gray-300" />
+                                            </span>
+                                        )}
+                                        <span className="text-xs text-gray-400 truncate flex-1">
+                                            {attached ? t('storageAttached') : t('storageUnattached')}
+                                        </span>
+                                        {!attached && !uploadState.data!.terminal && (
+                                            <button
+                                                type="button"
+                                                onClick={() => removeUpload.mutate(u.uploadId)}
+                                                disabled={removeUpload.isPending}
+                                                className="min-h-[44px] px-3 rounded-xl text-xs font-bold text-brand-red bg-white border border-gray-200 disabled:opacity-50"
+                                                aria-label={t('storageRemove')}
+                                            >
+                                                {removeUpload.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : t('storageRemove')}
+                                            </button>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                        {removeUpload.isError && (
+                            <p className="text-xs text-brand-red mt-1" role="alert">{t('storageRemoveFailed')}</p>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => uploadState.refetch()}
+                            disabled={uploadState.isFetching}
+                            className="min-h-[44px] mt-2 w-full rounded-xl text-xs font-bold text-gray-600 bg-white border border-gray-200 disabled:opacity-50"
+                        >
+                            {t('storageRefresh')}
+                        </button>
+                    </>
+                )}
+            </div>
+        </div>
+    );
+}
+
 export default function ReportDisputeSheet({
     isOpen,
     onClose,
@@ -110,6 +195,12 @@ export default function ReportDisputeSheet({
     const [tooLarge, setTooLarge] = useState(false);
     /** PR-Agent r2 (run #244): >3 files picked — visible drop notice. */
     const [tooMany, setTooMany] = useState(false);
+    // P2-432 (run #248): stored-upload manager surfaces ONLY on a 409
+    // DISPUTE_UPLOAD_CAP error — the storage LIST never runs on a healthy flow.
+    const isCapError =
+        !!error &&
+        (error as FetchError).code === 'DISPUTE_UPLOAD_CAP' &&
+        (error as FetchError).status === 409;
     const fileInputRef = useRef<HTMLInputElement>(null);
     const attachmentsRef = useRef<Attachment[]>([]);
     attachmentsRef.current = attachments;
@@ -340,6 +431,12 @@ export default function ReportDisputeSheet({
                         })()}
                     </>
                 )}
+
+            {/* P2-432 (run #248): stored-upload manager — surfaces ONLY on a
+                409 DISPUTE_UPLOAD_CAP error, at SHEET level (a cap 409 always
+                happens AFTER the dispute row exists, so the openStatus branch
+                would otherwise hide it — pinned by ReportDisputeSheet.storage.test.tsx). */}
+            {isCapError && <StorageManager disputeId={openDispute?.id ?? null} />}
             </div>
 
             {!openStatus && (

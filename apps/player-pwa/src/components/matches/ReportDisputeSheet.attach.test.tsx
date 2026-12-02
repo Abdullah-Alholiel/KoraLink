@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import enMessages from '@/messages/en.json';
 import arMessages from '@/messages/ar.json';
 import ReportDisputeSheet from './ReportDisputeSheet';
@@ -16,14 +17,16 @@ import ReportDisputeSheet from './ReportDisputeSheet';
 function renderSheet(onSubmit = vi.fn(), locale: 'en' | 'ar' = 'en') {
     render(
         <NextIntlClientProvider messages={locale === 'ar' ? arMessages : enMessages} locale={locale}>
-            <ReportDisputeSheet
-                isOpen
-                onClose={() => {}}
-                matchTitle="Friday 5v5"
-                openDispute={null}
-                isPending={false}
-                onSubmit={onSubmit}
-            />
+            <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+                <ReportDisputeSheet
+                    isOpen
+                    onClose={() => {}}
+                    matchTitle="Friday 5v5"
+                    openDispute={null}
+                    isPending={false}
+                    onSubmit={onSubmit}
+                />
+            </QueryClientProvider>
         </NextIntlClientProvider>,
     );
     return onSubmit;

@@ -537,16 +537,7 @@ export class StorageService {
   /** Best-effort delete when an upload's dispute vanished mid-request (prefix-pinned). */
   async deleteDisputeAttachment(path: string): Promise<void> {
     if (!this.venuesConfigured) {
-      if (!this.warnedDisputeDelete) {
-        this.warnedDisputeDelete = true;
-        this.logger.warn(
-          'Dispute attachment deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
-        );
-        Sentry.captureMessage('dispute attachment deletion degraded: storage env incomplete', {
-          level: 'warning',
-          tags: { scope: 'storage.degraded' },
-        });
-      }
+      this.warnDeleteDegraded();
       return;
     }
     const resolved = this.resolveManagedObject(path);
@@ -556,6 +547,53 @@ export class StorageService {
     } catch {
       // Orphan cleanup is best-effort.
     }
+  }
+
+  /**
+   * P2-432 (run #248): delete ONE stored dispute upload keyed by (disputeId,
+   * uploadId) — the caller (MediaService.deleteDisputeUpload) has already
+   * proven the object exists and is unattached. Strict key shape
+   * `disputes/<disputeId>/<uploadId>.<ext>`: the extension is resolved from
+   * the LIST result (never guessed), so a wrong uploadId can never address
+   * another object; id-based (not path-based) unlike deleteDisputeAttachment.
+   * Storage-outage/list-error → returns removed:false (caller maps to 503 /
+   * keeps its 404 semantics; no false success).
+   */
+  async deleteDisputeUpload(
+    disputeId: string,
+    uploadId: string,
+  ): Promise<{ removed: boolean }> {
+    if (!this.venuesConfigured) {
+      this.warnDeleteDegraded();
+      return { removed: false };
+    }
+    if (!UUID_RE.test(disputeId) || !/^[0-9a-f]{64}$/i.test(uploadId)) return { removed: false };
+    const prefix = `disputes/${disputeId.toLowerCase()}/`;
+    const objects = await this.listDisputeObjects(prefix);
+    const target = objects.find((o) => o.uploadId === uploadId);
+    if (!target) return { removed: false };
+    if (!target.key.startsWith(prefix) || !target.key.includes(`/${uploadId}.`)) {
+      return { removed: false }; // defense-in-depth: key must address exactly this upload
+    }
+    try {
+      const res = await this.sigv4Request('DELETE', `/${this.bucket}/${target.key}`, null, {});
+      return { removed: res.status === 200 || res.status === 204 };
+    } catch {
+      return { removed: false };
+    }
+  }
+
+  /** Shared degraded-mode warn (once) for both delete paths. */
+  private warnDeleteDegraded(): void {
+    if (this.warnedDisputeDelete) return;
+    this.warnedDisputeDelete = true;
+    this.logger.warn(
+      'Dispute attachment deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+    );
+    Sentry.captureMessage('dispute attachment deletion degraded: storage env incomplete', {
+      level: 'warning',
+      tags: { scope: 'storage.degraded' },
+    });
   }
 
   /** Signed request against the SeaweedFS S3 gateway. */

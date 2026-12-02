@@ -1349,7 +1349,16 @@
     "tooLarge": "That photo is larger than 3 MB — choose a smaller one.",
     "tooMany": "You can attach up to 3 photos — extra photos were not added.",
     "uploading": "Uploading evidence…",
-    "removeAttachment": "Remove attachment"
+    "removeAttachment": "Remove attachment",
+    "storageTitle": "Stored images",
+    "storageLoading": "Checking stored images…",
+    "storageError": "Couldn't load the stored images — try Refresh.",
+    "storageTerminal": "This dispute is resolved — its images are managed by the system and will be deleted automatically.",
+    "storageAttached": "Attached as evidence (can't be removed)",
+    "storageUnattached": "Stored, not attached — safe to remove",
+    "storageRemove": "Remove",
+    "storageRemoveFailed": "Couldn't remove the image — try again.",
+    "storageRefresh": "Refresh"
   },
   "appeal": {
     "title": "Appeal No-Show",
