@@ -263,6 +263,39 @@ describe('EmailOtpService', () => {
     ).rejects.toBeInstanceOf(HttpException);
   });
 
+  // ── t_5b44559a (admin prod login): the ops role gate must carry a STABLE
+  // machine code so the console renders specific "no admin access" copy —
+  // the brief's done-when item 3. Message text unchanged (EN contract).
+  it('verify: ops surface gate rejects a Player with 403 OPS_ROLE_REQUIRED', async () => {
+    const { service } = setup({ userRow: { ...BASE_USER } });
+    const err = await service
+      .verifyEmailOtp('user@example.com', '123456', 'ops')
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(HttpException);
+    expect((err as HttpException).getStatus()).toBe(HttpStatus.FORBIDDEN);
+    expect((err as HttpException).getResponse()).toMatchObject({
+      message: 'This console is for admins and venue owners only. Players use the KoraLink app.',
+      code: 'OPS_ROLE_REQUIRED',
+    });
+  });
+
+  it('verify: ops surface admits Admin and VenueOwner roles (no gate throw)', async () => {
+    for (const role of ['Admin', 'VenueOwner']) {
+      const { service } = setup({ userRow: { ...BASE_USER, role } });
+      // Passes the gate; downstream mint may fail on spec stubs, but the 403
+      // OPS_ROLE_REQUIRED must NOT be the failure mode.
+      const err = await service
+        .verifyEmailOtp('user@example.com', '123456', 'ops')
+        .catch((e: unknown) => e);
+      const response = (err as HttpException).getResponse?.() as
+        | { code?: string }
+        | string
+        | undefined;
+      const code = typeof response === 'string' ? undefined : response?.code;
+      expect(code).not.toBe('OPS_ROLE_REQUIRED');
+    }
+  });
+
   // ── P2-241 (Reviewer A run #153): the email verify lockout 429 carries the
   // machine-readable retryAfter countdown — exact parity with the phone flow
   // (auth.service.ts P2-198). A missing/legacy deadline degrades to 0.

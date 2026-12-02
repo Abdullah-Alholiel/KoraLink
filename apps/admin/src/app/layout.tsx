@@ -30,6 +30,16 @@ export default function RootLayout({
           rel="stylesheet"
         />
         <script dangerouslySetInnerHTML={{ __html: LOCALE_BOOT_SCRIPT }} />
+        {/* t_5b44559a (admin prod login): Cloudflare Turnstile loader —
+            DEFERRED and harmless when unused: the login screen mounts the
+            widget only when the API's /health advertises turnstile.enabled
+            =true, and this script only DEFINES window.turnstile (zero render
+            cost on every other screen). Mirror of the player app's root
+            layout loader (F1, run #212). */}
+        <script
+            src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+            defer
+        />
       </head>
       <body>
         <AdminI18nProvider>

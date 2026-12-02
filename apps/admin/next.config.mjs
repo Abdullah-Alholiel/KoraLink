@@ -55,6 +55,10 @@ const nextConfig = {
       'https://*.posthog.com',
       apiOrigin,
       apiWsOrigin,
+      // t_5b44559a: Turnstile token fetch + siteverify round-trip from the
+      // widget (login human check — armed per /health; the player app
+      // allows the same origin for the identical widget).
+      'https://challenges.cloudflare.com',
       // doop design-sync: POSTs DOM captures to the internal design canvas
       // (dev builds only — see P2-418 above).
       ...(isDevBuild ? [designSyncOrigin] : []),
@@ -78,15 +82,19 @@ const nextConfig = {
               // 'unsafe-inline' stay for now; tracked as the P2-418b rider on
               // the P2-371 Playwright harness.
               isDevBuild
-                ? `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${designSyncOrigin}`
-                : "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+                ? `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${designSyncOrigin} https://challenges.cloudflare.com`
+                : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com",
               // The root layout loads Tajawal from Google Fonts (ar locale);
               // without these the stylesheet + font files are CSP-blocked.
               "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
               "font-src 'self' data: https://fonts.gstatic.com",
               "img-src 'self' data: blob:",
               `connect-src ${connectSrc}`,
-              "frame-src 'none'",
+              // t_5b44559a: Turnstile renders its challenge inside a
+              // cross-origin iframe on challenges.cloudflare.com — frame-src
+              // was 'none'; the widget is the only sanctioned embed (same
+              // allowance the player app ships).
+              "frame-src https://challenges.cloudflare.com",
               "object-src 'none'",
               "base-uri 'self'",
               "form-action 'self'",

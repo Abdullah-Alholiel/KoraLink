@@ -90,14 +90,21 @@ describe('login dev-login gate — flag unset (staging flavor)', () => {
     renderLogin(LoginPage);
 
     const dev = screen.getByRole('button', { name: /sign in \(dev\)/i });
-    expect(screen.getByRole('button', { name: /send otp/i })).toBeTruthy();
+    // t_5b44559a: the OTP send button now reads "Send SMS code" (channel
+    // tabs — Phone | Email — distinguish the two send paths).
+    expect(screen.getByRole('button', { name: /send sms code/i })).toBeTruthy();
 
     await act(async () => {
       fireEvent.click(dev);
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(String(fetchMock.mock.calls[0][0])).toContain('/auth/dev-login');
+    // t_5b44559a: the page ALSO probes GET /health (Turnstile enablement) on
+    // mount — scope the count to dev-login calls, the probe is a GET to
+    // another endpoint.
+    const devCalls = fetchMock.mock.calls.filter((c) =>
+      String(c[0]).includes('/auth/dev-login'),
+    );
+    expect(devCalls).toHaveLength(1);
     expect(window.localStorage.getItem('koralink_admin_token')).toBe(adminJwt);
     expect(replace).toHaveBeenCalledWith('/dashboard');
   });
@@ -112,10 +119,10 @@ describe('login dev-login gate — flag true (production flavor)', () => {
     renderLogin(LoginPage);
 
     expect(screen.queryByRole('button', { name: /sign in \(dev\)/i })).toBeNull();
-    expect(screen.getByRole('button', { name: /send otp/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /send sms code/i })).toBeTruthy();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /send otp/i }));
+      fireEvent.click(screen.getByRole('button', { name: /send sms code/i }));
     });
 
     // No call in this session may ever target the dev-login endpoint.
