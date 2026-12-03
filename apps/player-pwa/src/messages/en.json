@@ -791,6 +791,8 @@
       "offlineNote": "You're offline — reconnect to top up your wallet.",
       "configUnavailable": "Top-up is being set up. Please try again later.",
       "callbackVerifying": "Confirming your payment…",
+      "headingDeclined": "Card declined",
+      "headingConfirming": "Confirming your payment",
       "callbackSuccess": "Top-up successful",
       "callbackFailed": "We couldn't confirm this payment",
       "callbackRetry": "We're still confirming this payment. If it went through, your wallet is credited within about 10 minutes.",

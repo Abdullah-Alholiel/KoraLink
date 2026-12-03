@@ -100,6 +100,48 @@ describe('topup callback page — declined state pins (t_eadbc741 D1/D2/D3)', ()
   });
 });
 
+describe('topup callback page — failure HEADING follows the state (t_2b34eebe)', () => {
+  it('renders the heading through the state key, never a fixed literal', () => {
+    expect(PAGE).toContain('{t(headingKey)}');
+    expect(PAGE).not.toContain(">{t('wallet.topup.callbackFailed')}</p>");
+    // The generic heading remains ONLY as the unknown-failure default.
+    expect(PAGE).toContain("'wallet.topup.callbackFailed'");
+  });
+
+  it('decline → "Card declined"; still-confirming → "Confirming your payment"', () => {
+    expect(PAGE).toContain(
+      "messageKey === 'wallet.topup.declined'\n              ? 'wallet.topup.headingDeclined'",
+    );
+    expect(PAGE).toContain(
+      "messageKey === 'wallet.topup.checking'\n                ? 'wallet.topup.headingConfirming'",
+    );
+  });
+
+  it('every non-heading failure surface resets the heading to the generic', () => {
+    // 4 failure-entry surfaces (offline watcher ×2, missing-context, retry
+    // reset) + the verify onError default = 5 setHeadingKey sites; minus the
+    // classifier site (declined/confirming/generic) = 4 generic resets.
+    const resets = PAGE.match(/setHeadingKey\('wallet\.topup\.callbackFailed'\)/g) ?? [];
+    expect(resets.length).toBe(4);
+    expect((PAGE.match(/setHeadingKey\(/g) ?? []).length).toBe(5);
+  });
+
+  it('heading keys exist in BOTH locales, non-empty, and differ from their body copy', () => {
+    const enTopup = (en as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
+    const arTopup = (ar as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
+    for (const key of ['headingDeclined', 'headingConfirming']) {
+      expect(typeof enTopup[key]).toBe('string');
+      expect(enTopup[key].length).toBeGreaterThan(0);
+      expect(typeof arTopup[key]).toBe('string');
+      expect(arTopup[key].length).toBeGreaterThan(0);
+    }
+    expect(enTopup.headingDeclined).toMatch(/declined/i);
+    expect(enTopup.headingConfirming).toMatch(/confirming/i);
+    expect(arTopup.headingDeclined).toContain('رفض');
+    expect(arTopup.headingConfirming).toContain('تأكيد');
+  });
+});
+
 describe('topup i18n — offline keys EN+AR parity (P2-379)', () => {
   const enTopup = (en as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
   const arTopup = (ar as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;

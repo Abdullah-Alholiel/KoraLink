@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { Activity, Loader2, Mail, Phone, ShieldAlert } from 'lucide-react';
 import { api, apiErrorToMessage, defaultRoute, setToken } from '@/lib/api';
 import { useOnline } from '@/lib/use-online';
-import { useTurnstileEnabled } from '@/lib/use-turnstile-enabled';
+import { useHealthSignals } from '@/lib/use-health-signals';
 import { Turnstile } from '@/components/auth/Turnstile';
 
 // Card 3 (post-cutover brief 2026-11-29): the dev-login shortcut is gated by
@@ -31,7 +31,10 @@ export default function LoginPage() {
   const locale = useLocale();
   const router = useRouter();
   const online = useOnline();
-  const [channel, setChannel] = useState<LoginChannel>('phone');
+  // t_2b34eebe: the default tab is UNDECIDED (null) until the /health signal
+  // settles — the same no-flash contract as the player login (t_73b5b0dd).
+  // A no-SMS environment must never flash the phone form before Email wins.
+  const [channel, setChannel] = useState<LoginChannel | null>(null);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -44,9 +47,29 @@ export default function LoginPage() {
   // signal, same as the player app); submit stays disabled until a fresh
   // token exists (single-use tokens — expiry resets the state to null via
   // the widget's expired-callback). Tokens ride BOTH send paths.
-  const turnstileStatus = useTurnstileEnabled();
+  //
+  // t_2b34eebe (owner, 2026-12-03): the SAME single /health fetch now also
+  // carries `sms.enabled` — when the environment cannot deliver SMS codes,
+  // the console login OPENS on Email (both tabs stay; admins may have SMS
+  // later). smsEnabled null (unreachable/older API) keeps the phone default.
+  const healthSignals = useHealthSignals();
+  const turnstileStatus = healthSignals.turnstile;
   const turnstileArmed = turnstileStatus?.enabled === true && !!turnstileStatus.siteKey;
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // The ONE default-tab decision: health settled, no user tap yet →
+  // sms.enabled === false → Email; every other state → phone (today's
+  // behavior). A phone tap BEFORE health answers is clamped to Email once
+  // sms:false lands (the player-login claude-r3 rule — never stranded on a
+  // dead phone tab); an email tap stands in every environment. Runs once
+  // the signal lands; the tabs remain freely switchable afterwards.
+  useEffect(() => {
+    if (!healthSignals.settled) return;
+    if (healthSignals.smsEnabled === false) {
+      if (channel !== 'email') setChannel('email');
+    } else if (channel === null) {
+      setChannel('phone');
+    }
+  }, [channel, healthSignals.settled, healthSignals.smsEnabled]);
 
   // Surface the "players have no console" redirect reason as a banner.
   useEffect(() => {
@@ -195,7 +218,18 @@ export default function LoginPage() {
         </div>
 
         {/* Channel tabs — phone stays the staging default (dev-login + SMS
-            live there); prod falls back to the email tab via the SMS copy. */}
+            live there); prod falls back to the email tab via the SMS copy.
+            t_2b34eebe: while the /health signal is unsettled the tabs and
+            forms do NOT render at all (channel-neutral skeleton) — a no-SMS
+            environment never flashes the phone form before Email wins. */}
+        {channel === null ? (
+          <div
+            data-testid="login-channel-skeleton"
+            aria-hidden="true"
+            className="mb-4 h-9 rounded-lg bg-gray-100 animate-pulse"
+          />
+        ) : (
+        <>
         <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1" role="tablist" aria-label={t('loginTitle')}>
           <button
             type="button"
@@ -330,6 +364,8 @@ export default function LoginPage() {
               </div>
             )}
           </>
+        )}
+        </>
         )}
 
         {/* Turnstile widget — mounts ONLY when /health advertises the flag

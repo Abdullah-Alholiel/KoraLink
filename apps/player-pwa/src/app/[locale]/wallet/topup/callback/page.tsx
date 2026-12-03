@@ -45,6 +45,12 @@ function CallbackInner() {
   // P2-276: failure copy varies by the API verify-rejection code — a charged
   // amount/currency mismatch must NOT say "no money was taken".
   const [failedKey, setFailedKey] = useState<string>('wallet.topup.callbackRetry');
+  // t_2b34eebe (owner, 2026-12-03): the failure HEADING also varies by state —
+  // a clean provider decline says "Card declined", the still-confirming
+  // states say "Confirming your payment". The generic failure heading is now
+  // only for states whose body stays a true unknown (charged-declined /
+  // offline / unknown). Body copy (failedKey) is unchanged.
+  const [headingKey, setHeadingKey] = useState<string>('wallet.topup.callbackFailed');
   // P2-379: a retry is offered only when the verify can actually re-run —
   // session ids present (they survive every offline/failed outcome).
   const [canRetry, setCanRetry] = useState(false);
@@ -73,6 +79,7 @@ function CallbackInner() {
       offlineRef.current = true;
       setPhase('failed');
       setFailedKey('wallet.topup.callbackOffline');
+      setHeadingKey('wallet.topup.callbackFailed');
       setCanRetry(true);
       // PR-Agent r3 (observability): offline resolutions on this money-return
       // surface must be visible — every other outcome already tracks.
@@ -92,6 +99,7 @@ function CallbackInner() {
       offlineRef.current = true;
       setPhase('failed');
       setFailedKey('wallet.topup.callbackOffline');
+      setHeadingKey('wallet.topup.callbackFailed');
       setCanRetry(false);
       return;
     }
@@ -109,6 +117,7 @@ function CallbackInner() {
     if (offlineRef.current) {
       offlineRef.current = false;
       setFailedKey('wallet.topup.callbackRetry');
+      setHeadingKey('wallet.topup.callbackFailed');
       setPhase('verifying');
     }
 
@@ -189,6 +198,18 @@ function CallbackInner() {
           // offer "Try another card" instead.
           const messageKey = topupCallbackMessageKey(err);
           setFailedKey(messageKey);
+          // t_2b34eebe: the heading follows the state — a terminal decline
+          // gets "Card declined"; the still-checking mapping ("payment_not_
+          // paid" → checking) gets "Confirming your payment". Every other
+          // failure keeps the generic heading (its body copy is the only
+          // truthful line).
+          setHeadingKey(
+            messageKey === 'wallet.topup.declined'
+              ? 'wallet.topup.headingDeclined'
+              : messageKey === 'wallet.topup.checking'
+                ? 'wallet.topup.headingConfirming'
+                : 'wallet.topup.callbackFailed',
+          );
           setDeclined(isTerminalTopupDecline(err));
           setPhase('failed');
           // PR-Agent r2: carry the mapped bucket into analytics so prod can
@@ -212,6 +233,7 @@ function CallbackInner() {
     startedRef.current = false;
     offlineRef.current = false;
     setFailedKey('wallet.topup.callbackRetry');
+    setHeadingKey('wallet.topup.callbackFailed');
     // t_eadbc741 (D3): a fresh attempt clears the terminal-decline state so
     // the retry affordance re-arms for the new outcome.
     setDeclined(false);
@@ -251,7 +273,11 @@ function CallbackInner() {
             ) : (
               <XCircle className="w-12 h-12 text-red-500 mx-auto" aria-hidden />
             )}
-            <p className="mt-4 text-base font-bold text-brand-black">{t('wallet.topup.callbackFailed')}</p>
+            {/* t_2b34eebe: the failure heading follows the state — a clean
+                provider decline says "Card declined", the still-confirming
+                states say "Confirming your payment"; only true-unknown
+                failures keep the generic heading. Body copy unchanged. */}
+            <p className="mt-4 text-base font-bold text-brand-black">{t(headingKey)}</p>
             <p className="mt-1 text-sm text-gray-500">{t(failedKey)}</p>
             {/* t_eadbc741 (D3): a provider-terminal decline never shows the
                 dead retry button — the verify of that payment cannot succeed.

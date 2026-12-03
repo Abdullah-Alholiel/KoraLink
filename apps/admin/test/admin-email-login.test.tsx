@@ -32,6 +32,7 @@ let calls: FetchCall[] = [];
 /** health: what GET /health advertises; auth: per-URL responder override. */
 function stubFetch(opts: {
   turnstile?: { enabled: boolean; siteKey: string | null };
+  smsEnabled?: boolean;
   respond?: (url: string, init?: RequestInit) => Response | undefined;
 }) {
   calls = [];
@@ -39,7 +40,13 @@ function stubFetch(opts: {
     const url = String(input);
     calls.push({ url, init });
     if (url.includes('/health')) {
-      return jsonResponse({ status: 'ok', turnstile: opts.turnstile });
+      return jsonResponse({
+        status: 'ok',
+        turnstile: opts.turnstile,
+        // t_2b34eebe: the same /health payload carries sms.enabled — the
+        // default-tab decision signal (default true = staging flavor).
+        sms: { enabled: opts.smsEnabled ?? true },
+      });
     }
     const custom = opts.respond?.(url, init);
     if (custom) return custom;
@@ -50,8 +57,10 @@ function stubFetch(opts: {
   return fetchMock;
 }
 
-function renderLogin() {
-  return render(
+/** Render the page and WAIT for the /health signal so the channel skeleton
+ * resolves (t_2b34eebe: tabs/forms do not exist before the decision). */
+async function renderLogin() {
+  render(
     <NextIntlClientProvider
       locale="en"
       messages={en}
@@ -64,6 +73,7 @@ function renderLogin() {
       <LoginPage />
     </NextIntlClientProvider>,
   );
+  await waitForChannelDecided();
 }
 
 // Fresh module import per test so the build-time flag read (module scope)
@@ -91,6 +101,12 @@ async function openEmailTab() {
   fireEvent.click(screen.getByRole('tab', { name: /email/i }));
 }
 
+/** t_2b34eebe: the channel stays UNDECIDED until /health settles — wait for
+ * the skeleton to resolve before interacting with tabs/forms. */
+async function waitForChannelDecided() {
+  await screen.findByRole('tablist');
+}
+
 async function fillAndSendEmail(email = 'admin@company.com') {
   const input = screen.getByLabelText(/email address/i);
   fireEvent.change(input, { target: { value: email } });
@@ -100,9 +116,30 @@ async function fillAndSendEmail(email = 'admin@company.com') {
 }
 
 describe('admin email-code login (t_5b44559a)', () => {
+  it('sms.enabled=false: OPENS on Email (email tab pre-selected, phone form absent)', async () => {
+    stubFetch({ smsEnabled: false });
+    await renderLogin(); // waits for the health decision
+    // t_2b34eebe: the default tab is EMAIL in a no-SMS environment.
+    expect(screen.getByRole('tab', { name: /email/i }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: /phone/i }).getAttribute('aria-selected')).toBe('false');
+    // The email form is live without any tab tap.
+    expect(screen.getByLabelText(/email address/i)).toBeTruthy();
+    // Both tabs remain (admins may have SMS in a future environment).
+    expect(screen.getByRole('tab', { name: /phone/i })).toBeTruthy();
+    // No phone send may fire before a deliberate tab switch.
+    expect(calls.some((c) => c.url.includes('/auth/send-otp'))).toBe(false);
+  });
+
+  it('sms.enabled=true: phone stays the default tab (staging flavor unchanged)', async () => {
+    stubFetch({ smsEnabled: true });
+    await renderLogin();
+    expect(screen.getByRole('tab', { name: /phone/i }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText(/phone number/i)).toBeTruthy();
+  });
+
   it('email tab: sends /auth/email/send-otp with the lowercased address, then verifies with surface ops + responseToken', async () => {
     stubFetch({});
-    renderLogin();
+    await renderLogin();
     await openEmailTab();
     await fillAndSendEmail('  Admin@Company.COM ');
 
@@ -133,7 +170,7 @@ describe('admin email-code login (t_5b44559a)', () => {
 
   it('rejects a malformed email locally without any send call', async () => {
     stubFetch({});
-    renderLogin();
+    await renderLogin();
     await openEmailTab();
     await fillAndSendEmail('not-an-email');
 
@@ -156,7 +193,7 @@ describe('admin email-code login (t_5b44559a)', () => {
             )
           : undefined,
     });
-    renderLogin();
+    await renderLogin();
     await openEmailTab();
     await fillAndSendEmail();
 
@@ -176,6 +213,10 @@ describe('admin email-code login (t_5b44559a)', () => {
 
   it('SMS_UNAVAILABLE (503) on the phone path renders the use-email copy', async () => {
     stubFetch({
+      // t_2b34eebe: the sms:false default-tab decision means the phone path
+      // needs a deliberate Phone-tab switch first (the clamp only re-runs on
+      // a pre-settlement tap).
+      smsEnabled: true,
       respond: (url) =>
         url.includes('/auth/send-otp')
           ? jsonResponse(
@@ -184,7 +225,7 @@ describe('admin email-code login (t_5b44559a)', () => {
             )
           : undefined,
     });
-    renderLogin(); // phone tab is the default channel
+    await renderLogin(); // phone tab is the default channel (sms true)
 
     const phoneInput = screen.getByLabelText(/phone number/i);
     fireEvent.change(phoneInput, { target: { value: '+966500000000' } });
@@ -201,7 +242,7 @@ describe('admin email-code login (t_5b44559a)', () => {
 describe('Turnstile wiring on the admin login (t_5b44559a)', () => {
   it('armed /health: widget mounts and the send stays disabled until a token arrives', async () => {
     stubFetch({ turnstile: { enabled: true, siteKey: 'site-key-x' } });
-    renderLogin();
+    await renderLogin();
     await openEmailTab();
     // Wait for the armed state to land (the /health probe is async) before
     // judging the send guard.
@@ -217,7 +258,7 @@ describe('Turnstile wiring on the admin login (t_5b44559a)', () => {
 
   it('unarmed /health: no widget, send proceeds without a turnstileToken field', async () => {
     stubFetch({ turnstile: { enabled: false, siteKey: null } });
-    renderLogin();
+    await renderLogin();
     await openEmailTab();
     await fillAndSendEmail();
 
@@ -237,11 +278,13 @@ describe('Turnstile wiring on the admin login (t_5b44559a)', () => {
       },
       remove: vi.fn(),
     };
-    renderLogin();
+    await renderLogin();
 
     // Wait for the armed state + widget render (the /health probe is async).
     await screen.findByTestId('turnstile-widget');
 
+    // t_2b34eebe: the health stub answers sms:true (stubFetch default), so
+    // the default channel is Phone.
     // Phone path.
     const phoneInput = screen.getByLabelText(/phone number/i);
     fireEvent.change(phoneInput, { target: { value: '+966500000000' } });
