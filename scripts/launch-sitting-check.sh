@@ -56,11 +56,16 @@ bool_state() { # $1=file $2=key → prints the literal boolean (true/false/EMPTY
 # Output: ENABLED/PAYLOAD-MISSING/UNREACHABLE + siteKey PRESENT/ABSENT.
 prod_turnstile_state() {
   local body
-  body="$(curl -sk -m 8 "${PROD_API_BASE}/health" 2>/dev/null)" || { echo "UNREACHABLE"; return; }
+  # -f: a 5xx/HTML error page must read UNREACHABLE, not "DISABLED" (r2 fix —
+  # curl exits 0 on HTTP errors without it).
+  body="$(curl -sfk -m 8 "${PROD_API_BASE}/health" 2>/dev/null)" || { echo "UNREACHABLE"; return; }
   [ -z "$body" ] && { echo "UNREACHABLE"; return; }
   local en site
   printf '%s' "$body" | grep -q '"enabled":true' && en="ENABLED" || en="DISABLED"
-  if printf '%s' "$body" | grep -q '"siteKey":"[^"]+"'; then site="siteKey=PRESENT"; else site="siteKey=ABSENT"; fi
+  # -E: BRE treats + literally — the plain-grep form could NEVER match a real
+  # site key and reported a false ABSENT (r2 IMPORTANT; Opus verified against
+  # live prod: the key IS present, the check was the bug).
+  if printf '%s' "$body" | grep -qE '"siteKey":"[^"]+"'; then site="siteKey=PRESENT"; else site="siteKey=ABSENT"; fi
   echo "$en $site"
 }
 
@@ -96,7 +101,10 @@ row "TURNSTILE_SECRET_KEY (api)" "$(masked_state "$repo/apps/api/.env" TURNSTILE
 row "TURNSTILE_SITE_KEY (api)" "$(masked_state "$repo/apps/api/.env" TURNSTILE_SITE_KEY)" "PWA receives it via /health (no NEXT_PUBLIC_ name in code)"
 echo
 echo "-- Production-critical infra (PR #335: boot FAILS without redis in prod-like) --"
-row "REDIS_HOST/PORT/PASSWORD (api)" "$(redis_state "$repo/apps/api/.env")" "PASSWORD may be empty (network-internal redis); HOST/PORT must be SET"
+# Policy (r2 minor): REDIS_PASSWORD MUST be set in production (a dedicated prod
+# redis with a password is the required posture — launch-sitting-check shows
+# the same rule). Only the PREFLIGHT's --allow-empty escape hatch can excuse it.
+row "REDIS_HOST/PORT/PASSWORD (api)" "$(redis_state "$repo/apps/api/.env")" "PASSWORD must be SET for the dedicated prod redis (empty = dev posture)"
 echo
 echo "-- Push (O5) --"
 row "VAPID keys (api, web-push)" "$(masked_state "$repo/apps/api/.env" VAPID_PUBLIC_KEY)/$(masked_state "$repo/apps/api/.env" VAPID_PRIVATE_KEY)" "O5 device test pending"
@@ -106,6 +114,10 @@ row "POSTHOG key (pwa build arg)" "$(masked_state "$repo/apps/player-pwa/.env.lo
 echo
 echo "-- Offsite backup (NEW-10; launch condition 5) --"
 row "GH_BACKUP_REPO (offsite.env)" "$(masked_state "$offsite_env" GH_BACKUP_REPO)" "owner repo + age-key escrow; file: $offsite_env (override: OFFSITE_ENV_FILE)"
+echo
+echo "-- Condition 4: legal (O6 lawyer — the multi-day pole) --"
+row "lawyer package on disk" "$( [ -d "$repo/docs/legal/lawyer-package" ] && echo "PRESENT ($(ls "$repo/docs/legal/lawyer-package" | wc -l) files)" || echo MISSING )" "docs/legal/lawyer-package/ (PR #325)"
+row "lawyer engaged" "OWNER-ONLY" "nothing on record; 4-15 business days"
 echo
 echo "-- Staging posture (context) --"
 row "COOKIE_SECURE (api)" "$(bool_state "$repo/apps/api/.env" COOKIE_SECURE)" "D-20261113-08 applied"

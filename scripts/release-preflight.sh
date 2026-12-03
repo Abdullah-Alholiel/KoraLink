@@ -74,7 +74,15 @@ fi
 # (dotenv behavior) — tail -1 after the awk pass.
 env_lookup() { # $1=FILE $2=NAME
   awk -v key="$2=" '
-    index($0, key) == 1 { sub(/^[^=]*=/, ""); val=$0; found=1 }
+    # tolerate an optional "export " prefix and leading whitespace (operator
+    # hand-written env files — r2 minor); the VALUE still starts after the
+    # first "=" and is never evaluated.
+    {
+      line=$0
+      sub(/^[[:space:]]*export[[:space:]]+/, "", line)
+      sub(/^[[:space:]]+/, "", line)
+      if (index(line, key) == 1) { sub(/^[^=]*=/, "", line); val=line; found=1 }
+    }
     END { if (found) print val; else exit 1 }
   ' "$1" | tail -1
 }
@@ -133,7 +141,10 @@ FAIL=0
 for name in "${REQUIRED[@]}"; do
   read_setting "$name"
   if [ "$V_STATE" != "SET" ]; then
-    if is_allow_empty "$name"; then
+    # --allow-empty excuses EMPTY only — an ABSENT name is still a FAIL even
+    # when allowed-empty (the flag promises "may be empty", not "may be
+    # undefined" — r2 minor).
+    if [ "$V_STATE" = "EMPTY" ] && is_allow_empty "$name"; then
       echo "  [ok]      $name=$V_STATE (allowed empty)"
     else
       echo "  [MISSING] $name=$V_STATE"
@@ -150,5 +161,22 @@ if [ "$FAIL" -eq 1 ]; then
   echo "  assertCacheStore) and a reachable database. Fix the env, then re-run."
   exit 1
 fi
+
+# The OTHER path to the PR #335 boot refusal: an explicit CACHE_STORE=memory
+# in a prod-like env FAILS AT BOOT no matter what the REDIS_* values say
+# (resolveCacheStore honors the explicit value; assertCacheStore then throws).
+cs=""
+if [ -n "$ENV_FILE" ]; then
+  cs="$(env_lookup "$ENV_FILE" CACHE_STORE 2>/dev/null)" || cs=""
+else
+  cs="$(printenv CACHE_STORE 2>/dev/null || true)"
+fi
+if [ "$cs" = "memory" ]; then
+  echo "release-preflight: FAIL — CACHE_STORE=memory is a prod-like BOOT REFUSAL"
+  echo "  (PR #335 assertCacheStore: OTP codes/cooldowns would be process-local)."
+  echo "  Unset it (prod-like defaults to redis) or set CACHE_STORE=redis."
+  exit 1
+fi
+
 echo "release-preflight: PASS — all required settings present."
 exit 0

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync, statSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -52,10 +52,51 @@ describe('release-preflight.sh (D-20261203-02)', () => {
     expect(src).toMatch(/DEFAULT_REQUIRED=\(\s*\n\s*REDIS_HOST\s*\n\s*REDIS_PORT\s*\n\s*REDIS_PASSWORD\s*\n\s*DATABASE_URL,?\s*\n\)/);
   });
 
-  it('never echoes a resolved value (names/states only)', () => {
-    // the only value-carrier variable must not reach an echo/printf of itself
-    expect(src).not.toMatch(/echo\s+"?\$val/);
-    expect(src).not.toMatch(/printf\s+'%s\\n'\s+"\$val/);
+  it('never leaks a sentinel value to stdout (BEHAVIORAL: runs the script, greps the output)', () => {
+    // The static no-echo greps are vacuous (the value vars are V_VAL/line, not
+    // $val — r2 review). Behavioral form: run the preflight against a temp env
+    // file whose values carry a unique sentinel; the sentinel must never
+    // appear in stdout/stderr.
+    const os = require('node:os');
+    const sentinel = 'SKsentinel9f3ab';
+    const tmp = join(os.tmpdir(), `preflight-sentinel-${Date.now()}.env`);
+    writeFileSync(
+      tmp,
+      [
+        `DATABASE_URL='postgres://u:${sentinel}@h:5432/db?x=1&y=2'`,
+        `REDIS_HOST=redis-${sentinel}.internal`,
+        `REDIS_PORT="63${sentinel.slice(0, 2)}"`,
+        `REDIS_PASSWORD=`,
+        `CACHE_STORE=memory`,
+      ].join('\n'),
+    );
+    try {
+      const out = execSync(
+        `bash ${join(repoRoot, scriptPath)} --env-file ${tmp} --allow-empty REDIS_PASSWORD 2>&1; true`,
+        { encoding: 'utf8' },
+      );
+      expect(out).not.toContain(sentinel);
+      expect(out).toContain('CACHE_STORE=memory is a prod-like BOOT REFUSAL');
+    } finally {
+      unlinkSync(tmp);
+    }
+  });
+
+  it('allows an explicitly EMPTY secret but still FAILs an ABSENT one', () => {
+    const os = require('node:os');
+    const tmp = join(os.tmpdir(), `preflight-absent-${Date.now()}.env`);
+    writeFileSync(tmp, 'REDIS_HOST=h\nREDIS_PORT=6379\nDATABASE_URL=postgres://x\n');
+    try {
+      // REDIS_PASSWORD ABSENT + --allow-empty → still FAIL (r2: the flag
+      // promises "may be empty", not "may be undefined")
+      const out = execSync(
+        `bash ${join(repoRoot, scriptPath)} --env-file ${tmp} --allow-empty REDIS_PASSWORD 2>&1; true`,
+        { encoding: 'utf8' },
+      );
+      expect(out).toContain('REDIS_PASSWORD=ABSENT');
+    } finally {
+      unlinkSync(tmp);
+    }
   });
 
   it('documents its usage line for the promote-flow precondition', () => {
@@ -118,18 +159,18 @@ describe('launch-sitting-check.sh env-name truth (D-20261203-02)', () => {
       .join('\n');
   });
 
-  it('watches the CANONICAL Moyasar secret name (the only name resolveMoyasarSecretKey reads first)', () => {
-    expect(src).toContain('MOYASAR_SECRET_KEY');
-    expect(src).toContain('MOYASAR_SECRET_KEY_TEST');
+  it('watches the CANONICAL Moyasar secret name (exact code row, not the comment mention)', () => {
+    expect(code).toContain('MOYASAR_SECRET_KEY)');
+    expect(code).toContain('MOYASAR_SECRET_KEY_TEST)');
   });
 
   it('no longer watches the dead MOYASAR_SECRET_KEY_LIVE name', () => {
     expect(code).not.toContain('MOYASAR_SECRET_KEY_LIVE');
   });
 
-  it('watches the real Turnstile names (PWA gets the site key via /health)', () => {
-    expect(src).toContain('TURNSTILE_SECRET_KEY');
-    expect(src).toContain('TURNSTILE_SITE_KEY');
+  it('watches the real Turnstile names (exact code rows)', () => {
+    expect(code).toContain('TURNSTILE_SECRET_KEY)');
+    expect(code).toContain('TURNSTILE_SITE_KEY)');
   });
 
   it('no longer watches the NEXT_PUBLIC_TURNSTILE_SITE_KEY name (no code consumer)', () => {
