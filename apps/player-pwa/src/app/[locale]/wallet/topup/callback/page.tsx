@@ -139,6 +139,9 @@ function CallbackInner() {
       // reconcile sweep, so this copy says "we are still checking" — never a
       // bank-refund claim (nothing is ever auto-refunded; the sweep CREDITS).
       setFailedKey('wallet.topup.callbackRetry');
+      // t_2b34eebe: entry surfaces reset the heading to the generic (unknown
+      // state) — the classifier may override it on a later attempt.
+      setHeadingKey('wallet.topup.callbackFailed');
       setCanRetry(false);
       trackEvent('topup_callback_result', { ok: false, reason: 'missing-context' });
       return;

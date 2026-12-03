@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import en from '@/messages/en.json';
 
@@ -28,6 +28,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 let calls: FetchCall[] = [];
+let healthCalls = 0;
 
 /** health: what GET /health advertises; auth: per-URL responder override. */
 function stubFetch(opts: {
@@ -88,6 +89,7 @@ let LoginPage: React.ComponentType;
 beforeEach(async () => {
   vi.stubEnv('NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR', 'true'); // prod flavor — dev button out of the way
   replace.mockClear();
+  healthCalls = 0;
   LoginPage = await importPage();
 });
 
@@ -128,6 +130,40 @@ describe('admin email-code login (t_5b44559a)', () => {
     expect(screen.getByRole('tab', { name: /phone/i })).toBeTruthy();
     // No phone send may fire before a deliberate tab switch.
     expect(calls.some((c) => c.url.includes('/auth/send-otp'))).toBe(false);
+  });
+
+  it('offline-loaded page: provisional phone default yields to a LATE sms:false probe (PR-Agent r2)', async () => {
+    // The first settlement answers WITHOUT sms (health unreachable → the
+    // offline guard resolves undecided; the page shows phone). When the
+    // connectivity-return probe lands with sms:false, Email must take over.
+    stubFetch({ smsEnabled: false });
+    calls = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push({ url });
+      if (url.includes('/health')) {
+        if (healthCalls === 0) {
+          // First probe: offline guard path (no network) — resolved by the
+          // hook, not this stub. Simulate by making this probe FAIL.
+          healthCalls += 1;
+          throw new TypeError('Failed to fetch (probe 1 unreachable)');
+        }
+        healthCalls += 1;
+        return jsonResponse({ status: 'ok', sms: { enabled: false }, turnstile: { enabled: false, siteKey: null } });
+      }
+      return jsonResponse({ ok: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderLogin();
+    // First settlement failed → undecided fills with phone.
+    await screen.findByRole('tablist');
+    expect(screen.getByRole('tab', { name: /phone/i }).getAttribute('aria-selected')).toBe('true');
+    // The hook's online-event re-probe answers sms:false → Email wins.
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() => expect(screen.getByRole('tab', { name: /email/i }).getAttribute('aria-selected')).toBe('true'));
+    expect(screen.getByLabelText(/email address/i)).toBeTruthy();
   });
 
   it('sms.enabled=true: phone stays the default tab (staging flavor unchanged)', async () => {

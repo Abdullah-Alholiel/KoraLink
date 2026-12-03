@@ -56,23 +56,30 @@ export default function LoginPage() {
   const turnstileStatus = healthSignals.turnstile;
   const turnstileArmed = turnstileStatus?.enabled === true && !!turnstileStatus.siteKey;
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  // The ONE default-tab decision, latched at the FIRST health settlement
-  // (PR-Agent r1): sms.enabled === false → Email — this also clamps a Phone
-  // tap made BEFORE the signal answered (claude-r3 rule: never stranded on a
-  // dead phone tab); every other state → phone. AFTER the decision the tabs
-  // are FREE — a deliberate Phone tap stands (the brief keeps both tabs; its
-  // send path carries the localized use-email error), so the clamp must
-  // never re-run on channel changes.
+  // The default-tab decision (PR-Agent r1+r2):
+  //  - sms.enabled === false ALWAYS clamps to Email — latched at the FIRST
+  //    such settlement (decidedRef) so a deliberate later Phone tap stands
+  //    (the brief keeps both tabs; the clamp never re-runs on channel
+  //    changes). This also clamps a Phone tap made before the signal
+  //    answered (claude-r3 rule: never stranded on a dead phone tab), and
+  //    it re-applies to an offline-loaded page whose FIRST settlement was
+  //    undecided→phone but whose connectivity-return probe then answered
+  //    sms:false (r2: the provisional phone default must not survive).
+  //  - Otherwise (sms true / unreachable / older API): fill the undecided
+  //    default with phone ONCE — today's behavior, never latched, so a
+  //    later sms:false answer can still win.
   const decidedRef = useRef(false);
   useEffect(() => {
-    if (decidedRef.current || !healthSignals.settled) return;
-    decidedRef.current = true;
+    if (!healthSignals.settled) return;
     if (healthSignals.smsEnabled === false) {
-      setChannel('email');
-    } else {
-      setChannel((c) => c ?? 'phone');
+      if (!decidedRef.current) {
+        decidedRef.current = true;
+        setChannel('email');
+      }
+    } else if (!decidedRef.current && channel === null) {
+      setChannel('phone');
     }
-  }, [healthSignals.settled, healthSignals.smsEnabled]);
+  }, [channel, healthSignals.settled, healthSignals.smsEnabled]);
 
   // Surface the "players have no console" redirect reason as a banner.
   useEffect(() => {
