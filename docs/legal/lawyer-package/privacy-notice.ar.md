@@ -2,7 +2,7 @@
 
 The privacy notice as users see it in the app (EN+AR).
 
-*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-11-30.*
+*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-03.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
 
 تشغّل شركة كورا لينك الرياضية («كورا لينك»، «نحن») تطبيق كورا لينك وموقعه لحجز ملاعب البادل وكرة القدم وتنظيم المباريات في المملكة العربية السعودية. توضح هذه السياسة البيانات الشخصية التي نجمعها وأسباب جمعها ومدة الاحتفاظ بها والأطراف التي نشاركها معها والحقوق التي تتمتع بها بموجب نظام حماية البيانات الشخصية السعودي ولائحته التنفيذية. هذه نسخة مسودة أُعدت للمراجعة القانونية وليست استشارة أو سياسة نهائية.
@@ -102,6 +102,8 @@ The privacy notice as users see it in the app (EN+AR).
 الاعتراض: الاعتراض على المعالجة المستندة إلى المصالح المشروعة، وسحب الموافقة في أي وقت للمعالجة القائمة عليها.
 
 عدم الخضوع لقرارات تعتمد كلياً على المعالجة الآلية وتُنتج آثاراً نظامية عليك.
+
+عدم التنازل: لا يجوز التنازل عن الحقوق المقررة نظاماً، وممارسة هذه الحقوق لا تُحمَّل عليك رسوم في الحالات العادية.
 
 ## ٩. نقل البيانات خارج المملكة
 
