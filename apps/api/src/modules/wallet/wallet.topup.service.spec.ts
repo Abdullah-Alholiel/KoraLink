@@ -6,12 +6,19 @@ import {
 } from '@nestjs/common';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import * as Sentry from '@sentry/node';
 import {
   WalletTopupService,
   sarToHalalas,
   WEBHOOK_INTENT_DESC_PREFIX,
 } from './wallet.topup.service';
 import { MoyasarHttpError } from '../../common/moyasar/moyasar.client';
+
+jest.mock('@sentry/node', () => ({
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+}));
+const mockCaptureMessage = Sentry.captureMessage as jest.Mock;
 
 /**
  * P0-2 (run #169) — Moyasar wallet top-up service specs.
@@ -66,6 +73,8 @@ function makeDb(overrides: {
   /** P2-282: rows returned by the in-tx intent flip (empty = lost the race). */
   txUpdateIntentReturning?: unknown[];
   insertThrowsUnique?: boolean;
+  /** t_eadbc741 (D4): result of the resume-claim UPDATE (§1.5 rowCount/count shapes). */
+  claimResult?: { rowCount?: number; count?: number };
 } = {}) {
   const o = {
     intentRows: [INTENT_ROW],
@@ -78,6 +87,7 @@ function makeDb(overrides: {
     txUpdateUserReturning: [{ id: 'user-1', wallet_balance: '150.00' }],
     txUpdateIntentReturning: [{ id: 'intent-1' }],
     insertThrowsUnique: false,
+    claimResult: { rowCount: 1 },
     ...overrides,
   };
 
@@ -149,7 +159,9 @@ function makeDb(overrides: {
         return {
           where: (w: unknown) => {
             capturedUpdateWhereArgs.push(w);
-            return {};
+            // The resume-claim UPDATE's result is awaited and read via the
+            // §1.5 guard (rowCount ?? count) — hand back the configured shape.
+            return o.claimResult;
           },
         };
       },
@@ -210,6 +222,7 @@ const ENV_ON = {
 
 beforeEach(() => {
   mockFetch.mockReset();
+  mockCaptureMessage.mockReset();
 });
 
 describe('sarToHalalas', () => {
@@ -428,6 +441,38 @@ describe('verifyTopup — P2-282 one intent, one payment', () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
+  it('t_eadbc741 (D4): a SECOND paid payment on a credited intent strands NOISILY — Sentry alert fires', async () => {
+    mockFetch.mockResolvedValue({ ...PAID_PAYMENT, id: 'pay_second0987654321' });
+    const db = makeDb({ intentRows: [CREDITED_INTENT] });
+    const svc = makeService(db, ENV_ON);
+    await expect(
+      svc.verifyTopup('user-1', { paymentId: 'pay_second0987654321', intentId: 'intent-1' }),
+    ).rejects.toThrow(/topup_already_credited/);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledWith(
+      'Wallet top-up: second paid payment bound to an already-credited intent',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ intentId: 'intent-1' }),
+        extra: expect.objectContaining({
+          creditedPaymentId: 'pay_test1234567890',
+          refusedPaymentId: 'pay_second0987654321',
+        }),
+      }),
+    );
+  });
+
+  it('the normal replay path stays SILENT (no Sentry noise on the healthy retry)', async () => {
+    mockFetch.mockResolvedValue(PAID_PAYMENT);
+    const db = makeDb({
+      intentRows: [CREDITED_INTENT],
+      txRows: [{ amount: '50.00', user_id: 'user-1', idempotency_key: 'topup:pay_test1234567890' }],
+    });
+    const svc = makeService(db, ENV_ON);
+    await svc.verifyTopup('user-1', { paymentId: 'pay_test1234567890', intentId: 'intent-1' });
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
   it('rolls back and 409s topup_intent_race when the in-tx intent flip matches zero rows', async () => {
     mockFetch.mockResolvedValue(PAID_PAYMENT);
     const db = makeDb({ txUpdateIntentReturning: [] });
@@ -529,27 +574,69 @@ describe('verifyTopup — provider-terminal decline (t_eadbc741 D1)', () => {
 describe('createTopupIntent — resumable intent (t_eadbc741 D4)', () => {
   const dto = { amountSar: 50, idempotencyKey: 'key-1' };
 
-  it('RESUMES the newest pending payment-less same-amount intent — no new row', async () => {
+  it('RESUMES the newest pending payment-less same-amount intent via an ATOMIC CLAIM — no new row', async () => {
     const resumable = { ...INTENT_ROW, created_at: new Date() };
     const db = makeDb({
       intentRows: [], // idempotency-key check misses
       resumableRows: [resumable],
       insertIntentReturning: [{ ...INTENT_ROW }],
+      claimResult: { rowCount: 1 },
     });
     const svc = makeService(db, ENV_ON);
     const res = await svc.createTopupIntent('user-1', dto);
     expect(res.intent.id).toBe('intent-1');
+    expect(res.intent.idempotency_key).toBe('topup-intent:user-1:key-1');
     expect(db.insertCalls).toBe(0);
-    // The predicate renders the exact resume contract (render-level guard,
-    // reconcile-spec pattern): owner + pending + payment-less + same amount.
+    // The claim is a compare-and-swap on the key the session SAW (PR-Agent r1):
+    // UPDATE ... WHERE id = X AND idempotency_key = <observed key>.
+    expect(db.capturedUpdates).toEqual([
+      { idempotency_key: 'topup-intent:user-1:key-1', updated_at: expect.any(Date) },
+    ]);
     const dialect = new PgDialect();
-    const { sql, params } = dialect.sqlToQuery(db.selectWhereArgs[1] as SQL);
-    expect(sql).toContain('"wallet_topup_intents"."user_id" =');
-    expect(sql).toContain('"wallet_topup_intents"."status" =');
-    expect(params).toContain('pending');
-    expect(sql).toContain('"wallet_topup_intents"."payment_id" IS NULL');
-    expect(sql).toContain('"wallet_topup_intents"."amount_halalas" =');
-    expect(sql).toContain('"wallet_topup_intents"."created_at" >=');
+    const { sql, params } = dialect.sqlToQuery(db.capturedUpdateWhereArgs[0] as SQL);
+    expect(sql).toContain('"wallet_topup_intents"."id" =');
+    expect(sql).toContain('"wallet_topup_intents"."idempotency_key" =');
+    expect(params).toContain(resumable.idempotency_key);
+    // The resume contract predicate (render-level guard, reconcile-spec pattern):
+    // owner + pending + payment-less + same amount + age window.
+    const { sql: whereSql, params: whereParams } = dialect.sqlToQuery(db.selectWhereArgs[1] as SQL);
+    expect(whereSql).toContain('"wallet_topup_intents"."user_id" =');
+    expect(whereSql).toContain('"wallet_topup_intents"."status" =');
+    expect(whereParams).toContain('pending');
+    expect(whereSql).toContain('"wallet_topup_intents"."payment_id" IS NULL');
+    expect(whereSql).toContain('"wallet_topup_intents"."amount_halalas" =');
+    expect(whereSql).toContain('"wallet_topup_intents"."created_at" >=');
+  });
+
+  it('LOSER of the claim race falls through and pins a FRESH intent', async () => {
+    const resumable = { ...INTENT_ROW, created_at: new Date() };
+    const db = makeDb({
+      intentRows: [],
+      resumableRows: [resumable],
+      insertIntentReturning: [{ ...INTENT_ROW, id: 'intent-fresh' }],
+      claimResult: { rowCount: 0 }, // another session claimed it mid-flight
+    });
+    const svc = makeService(db, ENV_ON);
+    const res = await svc.createTopupIntent('user-1', dto);
+    expect(res.intent.id).toBe('intent-fresh');
+    expect(db.insertCalls).toBe(1);
+  });
+
+  it('LOSER with the SAME key is served the winner row (unique-violation recovery intact)', async () => {
+    const resumable = { ...INTENT_ROW, created_at: new Date() };
+    const db = makeDb({
+      intentRows: [],
+      resumableRows: [resumable],
+      insertIntentReturning: [{ ...INTENT_ROW }],
+      insertThrowsUnique: true,
+      claimResult: { rowCount: 0 },
+    });
+    const svc = makeService(db, ENV_ON);
+    const res = await svc.createTopupIntent('user-1', dto);
+    // The loser's insert throws 23505 on the SAME key → the existing race
+    // recovery re-selects and serves the winner's row.
+    expect(res.intent.id).toBe('intent-1');
+    expect(res.intent.idempotency_key).toBe('topup-intent:user-1:key-1');
   });
 
   it('pins a FRESH intent when nothing resumable exists (insert fires)', async () => {

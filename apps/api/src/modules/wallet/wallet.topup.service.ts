@@ -18,6 +18,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as Sentry from '@sentry/node';
 import { and, eq, gte, inArray, sql, desc } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
@@ -88,8 +89,10 @@ const SAR_TO_HALALAS = 100;
  * intent pins exactly the amount the player just chose); age bounds the blast
  * radius (same intent only while the attempt is still fresh — an old pending
  * intent from a previous session keeps expiring on the reconcile sweep).
+ * 15 minutes covers repeated form-opens in one sitting (the ops-noise case)
+ * without widening the two-session claim window longer than necessary.
  */
-const RESUMABLE_INTENT_MAX_AGE_MS = 60 * 60 * 1000;
+const RESUMABLE_INTENT_MAX_AGE_MS = 15 * 60 * 1000;
 
 /**
  * Machine prefix of the "3DS still in flight" conflict — the ONE reconcile
@@ -260,7 +263,39 @@ export class WalletTopupService {
       .orderBy(desc(wallet_topup_intents.created_at), desc(wallet_topup_intents.id))
       .limit(1);
     if (resumable) {
-      return { intent: resumable as TopupIntentRow, publishableKey };
+      // PR-Agent r1 IMPORTANT (PR #340): the resume must be an ATOMIC CLAIM.
+      // Two same-user same-amount sessions (an abandoned tab + a fresh one)
+      // can both SELECT this row — resuming it without a claim would let
+      // both bind separate Moyasar payments to one intent, and P2-282 then
+      // strands the second PAID charge (refused topup_already_credited).
+      // Compare-and-swap on the idempotency key: exactly ONE session's
+      // UPDATE matches (WHERE key = the key it saw); the loser matches zero
+      // rows and falls through to a fresh insert below. A same-key
+      // double-submit loser hits the UNIQUE violation on that insert and is
+      // served the winner's row by the existing race recovery underneath.
+      const claimed = await this.db
+        .update(wallet_topup_intents)
+        .set(withTimestamp({ idempotency_key: idempotencyKey }))
+        .where(
+          and(
+            eq(wallet_topup_intents.id, resumable.id),
+            eq(wallet_topup_intents.idempotency_key, resumable.idempotency_key),
+          ),
+        );
+      // §1.5 affected-rows guard: jest mocks return { rowCount }, drizzle over
+      // postgres-js returns a RowList carrying .count.
+      const affected =
+        (claimed as unknown as { rowCount?: number } | undefined)?.rowCount ??
+        (claimed as unknown as { count?: number } | undefined)?.count ??
+        0;
+      if (affected > 0) {
+        return {
+          intent: { ...resumable, idempotency_key: idempotencyKey } as TopupIntentRow,
+          publishableKey,
+        };
+      }
+      // Lost the claim race — another session owns this intent now. Pin a
+      // fresh one (fall through).
     }
 
     try {
@@ -458,6 +493,21 @@ export class WalletTopupService {
     // bound to this intent is refused (never a second, untracked credit).
     if (intent.status === 'credited') {
       if (payment.id !== intent.payment_id) {
+        // t_eadbc741 (D4): with intent reuse, this 409 can now mean a SECOND
+        // paid charge arrived on an intent another session already completed
+        // (two sessions, same amount). The refusal keeps money truth intact
+        // (exactly-once), but the second REAL charge must never strand
+        // silently — alert ops for a PSP-side refund (no Moyasar refund path
+        // exists yet; owner-known gap).
+        Sentry.captureMessage('Wallet top-up: second paid payment bound to an already-credited intent', {
+          level: 'warning',
+          tags: { scope: 'wallet.topup', intentId: intent.id },
+          extra: {
+            creditedPaymentId: intent.payment_id,
+            refusedPaymentId: payment.id,
+            userId,
+          },
+        });
         throw new ConflictException({
           message:
             'topup_already_credited: this top-up was already completed with a different payment — no money was credited',
