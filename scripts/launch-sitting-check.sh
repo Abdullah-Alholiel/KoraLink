@@ -117,11 +117,11 @@ echo "-- Captcha (O7) --"
 row "TURNSTILE_SECRET_KEY (api)" "$(masked_state "$repo/apps/api/.env" TURNSTILE_SECRET_KEY)" "real secret from Cloudflare dashboard (dummy secret = boot refusal in prod)"
 row "TURNSTILE_SITE_KEY (api)" "$(masked_state "$repo/apps/api/.env" TURNSTILE_SITE_KEY)" "PWA receives it via /health (no NEXT_PUBLIC_ name in code)"
 echo
-echo "-- Production-critical infra (PR #335: boot FAILS without redis in prod-like) --"
-# Policy (r2 minor): REDIS_PASSWORD MUST be set in production (a dedicated prod
-# redis with a password is the required posture — launch-sitting-check shows
-# the same rule). Only the PREFLIGHT's --allow-empty escape hatch can excuse it.
-row "REDIS_HOST/PORT/PASSWORD (api)" "$(redis_state "$repo/apps/api/.env")" "PASSWORD must be SET for the dedicated prod redis (empty = dev posture)"
+echo "-- Redis trio in the STAGING api .env (production gate = release-preflight on the REAL prod env) --"
+# r6 label clarity: this row reads the LOCAL staging file, NOT the production
+# Coolify env. The production gate is `release-preflight.sh --env-file
+# <production-api.env>` (promote-flow precondition); this row is context only.
+row "REDIS_HOST/PORT/PASSWORD (staging api)" "$(redis_state "$repo/apps/api/.env")" "staging posture; PROD gate = scripts/release-preflight.sh on the prod env (PASSWORD must be SET in prod)"
 echo
 echo "-- Push (O5) --"
 row "VAPID keys (api, web-push)" "$(masked_state "$repo/apps/api/.env" VAPID_PUBLIC_KEY)/$(masked_state "$repo/apps/api/.env" VAPID_PRIVATE_KEY)" "O5 device test pending"

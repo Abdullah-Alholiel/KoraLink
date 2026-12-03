@@ -165,9 +165,11 @@ prod_probe() { # $1=URL → prints final http_code (000 on total failure)
   # NO -k (r4): the prod hosts carry a real certificate (verified live run
   # #251 — all three probe clean with verification ON); dropping -k means a
   # forged/self-signed answer can no longer silence an outage alarm.
+  # r6: the retry also covers transient 5xx (one 502/503/504 from Traefik or
+  # a Coolify container restart must not alarm on the first sight).
   c="$(curl -s -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
   [ -z "$c" ] && c=000
-  if [ "$c" = "000" ]; then
+  if [ "$c" = "000" ] || [ "$c" = "502" ] || [ "$c" = "503" ] || [ "$c" = "504" ]; then
     sleep 5
     c="$(curl -s -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
     [ -z "$c" ] && c=000
