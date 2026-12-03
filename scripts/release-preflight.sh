@@ -14,7 +14,8 @@
 # Usage:
 #   scripts/release-preflight.sh --env-file /path/to/prod.env [NAME ...]
 #   scripts/release-preflight.sh NAME ...            # checks current process env
-#   scripts/release-preflight.sh --env-file f.env --allow-empty NAME NAME ...
+#   scripts/release-preflight.sh --env-file f.env --allow-empty REDIS_PASSWORD,CACHE_STORE
+#   (--allow-empty takes a COMMA-LIST, repeatable — r10)
 #
 # With no NAMEs, DEFAULT_REQUIRED is checked. Exit codes:
 #   0 = all required names present and non-empty
@@ -41,7 +42,8 @@ DEFAULT_REQUIRED=(
 )
 
 usage() {
-  echo "usage: release-preflight.sh [--env-file FILE] [--allow-empty NAME]... [NAME ...]" >&2
+  echo "usage: release-preflight.sh [--env-file FILE] [--allow-empty NAME[,NAME...]] [NAME ...]" >&2
+  echo "  --allow-empty takes a COMMA-LIST (repeatable) so the positional required-list is never swallowed (r10)." >&2
   exit 2
 }
 
@@ -52,7 +54,15 @@ while [ $# -gt 0 ]; do
       ENV_FILE="$2"; shift 2 ;;
     --allow-empty)
       [ $# -ge 2 ] || usage
-      ALLOW_EMPTY_LIST="$ALLOW_EMPTY_LIST $2"; shift 2 ;;
+      # r10: comma-list (repeatable) — the old "NAME NAME" reading silently
+      # dropped later names from the REQUIRED list (the next bare word became
+      # the only positional). `--allow-empty REDIS_PASSWORD,DATABASE_URL` is
+      # unambiguous with the positional required-list.
+      IFS=',' read -ra _ae_names <<< "$2"
+      for _ae in "${_ae_names[@]}"; do
+        [ -n "$_ae" ] && ALLOW_EMPTY_LIST="$ALLOW_EMPTY_LIST $_ae"
+      done
+      shift 2 ;;
     --help|-h)
       # print the leading comment header only (r8 minor: a fixed line range
       # leaked the first code lines into --help output)
