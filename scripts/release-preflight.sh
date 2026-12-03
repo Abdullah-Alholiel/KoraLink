@@ -165,11 +165,18 @@ fi
 # The OTHER path to the PR #335 boot refusal: an explicit CACHE_STORE=memory
 # in a prod-like env FAILS AT BOOT no matter what the REDIS_* values say
 # (resolveCacheStore honors the explicit value; assertCacheStore then throws).
+# Same quote/CR stripping as read_setting (r3 minor: a quoted CACHE_STORE=
+# "memory" or a CRLF file must not slip past this gate).
 cs=""
 if [ -n "$ENV_FILE" ]; then
-  cs="$(env_lookup "$ENV_FILE" CACHE_STORE 2>/dev/null)" || cs=""
+  if line="$(env_lookup "$ENV_FILE" CACHE_STORE 2>/dev/null)"; then
+    line="${line%$'\r'}"
+    cs="$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
+  fi
 else
   cs="$(printenv CACHE_STORE 2>/dev/null || true)"
+  cs="${cs%$'\r'}"
+  cs="$(printf '%s' "$cs" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
 fi
 if [ "$cs" = "memory" ]; then
   echo "release-preflight: FAIL — CACHE_STORE=memory is a prod-like BOOT REFUSAL"

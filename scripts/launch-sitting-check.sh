@@ -55,17 +55,32 @@ bool_state() { # $1=file $2=key → prints the literal boolean (true/false/EMPTY
 # Live prod /health truth (public endpoint, no tokens): turnstile armed state.
 # Output: ENABLED/PAYLOAD-MISSING/UNREACHABLE + siteKey PRESENT/ABSENT.
 prod_turnstile_state() {
-  local body
+  local body segment
   # -f: a 5xx/HTML error page must read UNREACHABLE, not "DISABLED" (r2 fix —
   # curl exits 0 on HTTP errors without it).
   body="$(curl -sfk -m 8 "${PROD_API_BASE}/health" 2>/dev/null)" || { echo "UNREACHABLE"; return; }
   [ -z "$body" ] && { echo "UNREACHABLE"; return; }
+  # Anchor to the turnstile OBJECT (r3 minor: an unanchored grep would
+  # false-match other flags' "enabled":true — e.g. sms.enabled once SMS turns
+  # on — and report Turnstile ARMED when it is not). Take everything after
+  # "turnstile": and cut at the first }, boundary → exactly the object value.
+  case "$body" in
+    *'"turnstile":'*)
+      segment="${body#*'"turnstile":'}"
+      segment="${segment%%},*}"
+      ;;
+    *) segment="" ;;
+  esac
+  if [ -z "$segment" ]; then
+    echo "DISABLED siteKey=ABSENT"
+    return
+  fi
   local en site
-  printf '%s' "$body" | grep -q '"enabled":true' && en="ENABLED" || en="DISABLED"
+  printf '%s' "$segment" | grep -q '"enabled":true' && en="ENABLED" || en="DISABLED"
   # -E: BRE treats + literally — the plain-grep form could NEVER match a real
   # site key and reported a false ABSENT (r2 IMPORTANT; Opus verified against
   # live prod: the key IS present, the check was the bug).
-  if printf '%s' "$body" | grep -qE '"siteKey":"[^"]+"'; then site="siteKey=PRESENT"; else site="siteKey=ABSENT"; fi
+  if printf '%s' "$segment" | grep -qE '"siteKey":"[^"]+"'; then site="siteKey=PRESENT"; else site="siteKey=ABSENT"; fi
   echo "$en $site"
 }
 

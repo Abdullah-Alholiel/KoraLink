@@ -151,7 +151,11 @@ if [ -z "$PROD_API_TMP" ]; then
   # /dev/null absorbs the body; the optional SHA check is then skipped below.
   PROD_API_TMP="/dev/null"
 fi
-trap 'rm -f "$PROD_API_TMP" 2>/dev/null' EXIT
+# r3 IMPORTANT: the trap must NEVER rm the /dev/null fallback (a root-run cron
+# would unlink the device node system-wide). Track whether we own the file.
+PROD_API_TMP_OURS=1
+[ "$PROD_API_TMP" = "/dev/null" ] && PROD_API_TMP_OURS=0
+trap '[ "$PROD_API_TMP_OURS" = "1" ] && rm -f "$PROD_API_TMP" 2>/dev/null' EXIT
 # r2 "missing for optimal": one retry per prod probe — the first network check
 # in a 5-min cron through sslip/Traefik will occasionally flake; a single
 # 5s-later retry kills the transient FAIL lines without masking a real outage
@@ -168,8 +172,20 @@ prod_probe() { # $1=URL → prints final http_code (000 on total failure)
   printf '%s' "$c"
 }
 
-code="$(curl -sk -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
-[ -z "$code" ] && code=000
+# API probe WITH retry (r3 minor: the primary production check deserves the
+# same transient-flake protection as the other probes; the body file is
+# rewritten on each attempt — only the final body is read for the SHA check).
+api_probe() { # → sets CODE; writes body to $PROD_API_TMP
+  CODE="$(curl -sk -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
+  [ -z "$CODE" ] && CODE=000
+  if [ "$CODE" = "000" ]; then
+    sleep 5
+    CODE="$(curl -sk -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
+    [ -z "$CODE" ] && CODE=000
+  fi
+}
+api_probe
+code="$CODE"
 if [ "$code" = "200" ]; then
   if [ -n "${KORALINK_PROD_SHA:-}" ] && [ "$PROD_API_TMP" != "/dev/null" ]; then
     served="$(grep -o '"commit":"[a-f0-9]\{7,40\}"' "$PROD_API_TMP" 2>/dev/null | cut -d'"' -f4)"
