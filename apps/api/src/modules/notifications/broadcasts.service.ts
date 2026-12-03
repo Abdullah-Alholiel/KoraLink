@@ -162,38 +162,57 @@ export class BroadcastsService {
         ? await this.resolveAllUserIds()
         : await this.resolveVenueRoster(actorId, opts.venueId as string);
 
-    // PER-SENDER rate limit (run #250): @Throttle keys on IP through the
-    // global ThrottlerGuard — behind shared NAT every admin/partner would
-    // share ONE bucket, and a rotating IP bypasses it. The redis counter
-    // `broadcast:rate:<sub>` is the real gate (5/hour, matches the old
-    // advertised limit); fail-CLOSED on cache errors (a rate-limit bypass
-    // must not be silently bought with a cache outage). The controller
-    // @Throttle stays as a coarse IP-level backstop for unauthenticated
-    // floods — its per-sender claim was false.
+    // ATOMIC per-sender rate limit (run #250, PR-Agent r5+r6): the
+    // @Throttle decorator keys on IP through the global ThrottlerGuard —
+    // useless behind shared NAT. This is the REAL gate: Redis INCR (+ a
+    // first-writer EXPIRE) is atomic, so N concurrent sends from ONE
+    // account can never share a stale counter read (the r5 get-then-set
+    // draft allowed exactly that burst). No cache / no raw client / any
+    // cache error = REFUSE (fail-closed — a moderation gate must never be
+    // silently bought with missing infrastructure).
     const RATE_LIMIT = 5;
     const rateKey = `broadcast:rate:${actorId}`;
-    // NO CACHE INJECTED = REFUSE (PR-Agent r5: @Optional() + optional-chaining
-    // silently failed OPEN — an unbuilt CacheModule would have disabled the
-    // moderation gate entirely). Cache errors also refuse.
-    if (!this.cache) {
+    const client = (
+      this.cache?.store as unknown as {
+        client?: {
+          incr(key: string): Promise<number>;
+          expire(key: string, seconds: number): Promise<void>;
+          del(key: string): Promise<void>;
+        };
+      }
+    )?.client;
+    if (!client || typeof client.incr !== 'function') {
       throw new HttpException(
         'Broadcast rate limiter unavailable — send refused (fail-closed).',
         503,
       );
     }
-    const sentLastHour = ((await this.cache.get<number>(rateKey)) ?? 0) as number;
-    if (sentLastHour >= RATE_LIMIT) {
-      throw new HttpException(
-        'Too many broadcasts from this account in the last hour (limit 5).',
-        429,
-      );
-    }
+    let count: number;
     try {
-      await this.cache.set(rateKey, sentLastHour + 1, 3_600_000);
+      count = await client.incr(rateKey);
     } catch (err) {
       throw new HttpException(
         `Broadcast rate limiter unavailable — send refused (fail-closed): ${(err as Error).message}`,
         503,
+      );
+    }
+    if (count === 1) {
+      try {
+        await client.expire(rateKey, 3_600);
+      } catch (err) {
+        // A counter without a TTL would lock the sender out FOREVER after
+        // 5 sends — drop the key and refuse; the next send re-increments.
+        await client.del(rateKey).catch(() => undefined);
+        throw new HttpException(
+          `Broadcast rate limiter unavailable — send refused (fail-closed): ${(err as Error).message}`,
+          503,
+        );
+      }
+    }
+    if (count > RATE_LIMIT) {
+      throw new HttpException(
+        'Too many broadcasts from this account in the last hour (limit 5).',
+        429,
       );
     }
 

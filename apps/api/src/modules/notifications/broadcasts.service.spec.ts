@@ -53,8 +53,13 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
   function makeService(db: unknown, push: { sendDetailed: (ids: string[], payload: unknown) => Promise<{ usersReached: number; deliveredDevices: number; usersSkipped: number; usersFailed: number }> }) {
     const notifications = { sendPushDetailed: push.sendDetailed };
     const cache = {
-      get: async () => 0,
-      set: async () => undefined,
+      store: {
+        client: {
+          incr: async () => 1,
+          expire: async () => undefined,
+          del: async () => undefined,
+        },
+      },
     };
     const recordCalls: Array<Record<string, unknown>> = [];
     const activities = {
@@ -128,28 +133,71 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
     expect(res.usersSkipped).toBe(1);
   });
 
-  it('per-sender rate limit: 6th send within the hour → 429 (fail-closed)', async () => {
+  it('per-sender rate limit: 6th send within the hour → 429 (atomic INCR, fail-closed)', async () => {
     const { db } = makeDb({ allUserIds: ['u1'] });
-    const store = new Map<string, number>();
+    const counters = new Map<string, number>();
     const cache = {
-      get: async (k: string) => store.get(k),
-      set: async (k: string, v: number) => {
-        store.set(k, v);
+      store: {
+        client: {
+          incr: async (k: string) => {
+            const next = (counters.get(k) ?? 0) + 1;
+            counters.set(k, next);
+            return next;
+          },
+          expire: async () => undefined,
+          del: async (k: string) => {
+            counters.delete(k);
+          },
+        },
       },
-    };
-    const { svc } = makeService(db, { sendDetailed: async () => ({ usersReached: 1, deliveredDevices: 1, usersSkipped: 0, usersFailed: 0 }) });
-    // inject the cache via the optional 5th ctor arg
-    const svcWithCache = new (svc.constructor as new (...a: unknown[]) => BroadcastsService)(
-      makeDb({ allUserIds: ['u1'] }).db,
-      { sendPushDetailed: async () => ({ usersReached: 1, deliveredDevices: 1, usersSkipped: 0, usersFailed: 0 }) },
-      { record: async () => ({ activityId: 'act-1', createdAt: new Date('2026-12-02T12:00:00Z') }) },
-      { log: async () => undefined },
+    } as never;
+    const { db: db2 } = makeDb({ allUserIds: ['u1'] });
+    const svcWithCache = new BroadcastsService(
+      db2 as never,
+      { sendPushDetailed: async () => ({ usersReached: 1, deliveredDevices: 1, usersSkipped: 0, usersFailed: 0 }) } as never,
+      { record: async () => ({ activityId: 'act-1', createdAt: new Date('2026-12-02T12:00:00Z') }) } as never,
+      { log: async () => undefined } as never,
       cache,
     );
     for (let i = 0; i < 5; i++) {
       await svcWithCache.sendAdminBroadcast('admin-1', dto);
     }
     await expect(svcWithCache.sendAdminBroadcast('admin-1', dto)).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('concurrent sends share the atomic counter (INCR race pin — r6)', async () => {
+    const counters = new Map<string, number>();
+    const cache = {
+      store: {
+        client: {
+          incr: async (k: string) => {
+            const next = (counters.get(k) ?? 0) + 1;
+            counters.set(k, next);
+            return next;
+          },
+          expire: async () => undefined,
+          del: async (k: string) => {
+            counters.delete(k);
+          },
+        },
+      },
+    } as never;
+    const makeOne = () => {
+      const { db } = makeDb({ allUserIds: ['u1'] });
+      return new BroadcastsService(
+        db as never,
+        { sendPushDetailed: async () => ({ usersReached: 1, deliveredDevices: 1, usersSkipped: 0, usersFailed: 0 }) } as never,
+        { record: async () => ({ activityId: 'act-1', createdAt: new Date('2026-12-02T12:00:00Z') }) } as never,
+        { log: async () => undefined } as never,
+        cache,
+      );
+    };
+    const results = await Promise.allSettled(Array.from({ length: 8 }, () => makeOne().sendAdminBroadcast('admin-1', dto)));
+    const ok = results.filter((r) => r.status === 'fulfilled').length;
+    const rejected = results.filter((r) => r.status === 'rejected').length;
+    expect(ok).toBe(5); // exactly RATE_LIMIT pass — no stale-read duplication
+    expect(rejected).toBe(3);
+    expect(counters.get('broadcast:rate:admin-1')).toBe(8);
   });
 
   it('rate limiter with NO cache injected → 503 REFUSAL, never fail-open (PR-Agent r5 pin)', async () => {
