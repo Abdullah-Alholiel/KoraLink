@@ -58,7 +58,9 @@ prod_turnstile_state() {
   local body segment
   # -f: a 5xx/HTML error page must read UNREACHABLE, not "DISABLED" (r2 fix —
   # curl exits 0 on HTTP errors without it).
-  body="$(curl -sfk -m 8 "${PROD_API_BASE}/health" 2>/dev/null)" || { echo "UNREACHABLE"; return; }
+  # cert-verified (r5 parity with the watchdog): no -k; a forged self-signed
+  # /health payload can no longer fake "Turnstile armed".
+  body="$(curl -sf -m 8 "${PROD_API_BASE}/health" 2>/dev/null)" || { echo "UNREACHABLE"; return; }
   [ -z "$body" ] && { echo "UNREACHABLE"; return; }
   # Anchor to the turnstile OBJECT (r3 minor: an unanchored grep would
   # false-match other flags' "enabled":true — e.g. sms.enabled once SMS turns

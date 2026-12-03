@@ -120,8 +120,12 @@ read_setting() { # $1=NAME
   fi
 }
 
-is_allow_empty() { # $1=NAME
-  printf '%s' " $ALLOW_EMPTY_LIST " | grep -q " $1 "
+is_allow_empty() { # $1=NAME — exact string match (r5: no regex on caller input)
+  local n
+  for n in $ALLOW_EMPTY_LIST; do
+    [ "$n" = "$1" ] && return 0
+  done
+  return 1
 }
 
 if [ $# -gt 0 ]; then
@@ -167,15 +171,18 @@ fi
 # assertCacheStore throws for memory AND any unrecognized token — r4: a typo
 # like "redsi" must fail HERE, not at the prod boot).
 cs=""
+strip_inline_comment() { # $1=value → value with a trailing " # …" comment removed
+  printf '%s' "$1" | sed 's/[[:space:]]*#.*$//'
+}
 if [ -n "$ENV_FILE" ]; then
   if line="$(env_lookup "$ENV_FILE" CACHE_STORE 2>/dev/null)"; then
     line="${line%$'\r'}"
-    cs="$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
+    cs="$(strip_inline_comment "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
   fi
 else
   cs="$(printenv CACHE_STORE 2>/dev/null || true)"
   cs="${cs%$'\r'}"
-  cs="$(printf '%s' "$cs" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
+  cs="$(strip_inline_comment "$cs" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
 fi
 if [ -n "$cs" ] && [ "$cs" != "redis" ]; then
   echo "release-preflight: FAIL — CACHE_STORE='$cs' is not 'redis'; a prod-like boot"

@@ -175,6 +175,19 @@ prod_probe() { # $1=URL → prints final http_code (000 on total failure)
   printf '%s' "$c"
 }
 
+# r5: redirect-following variant with the same one-retry transient protection.
+prod_probe_L() { # $1=URL → prints final http_code (000 on total failure)
+  local url="$1" c
+  c="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+  [ -z "$c" ] && c=000
+  if [ "$c" = "000" ]; then
+    sleep 5
+    c="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+    [ -z "$c" ] && c=000
+  fi
+  printf '%s' "$c"
+}
+
 # API probe WITH retry (r3 minor: the primary production check deserves the
 # same transient-flake protection as the other probes; the body file is
 # rewritten on each attempt — only the final body is read for the SHA check).
@@ -228,10 +241,10 @@ else
   FAIL=1
 fi
 
-code="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_ADMIN" 2>/dev/null || true)"
-[ -z "$code" ] && code=000
-# -L: follow the redirect (r4 — a locale-matcher-style 307→404 regression must
-# alarm, not read as healthy); accept the FINAL code 200, or a bare 200/307.
+code="$(prod_probe_L "$PROD_ADMIN")"
+# -L variant: follow the redirect (r4 — a locale-matcher-style 307→404
+# regression must alarm, not read as healthy); accept the FINAL 200 or a
+# bare 200/307. With the r5 retry so a single admin-host blip can't false-FAIL.
 case "$code" in
   200|307) say "OK prod admin $code" ;;
   *) say "FAIL prod admin got $code (expected 200 or 307) — ${PROD_ADMIN}"; FAIL=1 ;;
