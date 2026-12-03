@@ -153,9 +153,11 @@ if [ -z "$PROD_API_TMP" ]; then
 fi
 # r3 IMPORTANT: the trap must NEVER rm the /dev/null fallback (a root-run cron
 # would unlink the device node system-wide). Track whether we own the file.
+# r7: if/fi (not &&-short-circuit) — a short-circuited test leaves status 1 in
+# the trap, which would override a healthy run's exit 0.
 PROD_API_TMP_OURS=1
 [ "$PROD_API_TMP" = "/dev/null" ] && PROD_API_TMP_OURS=0
-trap '[ "$PROD_API_TMP_OURS" = "1" ] && rm -f "$PROD_API_TMP" 2>/dev/null' EXIT
+trap 'if [ "$PROD_API_TMP_OURS" = "1" ]; then rm -f "$PROD_API_TMP" 2>/dev/null; fi' EXIT
 # r2 "missing for optimal": one retry per prod probe — the first network check
 # in a 5-min cron through sslip/Traefik will occasionally flake; a single
 # 5s-later retry kills the transient FAIL lines without masking a real outage
@@ -177,12 +179,13 @@ prod_probe() { # $1=URL → prints final http_code (000 on total failure)
   printf '%s' "$c"
 }
 
-# r5: redirect-following variant with the same one-retry transient protection.
+# r5: redirect-following variant with the same one-retry transient protection
+# (incl. transient 5xx — r7 parity).
 prod_probe_L() { # $1=URL → prints final http_code (000 on total failure)
   local url="$1" c
   c="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
   [ -z "$c" ] && c=000
-  if [ "$c" = "000" ]; then
+  if [ "$c" = "000" ] || [ "$c" = "502" ] || [ "$c" = "503" ] || [ "$c" = "504" ]; then
     sleep 5
     c="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
     [ -z "$c" ] && c=000
@@ -194,10 +197,12 @@ prod_probe_L() { # $1=URL → prints final http_code (000 on total failure)
 # same transient-flake protection as the other probes; the body file is
 # rewritten on each attempt — only the final body is read for the SHA check).
 api_probe() { # → sets CODE; writes body to $PROD_API_TMP
-  # cert-verified (r4) — same reasoning as prod_probe
+  # cert-verified (r4) — same reasoning as prod_probe; r6/r7: retry covers
+  # transient 5xx too (parity with prod_probe — the PRIMARY check must not
+  # alarm on one Traefik blip).
   CODE="$(curl -s -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
   [ -z "$CODE" ] && CODE=000
-  if [ "$CODE" = "000" ]; then
+  if [ "$CODE" = "000" ] || [ "$CODE" = "502" ] || [ "$CODE" = "503" ] || [ "$CODE" = "504" ]; then
     sleep 5
     CODE="$(curl -s -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
     [ -z "$CODE" ] && CODE=000
