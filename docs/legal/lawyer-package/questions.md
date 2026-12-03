@@ -43,8 +43,8 @@ player money is held as a deposit; every charge is matched by a delivered servic
 **Question.** Does an in-app, non-withdrawable balance held by the platform raise any
 of: (a) a payment-instrument / stored-value classification, (b) a safeguarding or
 segregation obligation, (c) a "payment services" licence trigger under Saudi rules?
-If yes, what must change before launch, and does the current
-sandbox-in-test-only posture (no card payments anywhere in production today) avoid it?
+If yes, what must change before launch, and does the current posture — no card
+payments in production today, sandbox keys only in the test environment — avoid it?
 
 **What we will do with the answer.** Decide whether the wallet needs a different
 disclaimer, a safeguarding arrangement, or a different product shape.
@@ -167,13 +167,14 @@ to the email signup path, or record why the existing position suffices.
 
 **Facts.** The published terms (EN `termsPaymentsBody3`, Arabic twin) currently say
 top-ups "**use the Moyasar sandbox — test money only, nothing real is charged until
-go-live**" (you can read the exact sentence in `terms.en.md` §5 in this package). That
-is true today — production card top-up is switched OFF (`WALLET_TOPUP_ENABLED=false`)
-and no Moyasar keys are installed in production, so production processes no payments
-at all, sandbox or live; only the test environment runs on Moyasar **sandbox** keys,
-and a boot-time guard refuses to start the API if a live secret key is present
-without `MOYASAR_LIVE_ALLOWED=true`. The sentence stays true while this posture
-lasts and becomes **false the day live keys are
+go-live**" (you can read the exact sentence in `terms.en.md` §5 in this package).
+The "nothing real is charged" promise in it is true today. The "use the Moyasar
+sandbox" part describes the test environment only: production card top-up is
+switched OFF (`WALLET_TOPUP_ENABLED=false`) and no Moyasar keys are installed in
+production, so production offers no top-up at all today and processes no payments,
+sandbox or live. A boot-time guard refuses to start the API if a live secret key is
+present without `MOYASAR_LIVE_ALLOWED=true`. The published sentence becomes
+**false the day live keys are
 enabled**. The proposed replacement sentence for a launch with real card payments,
 English and Arabic, is in **`payments-live-wording.md`** in this package, marked
 DRAFT FOR REVIEW, shown next to the current sentence. The owner has not yet decided
@@ -184,7 +185,9 @@ or email address") stays true either way.
 (EN + AR): is it accurate and sufficient for a launch with live Moyasar card
 payments, and does anything else in the "Payments and wallet" section need to change
 at the same time (for example chargebacks, refund timing on live cards, or recurring
-charges)?
+charges)? Second, the published sentence describes a wallet top-up feature that
+production does not offer today (top-up is switched off there): is that acceptable
+for launch, or should the sentence change before launch?
 
 **What we will do with the answer.** Put the approved EN + AR sentences into the
 app's legal message files, re-run `scripts/build-lawyer-package.py`, and ship the
@@ -202,6 +205,6 @@ lawyer knows they are settled and needs no time spent on them.
 | Wallet withdrawals | Deferred past launch; balance is in-app credit only, disclosed in the terms EN+AR | D-20261106-08; built run #240 (PR #312) |
 | Host late-cancel forfeit | Pitch cost forfeited to the venue inside 12h of kick-off; joining players always refunded | D-20261115-04; built run #225 (PR #290) |
 | Player no-show fee | The player's own paid share is debited; reversible exactly if the mark is cleared | D-20261113-10; built run #225 (PR #290) |
-| Payments today | Card top-up is switched OFF in production (`WALLET_TOPUP_ENABLED=false`) and no Moyasar keys are installed there — production processes no payments, sandbox or live; only the test environment uses Moyasar **sandbox** keys; a boot guard throws if a live secret key is present without an explicit override (live-launch wording under review — Q9) | D-20261113-03; built run #240 (PR #312) |
+| Payments today | Card top-up switched OFF in production; no Moyasar keys installed there; sandbox keys only in the test environment; live-key boot guard (details in Q9; live-launch wording under review) | D-20261113-03; built run #240 (PR #312) |
 | Hosting location | Production is inside the Kingdom (Riyadh VPS) since 2026-11-16; copy pinned by a test | PR #318; `p218-legal-truth-pins.test.ts` |
 | Card data | Full card numbers and CVC never touch KoraLink servers (Moyasar-hosted form, tokenised) | `termsPaymentsBody2`; wallet stores payment references only |
