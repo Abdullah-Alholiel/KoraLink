@@ -12,6 +12,21 @@
 - [ ] staging deploy green: `bash scripts/deploy-staging.sh` exit 0, matrix H1/H2/H3/H5/H6 ok
 - [ ] working tree committed and pushed on `staging` (`git status` clean of YOUR work)
 - [ ] CI green on the PR (ci.yml builds + type-checks)
+- [ ] `scripts/release-preflight.sh --env-file <production-api-env>` PASSes on the
+      required-settings set (default: REDIS_HOST, REDIS_PORT, REDIS_PASSWORD,
+      DATABASE_URL). Since PR #335 the API **refuses to boot** in a prod-like
+      runtime without a real redis store (`assertCacheStore`,
+      apps/api/src/common/security/cache-store.ts) — a promote that ships
+      without the REDIS_* names on the production API app boot-fails every
+      Coolify deploy of the release. This preflight catches it before the
+      merge spends anyone's time. Values are never printed.
+- [ ] The production API app runs against a DEDICATED production redis (not the
+      staging redis). Since PR #335 the cache/OTP store is fail-loud in
+      prod-like runtimes: OTP codes, cooldowns, and lockout counters live in
+      redis — a shared staging redis would cross tenant state between
+      environments. Provision the instance, set REDIS_HOST / REDIS_PORT /
+      REDIS_PASSWORD on the production API app (Coolify environment), and
+      include it in the release preflight above.
 - [ ] If migrations ship in this promotion: staging DB has them journaled AND the prod
       migration runbook (`prod-migrations.md`) has been EXECUTED on the PRODUCTION
       DATABASE (Coolify `koralink-prod-pg` container `pueuhjtpfzarvotzbpqtude4`,

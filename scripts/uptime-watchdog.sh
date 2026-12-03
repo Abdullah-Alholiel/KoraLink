@@ -128,6 +128,136 @@ else
   say "OK offsite check disabled (GH_BACKUP_REPO not set — owner step NEW-10)"
 fi
 
+# 6. PRODUCTION health + identity probes (Life-OS worker D-20261203-02, run #251):
+# nothing watched production before this section — a dead prod app only showed
+# up when someone happened to open it. Public probes only (no tokens, names
+# never printed). Expected states: API /health = 200; PWA /en = 200;
+# admin root = 200 or 307 (307 = redirect to /login — Coolify container health
+# checks hit the same route, see promote-flow.md "Health checks").
+# PROD expected SHA (optional): when KORALINK_PROD_SHA is set (exported by the
+# operator after a release), the API body must carry commit == SHA; mismatch
+# logs WARN (old build still serving — Coolify unhealthy-deploy behavior per
+# promote-flow.md), not FAIL, so a mid-deploy window does not false-alarm.
+PROD_API="https://api.145.241.109.213.sslip.io/api/v1/health"
+PROD_PWA="https://app.145.241.109.213.sslip.io/en"
+PROD_PWA_AR="https://app.145.241.109.213.sslip.io/ar"
+PROD_ADMIN="https://admin.145.241.109.213.sslip.io"
+PROD_TMO="${KORALINK_PROD_PROBE_TIMEOUT:-10}"
+# r1-hygiene: mktemp (never a predictable /tmp path — unattended cron, symlink
+# class), trap-cleaned; the API body is only read for the optional SHA check.
+PROD_API_TMP="$(mktemp "${TMPDIR:-/tmp}/uw-prod-api.XXXXXX" 2>/dev/null)" || PROD_API_TMP=""
+if [ -z "$PROD_API_TMP" ]; then
+  # mktemp failure must not garble the probe into a false FAIL (r2 minor):
+  # /dev/null absorbs the body; the optional SHA check is then skipped below.
+  PROD_API_TMP="/dev/null"
+fi
+# r3 IMPORTANT: the trap must NEVER rm the /dev/null fallback (a root-run cron
+# would unlink the device node system-wide). Track whether we own the file.
+# r7: if/fi (not &&-short-circuit) — a short-circuited test leaves status 1 in
+# the trap, which would override a healthy run's exit 0.
+PROD_API_TMP_OURS=1
+[ "$PROD_API_TMP" = "/dev/null" ] && PROD_API_TMP_OURS=0
+trap 'if [ "$PROD_API_TMP_OURS" = "1" ]; then rm -f "$PROD_API_TMP" 2>/dev/null; fi' EXIT
+# r2 "missing for optimal": one retry per prod probe — the first network check
+# in a 5-min cron through sslip/Traefik will occasionally flake; a single
+# 5s-later retry kills the transient FAIL lines without masking a real outage
+# (a dead host fails both attempts).
+prod_probe() { # $1=URL → prints final http_code (000 on total failure)
+  local url="$1" c
+  # NO -k (r4): the prod hosts carry a real certificate (verified live run
+  # #251 — all three probe clean with verification ON); dropping -k means a
+  # forged/self-signed answer can no longer silence an outage alarm.
+  # r6: the retry also covers transient 5xx (one 502/503/504 from Traefik or
+  # a Coolify container restart must not alarm on the first sight).
+  c="$(curl -s -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+  [ -z "$c" ] && c=000
+  if [ "$c" = "000" ] || [ "$c" = "502" ] || [ "$c" = "503" ] || [ "$c" = "504" ]; then
+    sleep 5
+    c="$(curl -s -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+    [ -z "$c" ] && c=000
+  fi
+  printf '%s' "$c"
+}
+
+# r5: redirect-following variant with the same one-retry transient protection
+# (incl. transient 5xx — r7 parity).
+prod_probe_L() { # $1=URL → prints final http_code (000 on total failure)
+  local url="$1" c
+  c="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+  [ -z "$c" ] && c=000
+  if [ "$c" = "000" ] || [ "$c" = "502" ] || [ "$c" = "503" ] || [ "$c" = "504" ]; then
+    sleep 5
+    c="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+    [ -z "$c" ] && c=000
+  fi
+  printf '%s' "$c"
+}
+
+# API probe WITH retry (r3 minor: the primary production check deserves the
+# same transient-flake protection as the other probes; the body file is
+# rewritten on each attempt — only the final body is read for the SHA check).
+api_probe() { # → sets CODE; writes body to $PROD_API_TMP
+  # cert-verified (r4) — same reasoning as prod_probe; r6/r7: retry covers
+  # transient 5xx too (parity with prod_probe — the PRIMARY check must not
+  # alarm on one Traefik blip).
+  CODE="$(curl -s -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
+  [ -z "$CODE" ] && CODE=000
+  if [ "$CODE" = "000" ] || [ "$CODE" = "502" ] || [ "$CODE" = "503" ] || [ "$CODE" = "504" ]; then
+    sleep 5
+    CODE="$(curl -s -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
+    [ -z "$CODE" ] && CODE=000
+  fi
+}
+api_probe
+code="$CODE"
+if [ "$code" = "200" ]; then
+  if [ -n "${KORALINK_PROD_SHA:-}" ] && [ "$PROD_API_TMP" != "/dev/null" ]; then
+    served="$(grep -o '"commit":"[a-f0-9]\{7,40\}"' "$PROD_API_TMP" 2>/dev/null | cut -d'"' -f4)"
+    if [ -z "$served" ]; then
+      say "WARN prod api health 200 but no commit field (build predates identity?)"
+    elif [ -n "$KORALINK_PROD_SHA" ] && case "$served" in "$KORALINK_PROD_SHA"*) true ;; *) false ;; esac; then
+      # prefix match: an operator may export the 7-12 char short SHA; the body
+      # carries the full 40-char commit (r2 minor)
+      say "OK prod api 200 commit matches"
+    else
+      say "WARN prod api serving commit ${served} != expected ${KORALINK_PROD_SHA} (old build still serving — check Coolify app health, then redeploy)"
+    fi
+  else
+    say "OK prod api 200"
+  fi
+else
+  say "FAIL prod api health got $code (expected 200) — ${PROD_API}"
+  FAIL=1
+fi
+
+code="$(prod_probe "$PROD_PWA")"
+if [ "$code" = "200" ]; then
+  say "OK prod pwa 200"
+else
+  say "FAIL prod pwa got $code (expected 200) — ${PROD_PWA}"
+  FAIL=1
+fi
+
+# ar/en parity probe (PR-Agent r1): an Arabic-locale-only regression must alarm
+# even while /en stays 200 (same monitoring parity the staging matrix H-checks keep).
+code="$(prod_probe "$PROD_PWA_AR")"
+if [ "$code" = "200" ]; then
+  say "OK prod pwa-ar 200"
+else
+  say "FAIL prod pwa-ar got $code (expected 200) — ${PROD_PWA_AR}"
+  FAIL=1
+fi
+
+code="$(prod_probe_L "$PROD_ADMIN")"
+# -L variant: follow the redirect (r4 — a locale-matcher-style 307→404
+# regression must alarm, not read as healthy) with the r5/r7 retry.
+# r9: accept the FINAL 200 only — with -L in play a terminating 307 means a
+# redirect loop (curl hit its redirect cap), not a healthy admin; that alarms.
+case "$code" in
+  200) say "OK prod admin 200" ;;
+  *) say "FAIL prod admin got $code (expected final 200 after redirects) — ${PROD_ADMIN}"; FAIL=1 ;;
+esac
+
 if [ "$FAIL" -eq 1 ]; then
   say "=== WATCHDOG: FAILURES DETECTED ==="
   exit 1
