@@ -63,8 +63,6 @@ function makeDb(overrides: {
   intentRows?: unknown[];
   /** Queue of per-select result sets for the intents table (first = pre-insert, later = replays). */
   intentSelectQueue?: unknown[][];
-  /** t_eadbc741 (D4): rows for the newest-resumable-intent select (empty = no resumable intent). */
-  resumableRows?: unknown[];
   txRows?: unknown[];
   balanceRows?: unknown[];
   insertIntentReturning?: unknown[];
@@ -73,13 +71,10 @@ function makeDb(overrides: {
   /** P2-282: rows returned by the in-tx intent flip (empty = lost the race). */
   txUpdateIntentReturning?: unknown[];
   insertThrowsUnique?: boolean;
-  /** t_eadbc741 (D4): result of the resume-claim UPDATE (§1.5 rowCount/count shapes). */
-  claimResult?: { rowCount?: number; count?: number };
 } = {}) {
   const o = {
     intentRows: [INTENT_ROW],
     intentSelectQueue: undefined as unknown[][] | undefined,
-    resumableRows: [] as unknown[],
     txRows: [],
     balanceRows: [{ wallet_balance: '150.00' }],
     insertIntentReturning: [{ ...INTENT_ROW }],
@@ -87,7 +82,6 @@ function makeDb(overrides: {
     txUpdateUserReturning: [{ id: 'user-1', wallet_balance: '150.00' }],
     txUpdateIntentReturning: [{ id: 'intent-1' }],
     insertThrowsUnique: false,
-    claimResult: { rowCount: 1 },
     ...overrides,
   };
 
@@ -99,20 +93,12 @@ function makeDb(overrides: {
       if (o.intentSelectQueue && o.intentSelectQueue.length > 0) {
         return o.intentSelectQueue.shift() ?? [];
       }
-      // t_eadbc741 (D4): in createTopupIntent the FIRST intents select is the
-      // idempotency-key replay check; the SECOND is the resumable-intent
-      // lookup. Later selects (verify/webhook ownership checks are single)
-      // also serve the resumable set so the stub stays forgiving.
-      intentsSelectCount += 1;
-      if (intentsSelectCount >= 2) return o.resumableRows;
       return o.intentRows;
     }
     if ('idempotency_key' in cols) return o.txRows;
     if ('wallet_balance' in cols) return o.balanceRows;
     return [];
   };
-
-  let intentsSelectCount = 0;
 
   /** Direct (non-tx) update().set() payloads — flipIntentFailed assertion surface. */
   const capturedUpdates: unknown[] = [];
@@ -159,9 +145,7 @@ function makeDb(overrides: {
         return {
           where: (w: unknown) => {
             capturedUpdateWhereArgs.push(w);
-            // The resume-claim UPDATE's result is awaited and read via the
-            // §1.5 guard (rowCount ?? count) — hand back the configured shape.
-            return o.claimResult;
+            return {};
           },
         };
       },
@@ -285,8 +269,7 @@ describe('createTopupIntent', () => {
   it('serves the winner row on a unique-violation race (same user)', async () => {
     const db = makeDb({
       intentSelectQueue: [
-        [], // idempotency-key replay check: no prior intent
-        [], // t_eadbc741 (D4): resumable-intent select — nothing to resume
+        [], // idempotency-key check: no prior intent
         [{ ...INTENT_ROW }], // race re-select: the winner's row
       ],
       insertThrowsUnique: true,
@@ -571,119 +554,22 @@ describe('verifyTopup — provider-terminal decline (t_eadbc741 D1)', () => {
   });
 });
 
-describe('createTopupIntent — resumable intent (t_eadbc741 D4)', () => {
+describe('createTopupIntent — t_eadbc741 (D4) decision record', () => {
   const dto = { amountSar: 50, idempotencyKey: 'key-1' };
 
-  it('RESUMES the newest pending payment-less same-amount intent via an ATOMIC CLAIM — no new row', async () => {
-    const resumable = { ...INTENT_ROW, created_at: new Date() };
+  it('pins a FRESH intent per form-open (the D4 resume was REVERTED — see the service comment)', async () => {
+    // PR-Agent r3 (PR #340): no claim mechanism without a reservation STATE
+    // closes the two-tab window; the second real charge would strand — a
+    // worse money outcome than the ops noise. Fresh-intent-per-open is the
+    // exactly-once topology; this spec pins that the revert held.
     const db = makeDb({
       intentRows: [], // idempotency-key check misses
-      resumableRows: [resumable],
       insertIntentReturning: [{ ...INTENT_ROW }],
-      claimResult: { rowCount: 1 },
-    });
-    const svc = makeService(db, ENV_ON);
-    const res = await svc.createTopupIntent('user-1', dto);
-    expect(res.intent.id).toBe('intent-1');
-    expect(res.intent.idempotency_key).toBe('topup-intent:user-1:key-1');
-    expect(db.insertCalls).toBe(0);
-    // The claim is a compare-and-swap on the key the session SAW (PR-Agent r1):
-    // UPDATE ... WHERE id = X AND idempotency_key = <observed key>.
-    expect(db.capturedUpdates).toEqual([
-      { idempotency_key: 'topup-intent:user-1:key-1', updated_at: expect.any(Date) },
-    ]);
-    const dialect = new PgDialect();
-    const { sql, params } = dialect.sqlToQuery(db.capturedUpdateWhereArgs[0] as SQL);
-    expect(sql).toContain('"wallet_topup_intents"."id" =');
-    expect(sql).toContain('"wallet_topup_intents"."idempotency_key" =');
-    expect(params).toContain(resumable.idempotency_key);
-    // The resume contract predicate (render-level guard, reconcile-spec pattern):
-    // owner + pending + payment-less + same amount + age window.
-    const { sql: whereSql, params: whereParams } = dialect.sqlToQuery(db.selectWhereArgs[1] as SQL);
-    expect(whereSql).toContain('"wallet_topup_intents"."user_id" =');
-    expect(whereSql).toContain('"wallet_topup_intents"."status" =');
-    expect(whereParams).toContain('pending');
-    expect(whereSql).toContain('"wallet_topup_intents"."payment_id" IS NULL');
-    expect(whereSql).toContain('"wallet_topup_intents"."amount_halalas" =');
-    expect(whereSql).toContain('"wallet_topup_intents"."created_at" >=');
-  });
-
-  it('LOSER of the claim race falls through and pins a FRESH intent', async () => {
-    const resumable = { ...INTENT_ROW, created_at: new Date() };
-    const db = makeDb({
-      intentRows: [],
-      resumableRows: [resumable],
-      insertIntentReturning: [{ ...INTENT_ROW, id: 'intent-fresh' }],
-      claimResult: { rowCount: 0 }, // another session claimed it mid-flight
-    });
-    const svc = makeService(db, ENV_ON);
-    const res = await svc.createTopupIntent('user-1', dto);
-    expect(res.intent.id).toBe('intent-fresh');
-    expect(db.insertCalls).toBe(1);
-  });
-
-  it('PR-Agent r2: a 23505 on the CLAIM itself falls through (no 500) and pins a fresh intent', async () => {
-    const resumable = { ...INTENT_ROW, created_at: new Date() };
-    const db2 = makeDb({
-      intentRows: [],
-      resumableRows: [resumable],
-      insertIntentReturning: [{ ...INTENT_ROW, id: 'intent-fresh' }],
-      claimResult: { rowCount: 1 },
-    });
-    const claimErr = new Error('unique violation') as Error & { code: string; constraint: string };
-    claimErr.code = '23505';
-    claimErr.constraint = 'wallet_topup_intents_idempotency_key_unique';
-    const originalUpdate = (db2 as { update: () => unknown }).update;
-    let updateCalls = 0;
-    (db2 as { update: () => unknown }).update = () => {
-      updateCalls += 1;
-      if (updateCalls === 1) throw claimErr; // the claim UPDATE 23505s (concurrent same-key session won)
-      return originalUpdate();
-    };
-    const svc2 = makeService(db2, ENV_ON);
-    const res2 = await svc2.createTopupIntent('user-1', dto);
-    expect(res2.intent.id).toBe('intent-fresh'); // fresh pin, no 500
-    expect(db2.insertCalls).toBe(1);
-  });
-
-  it('LOSER with the SAME key is served the winner row (unique-violation recovery intact)', async () => {
-    const resumable = { ...INTENT_ROW, created_at: new Date() };
-    const db = makeDb({
-      intentRows: [],
-      resumableRows: [resumable],
-      insertIntentReturning: [{ ...INTENT_ROW }],
-      insertThrowsUnique: true,
-      claimResult: { rowCount: 0 },
-    });
-    const svc = makeService(db, ENV_ON);
-    const res = await svc.createTopupIntent('user-1', dto);
-    // The loser's insert throws 23505 on the SAME key → the existing race
-    // recovery re-selects and serves the winner's row.
-    expect(res.intent.id).toBe('intent-1');
-    expect(res.intent.idempotency_key).toBe('topup-intent:user-1:key-1');
-  });
-
-  it('pins a FRESH intent when nothing resumable exists (insert fires)', async () => {
-    const db = makeDb({
-      intentRows: [],
-      resumableRows: [],
     });
     const svc = makeService(db, ENV_ON);
     const res = await svc.createTopupIntent('user-1', dto);
     expect(res.intent.status).toBe('pending');
     expect(db.insertCalls).toBe(1);
-  });
-
-  it('does NOT resume a paid-bound intent (payment_id IS NULL guard)', async () => {
-    const db = makeDb({
-      intentRows: [],
-      resumableRows: [], // real DB excludes paid-bound rows via the predicate
-    });
-    const svc = makeService(db, ENV_ON);
-    const res = await svc.createTopupIntent('user-1', dto);
-    expect(res.intent.id).toBe('intent-1'); // freshly pinned
-    expect(db.insertCalls).toBe(1);
-    expect(db.selectWhereArgs.length).toBeGreaterThanOrEqual(2);
   });
 });
 

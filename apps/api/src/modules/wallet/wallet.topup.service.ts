@@ -19,7 +19,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as Sentry from '@sentry/node';
-import { and, eq, gte, inArray, sql, desc } from 'drizzle-orm';
+import { and, eq, inArray, sql, desc } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import * as schema from '../../database/schema';
@@ -81,18 +81,6 @@ export interface LatestTopupIntent {
 }
 
 const SAR_TO_HALALAS = 100;
-
-/**
- * t_eadbc741 (D4): a pending, payment-less intent of the SAME amount younger
- * than this window is RESUMED by createTopupIntent instead of pinning a fresh
- * row per form-open. Amount equality is the safety property (the resumed
- * intent pins exactly the amount the player just chose); age bounds the blast
- * radius (same intent only while the attempt is still fresh — an old pending
- * intent from a previous session keeps expiring on the reconcile sweep).
- * 15 minutes covers repeated form-opens in one sitting (the ops-noise case)
- * without widening the two-session claim window longer than necessary.
- */
-const RESUMABLE_INTENT_MAX_AGE_MS = 15 * 60 * 1000;
 
 /**
  * Machine prefix of the "3DS still in flight" conflict — the ONE reconcile
@@ -245,71 +233,21 @@ export class WalletTopupService {
       return { intent: existing as TopupIntentRow, publishableKey };
     }
 
-    // t_eadbc741 (D4): reusing the newest resumable intent instead of pinning
-    // a fresh row per form-open. See RESUMABLE_INTENT_MAX_AGE_MS above.
-    const resumeCutoff = new Date(Date.now() - RESUMABLE_INTENT_MAX_AGE_MS);
-    const [resumable] = await this.db
-      .select()
-      .from(wallet_topup_intents)
-      .where(
-        and(
-          eq(wallet_topup_intents.user_id, userId),
-          eq(wallet_topup_intents.status, 'pending'),
-          sql`${wallet_topup_intents.payment_id} IS NULL`,
-          eq(wallet_topup_intents.amount_halalas, amountHalalas),
-          gte(wallet_topup_intents.created_at, resumeCutoff),
-        ),
-      )
-      .orderBy(desc(wallet_topup_intents.created_at), desc(wallet_topup_intents.id))
-      .limit(1);
-    if (resumable) {
-      // PR-Agent r1 IMPORTANT (PR #340): the resume must be an ATOMIC CLAIM.
-      // Two same-user same-amount sessions (an abandoned tab + a fresh one)
-      // can both SELECT this row — resuming it without a claim would let
-      // both bind separate Moyasar payments to one intent, and P2-282 then
-      // strands the second PAID charge (refused topup_already_credited).
-      // Compare-and-swap on the idempotency key: exactly ONE session's
-      // UPDATE matches (WHERE key = the key it saw); the loser matches zero
-      // rows and falls through to a fresh insert below. A same-key
-      // double-submit loser hits the UNIQUE violation on that insert and is
-      // served the winner's row by the existing race recovery underneath.
-      // PR-Agent r2: the claim itself can also LOSE with a 23505 (a concurrent
-      // same-key session committed another intent carrying OUR key between
-      // this request's select and its claim) — that must fall through to the
-      // insert path (whose recovery serves the winner), never surface as a 500.
-      let claimed: unknown;
-      try {
-        claimed = await this.db
-          .update(wallet_topup_intents)
-          .set(withTimestamp({ idempotency_key: idempotencyKey }))
-          .where(
-            and(
-              eq(wallet_topup_intents.id, resumable.id),
-              eq(wallet_topup_intents.idempotency_key, resumable.idempotency_key),
-            ),
-          );
-      } catch (err) {
-        if (isUniqueViolation(err, 'wallet_topup_intents_idempotency_key_unique')) {
-          claimed = { rowCount: 0 };
-        } else {
-          throw err;
-        }
-      }
-      // §1.5 affected-rows guard: jest mocks return { rowCount }, drizzle over
-      // postgres-js returns a RowList carrying .count.
-      const affected =
-        (claimed as unknown as { rowCount?: number } | undefined)?.rowCount ??
-        (claimed as unknown as { count?: number } | undefined)?.count ??
-        0;
-      if (affected > 0) {
-        return {
-          intent: { ...resumable, idempotency_key: idempotencyKey } as TopupIntentRow,
-          publishableKey,
-        };
-      }
-      // Lost the claim race — another session owns this intent now. Pin a
-      // fresh one (fall through).
-    }
+    // t_eadbc741 (D4): the planned intent-RESUME (reuse the newest pending
+    // payment-less same-amount intent to cut form-open row noise) was
+    // BUILT and then REVERTED during PR #340 review. Three rounds of review
+    // (PR-Agent r1/r2/r3) proved no claim mechanism without a reservation
+    // STATE can close the two-tab window: a later session legitimately
+    // re-reads (and re-claims) the still-pending payment-less intent while
+    // the first session's payment is mid-3DS, so the second real charge can
+    // strand uncredited — a worse money outcome than the ops noise D4
+    // targets. The owner brief gates D4 on "only if it is small and safe":
+    // full closure needs an intent-reservation state machine (schema change
+    // + every consumer: verify, webhook, reconcile, expiry, banner) — NOT
+    // DONE here, listed in the card's return packet. Every form-open still
+    // pins a fresh intent (the topology the exactly-once machinery was
+    // designed around); a second paid payment on a credited intent remains
+    // impossible by construction and alerts loudly if it ever appears.
 
     try {
       const [intent] = await this.db
