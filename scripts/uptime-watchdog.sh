@@ -162,11 +162,14 @@ trap '[ "$PROD_API_TMP_OURS" = "1" ] && rm -f "$PROD_API_TMP" 2>/dev/null' EXIT
 # (a dead host fails both attempts).
 prod_probe() { # $1=URL → prints final http_code (000 on total failure)
   local url="$1" c
-  c="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+  # NO -k (r4): the prod hosts carry a real certificate (verified live run
+  # #251 — all three probe clean with verification ON); dropping -k means a
+  # forged/self-signed answer can no longer silence an outage alarm.
+  c="$(curl -s -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
   [ -z "$c" ] && c=000
   if [ "$c" = "000" ]; then
     sleep 5
-    c="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
+    c="$(curl -s -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || true)"
     [ -z "$c" ] && c=000
   fi
   printf '%s' "$c"
@@ -176,11 +179,12 @@ prod_probe() { # $1=URL → prints final http_code (000 on total failure)
 # same transient-flake protection as the other probes; the body file is
 # rewritten on each attempt — only the final body is read for the SHA check).
 api_probe() { # → sets CODE; writes body to $PROD_API_TMP
-  CODE="$(curl -sk -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
+  # cert-verified (r4) — same reasoning as prod_probe
+  CODE="$(curl -s -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
   [ -z "$CODE" ] && CODE=000
   if [ "$CODE" = "000" ]; then
     sleep 5
-    CODE="$(curl -sk -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
+    CODE="$(curl -s -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
     [ -z "$CODE" ] && CODE=000
   fi
 }
@@ -224,7 +228,10 @@ else
   FAIL=1
 fi
 
-code="$(prod_probe "$PROD_ADMIN")"
+code="$(curl -s -L -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_ADMIN" 2>/dev/null || true)"
+[ -z "$code" ] && code=000
+# -L: follow the redirect (r4 — a locale-matcher-style 307→404 regression must
+# alarm, not read as healthy); accept the FINAL code 200, or a bare 200/307.
 case "$code" in
   200|307) say "OK prod admin $code" ;;
   *) say "FAIL prod admin got $code (expected 200 or 307) — ${PROD_ADMIN}"; FAIL=1 ;;

@@ -162,11 +162,10 @@ if [ "$FAIL" -eq 1 ]; then
   exit 1
 fi
 
-# The OTHER path to the PR #335 boot refusal: an explicit CACHE_STORE=memory
-# in a prod-like env FAILS AT BOOT no matter what the REDIS_* values say
-# (resolveCacheStore honors the explicit value; assertCacheStore then throws).
-# Same quote/CR stripping as read_setting (r3 minor: a quoted CACHE_STORE=
-# "memory" or a CRLF file must not slip past this gate).
+# The OTHER path to the PR #335 boot refusal: an explicit CACHE_STORE that is
+# NOT 'redis' fails the prod-like boot (resolveCacheStore: explicit value wins;
+# assertCacheStore throws for memory AND any unrecognized token — r4: a typo
+# like "redsi" must fail HERE, not at the prod boot).
 cs=""
 if [ -n "$ENV_FILE" ]; then
   if line="$(env_lookup "$ENV_FILE" CACHE_STORE 2>/dev/null)"; then
@@ -178,10 +177,11 @@ else
   cs="${cs%$'\r'}"
   cs="$(printf '%s' "$cs" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//; s/^'"'"'//; s/'"'"'$//')"
 fi
-if [ "$cs" = "memory" ]; then
-  echo "release-preflight: FAIL — CACHE_STORE=memory is a prod-like BOOT REFUSAL"
-  echo "  (PR #335 assertCacheStore: OTP codes/cooldowns would be process-local)."
-  echo "  Unset it (prod-like defaults to redis) or set CACHE_STORE=redis."
+if [ -n "$cs" ] && [ "$cs" != "redis" ]; then
+  echo "release-preflight: FAIL — CACHE_STORE='$cs' is not 'redis'; a prod-like boot"
+  echo "  REFUSES non-redis stores (PR #335 assertCacheStore: memory or a typo"
+  echo "  like 'redsi' both throw). Unset it (prod-like defaults to redis) or"
+  echo "  set CACHE_STORE=redis."
   exit 1
 fi
 

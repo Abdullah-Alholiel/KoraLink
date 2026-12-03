@@ -76,7 +76,7 @@ describe('release-preflight.sh (D-20261203-02)', () => {
         { encoding: 'utf8' },
       );
       expect(out).not.toContain(sentinel);
-      expect(out).toContain('CACHE_STORE=memory is a prod-like BOOT REFUSAL');
+      expect(out).toContain("is not 'redis'; a prod-like boot");
     } finally {
       unlinkSync(tmp);
     }
