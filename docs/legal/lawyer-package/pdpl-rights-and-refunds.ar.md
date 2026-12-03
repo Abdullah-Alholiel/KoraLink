@@ -1,6 +1,6 @@
 # KoraLink — PDPL rights, refund and no-show extracts (AR)
 
-*Extracted verbatim from `apps/player-pwa/src/messages/ar.json` (the `legal` namespace) on 2026-11-30.*
+*Extracted verbatim from `apps/player-pwa/src/messages/ar.json` (the `legal` namespace) on 2026-12-03.*
 *This is a COPY of the product text — edit the app message files and re-run `scripts/build-lawyer-package.py` to refresh.*
 
 ## Part A — PDPL data rights, complaints, contact, children, lawful basis, breach
@@ -22,6 +22,8 @@
 الاعتراض: الاعتراض على المعالجة المستندة إلى المصالح المشروعة، وسحب الموافقة في أي وقت للمعالجة القائمة عليها.
 
 عدم الخضوع لقرارات تعتمد كلياً على المعالجة الآلية وتُنتج آثاراً نظامية عليك.
+
+عدم التنازل: لا يجوز التنازل عن الحقوق المقررة نظاماً، وممارسة هذه الحقوق لا تُحمَّل عليك رسوم في الحالات العادية.
 
 ### ١٥. الشكوى لدى الجهة المختصة
 

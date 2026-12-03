@@ -1,13 +1,14 @@
 # KoraLink — Questions for the Lawyer
 
-*Prepared by the engineering team, 2026-11-30 (factory run #245).*
+*Prepared by the engineering team, 2026-11-30 (factory run #245); refreshed 2026-12-03
+(kanban card t_1d638d90).*
 *These are the questions engineering cannot answer on its own. Facts are in
 `lawyer-brief.md` and `processors-and-transfers.md`; the product copy is in the
 four exported `*.md` files.*
 
 Each question states the engineering position, what we need ruled on, and what we
-will do with the answer. **Q1–Q3 are on the critical path** for the Saudi launch;
-Q4–Q6 are needed before launch; Q7–Q8 can follow shortly after.
+will do with the answer. **Q1–Q3 and Q9 are on the critical path** for the Saudi
+launch; Q4–Q7 are needed before launch; Q8 can follow shortly after.
 
 ---
 
@@ -122,19 +123,24 @@ processor clauses, and possibly name the push provider in the copy.
 
 ---
 
-## Q7 — Offsite encrypted backup outside the Kingdom 🟡 short after launch
+## Q7 — Offsite encrypted backup outside the Kingdom 🟠 needed before launch (transfer ALREADY happening)
 
-**Facts.** Nightly encrypted database dumps (age/X25519) are planned to be pushed to a
-**private GitHub repository outside the Kingdom** (owner action NEW-10; the repo and
-the age-key escrow are still owner steps and are **not** done). The dump contains the
-whole user database. Local backups stay inside the Kingdom.
+**Facts.** Nightly encrypted database dumps (age/X25519) are **already being pushed to a
+private GitHub repository outside the Kingdom — live since 2026-12-02** (nightly at 04:00
+UTC via `koralink-offsite.service`; each push is decrypted and byte-verified against the
+source dump before it is considered done; the private encryption key is held with the
+owner). The dump contains the whole user database. Local backups stay inside the Kingdom.
+The earlier plan wording ("owner action NEW-10 still open") is obsolete — the transfer
+**already happens every night**, so this is no longer a future decision.
 
 **Question.** Is storing an encrypted full-database copy on a non-Saudi platform
 acceptable, and does it need its own transfer basis distinct from the processor
-transfers in Q6? Should the backup stay in the Kingdom instead?
+transfers in Q6? Should the backup stay in the Kingdom instead? If it must stop or
+move, how quickly must the existing offsite copies be removed?
 
-**What we will do with the answer.** Keep NEW-10 blocked until answered, or adjust the
-backup target (e.g. a Kingdom-hosted object store) and change the backup scripts.
+**What we will do with the answer.** If ruled unacceptable, engineering switches the
+backup target (e.g. a Kingdom-hosted object store), stops the nightly push, and removes
+the offsite copies; otherwise we document the transfer basis in the transfer record.
 
 ---
 
@@ -155,6 +161,31 @@ to the email signup path, or record why the existing position suffices.
 
 ---
 
+## Q9 — Terms wording for a launch with LIVE card payments 🔴 critical path
+
+**Facts.** The published terms (EN `termsPaymentsBody3`, Arabic twin) currently say
+top-ups "**use the Moyasar sandbox — test money only, nothing real is charged until
+go-live**" (you can read the exact sentence in `terms.en.md` §5 in this package). That
+is true today — production still runs Moyasar **sandbox** keys and a boot guard blocks
+a live key from running accidentally — but it becomes **false the day live keys are
+enabled**. The proposed replacement sentence for a launch with real card payments,
+English and Arabic, is in **`payments-live-wording.md`** in this package, marked
+DRAFT FOR REVIEW, shown next to the current sentence. The owner has not yet decided
+whether launch is email-only or adds Unifonic SMS; the account copy ("a phone number
+or email address") stays true either way.
+
+**Question.** Review the proposed replacement wording in `payments-live-wording.md`
+(EN + AR): is it accurate and sufficient for a launch with live Moyasar card
+payments, and does anything else in the "Payments and wallet" section need to change
+at the same time (for example chargebacks, refund timing on live cards, or recurring
+charges)?
+
+**What we will do with the answer.** Put the approved EN + AR sentences into the
+app's legal message files, re-run `scripts/build-lawyer-package.py`, and ship the
+wording with the live-key cutover.
+
+---
+
 ## Appendix — what is NOT a question (engineering has already decided)
 
 These were owner decisions or shipped engineering facts; they are listed so the
@@ -165,6 +196,6 @@ lawyer knows they are settled and needs no time spent on them.
 | Wallet withdrawals | Deferred past launch; balance is in-app credit only, disclosed in the terms EN+AR | D-20261106-08; built run #240 (PR #312) |
 | Host late-cancel forfeit | Pitch cost forfeited to the venue inside 12h of kick-off; joining players always refunded | D-20261115-04; built run #225 (PR #290) |
 | Player no-show fee | The player's own paid share is debited; reversible exactly if the mark is cleared | D-20261113-10; built run #225 (PR #290) |
-| Sandbox payments | Only Moyasar **sandbox** keys are used; a boot guard throws if a live secret key is present without an explicit override | D-20261113-03; built run #240 (PR #312) |
+| Sandbox payments | Only Moyasar **sandbox** keys are used; a boot guard throws if a live secret key is present without an explicit override (live-launch wording under review — Q9) | D-20261113-03; built run #240 (PR #312) |
 | Hosting location | Production is inside the Kingdom (Riyadh VPS) since 2026-11-16; copy pinned by a test | PR #318; `p218-legal-truth-pins.test.ts` |
 | Card data | Full card numbers and CVC never touch KoraLink servers (Moyasar-hosted form, tokenised) | `termsPaymentsBody2`; wallet stores payment references only |
