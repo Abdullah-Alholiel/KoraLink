@@ -297,11 +297,20 @@ export default function LoginPage() {
             </div>
 
             {/* ── Content ───────────────────────────── */}
-            {/* pointer-events-none: this block's -mt-16 pulls it OVER the
-                header row, silently intercepting taps on the header buttons
-                (the language toggle never received the click — incident
-                2026-09-11). Interactive children re-enable hit-testing. */}
-            <div className="flex-1 flex flex-col items-center justify-center -mt-16 pointer-events-none [&_a]:pointer-events-auto [&_input]:pointer-events-auto [&_button]:pointer-events-auto">
+            {/* t_2b34eebe (owner, 2026-12-03): this block NO LONGER carries
+                -mt-16. The old optical lift pulled the centered content OVER
+                the header row; on short screens (375x548) there is no free
+                space to center in, so the lift landed the heading under the
+                language toggle instead of letting the page scroll. The block
+                is now a plain flex child: content always starts below the
+                header and the (auth) scroll-container scrolls when tall.
+                pointer-events-none stays as belt-and-braces for the
+                OfflineBanner/restore edges — interactive children re-enable
+                hit-testing (incident 2026-09-11 guard). */}
+            <div
+                data-testid="login-content"
+                className="flex-1 flex flex-col items-center justify-center pointer-events-none [&_a]:pointer-events-auto [&_input]:pointer-events-auto [&_button]:pointer-events-auto"
+            >
                 {/* P0-6 (run #30): restore banner when the user soft-deleted
                     on profile and the restore token is still valid. Tap →
                     fetcher falls back to the PDPL restore-token Bearer. */}

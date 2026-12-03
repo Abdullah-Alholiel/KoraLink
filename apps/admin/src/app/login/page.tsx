@@ -2,12 +2,12 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Activity, Loader2, Mail, Phone, ShieldAlert } from 'lucide-react';
 import { api, apiErrorToMessage, defaultRoute, setToken } from '@/lib/api';
 import { useOnline } from '@/lib/use-online';
-import { useTurnstileEnabled } from '@/lib/use-turnstile-enabled';
+import { useHealthSignals } from '@/lib/use-health-signals';
 import { Turnstile } from '@/components/auth/Turnstile';
 
 // Card 3 (post-cutover brief 2026-11-29): the dev-login shortcut is gated by
@@ -31,7 +31,10 @@ export default function LoginPage() {
   const locale = useLocale();
   const router = useRouter();
   const online = useOnline();
-  const [channel, setChannel] = useState<LoginChannel>('phone');
+  // t_2b34eebe: the default tab is UNDECIDED (null) until the /health signal
+  // settles — the same no-flash contract as the player login (t_73b5b0dd).
+  // A no-SMS environment must never flash the phone form before Email wins.
+  const [channel, setChannel] = useState<LoginChannel | null>(null);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -44,9 +47,39 @@ export default function LoginPage() {
   // signal, same as the player app); submit stays disabled until a fresh
   // token exists (single-use tokens — expiry resets the state to null via
   // the widget's expired-callback). Tokens ride BOTH send paths.
-  const turnstileStatus = useTurnstileEnabled();
+  //
+  // t_2b34eebe (owner, 2026-12-03): the SAME single /health fetch now also
+  // carries `sms.enabled` — when the environment cannot deliver SMS codes,
+  // the console login OPENS on Email (both tabs stay; admins may have SMS
+  // later). smsEnabled null (unreachable/older API) keeps the phone default.
+  const healthSignals = useHealthSignals();
+  const turnstileStatus = healthSignals.turnstile;
   const turnstileArmed = turnstileStatus?.enabled === true && !!turnstileStatus.siteKey;
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  // The default-tab decision (PR-Agent r1+r2):
+  //  - sms.enabled === false ALWAYS clamps to Email — latched at the FIRST
+  //    such settlement (decidedRef) so a deliberate later Phone tap stands
+  //    (the brief keeps both tabs; the clamp never re-runs on channel
+  //    changes). This also clamps a Phone tap made before the signal
+  //    answered (claude-r3 rule: never stranded on a dead phone tab), and
+  //    it re-applies to an offline-loaded page whose FIRST settlement was
+  //    undecided→phone but whose connectivity-return probe then answered
+  //    sms:false (r2: the provisional phone default must not survive).
+  //  - Otherwise (sms true / unreachable / older API): fill the undecided
+  //    default with phone ONCE — today's behavior, never latched, so a
+  //    later sms:false answer can still win.
+  const decidedRef = useRef(false);
+  useEffect(() => {
+    if (!healthSignals.settled) return;
+    if (healthSignals.smsEnabled === false) {
+      if (!decidedRef.current) {
+        decidedRef.current = true;
+        setChannel('email');
+      }
+    } else if (!decidedRef.current && channel === null) {
+      setChannel('phone');
+    }
+  }, [channel, healthSignals.settled, healthSignals.smsEnabled]);
 
   // Surface the "players have no console" redirect reason as a banner.
   useEffect(() => {
@@ -195,7 +228,18 @@ export default function LoginPage() {
         </div>
 
         {/* Channel tabs — phone stays the staging default (dev-login + SMS
-            live there); prod falls back to the email tab via the SMS copy. */}
+            live there); prod falls back to the email tab via the SMS copy.
+            t_2b34eebe: while the /health signal is unsettled the tabs and
+            forms do NOT render at all (channel-neutral skeleton) — a no-SMS
+            environment never flashes the phone form before Email wins. */}
+        {channel === null ? (
+          <div
+            data-testid="login-channel-skeleton"
+            aria-hidden="true"
+            className="mb-4 h-9 rounded-lg bg-gray-100 animate-pulse"
+          />
+        ) : (
+        <>
         <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1" role="tablist" aria-label={t('loginTitle')}>
           <button
             type="button"
@@ -330,6 +374,8 @@ export default function LoginPage() {
               </div>
             )}
           </>
+        )}
+        </>
         )}
 
         {/* Turnstile widget — mounts ONLY when /health advertises the flag

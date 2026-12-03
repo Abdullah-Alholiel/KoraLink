@@ -102,7 +102,8 @@ describe('admin CSP turnstile allowances (t_5b44559a)', () => {
     expect(layout).toContain('challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
     expect(layout).toContain('defer');
     // The page mounts the widget ONLY from the health signal (never unconditionally).
-    expect(page).toContain('useTurnstileEnabled');
+    // t_2b34eebe: the same hook also carries sms.enabled (default-tab decision).
+    expect(page).toContain('useHealthSignals');
     expect(page).toContain('turnstileArmed');
   });
 });

@@ -118,15 +118,23 @@ describe('login header language toggle (segmented ع/EN)', () => {
         expect(container.querySelector('.lucide-arrow-left')).toBeNull();
     });
 
-    it('content block is click-transparent (its -mt-16 overlaps the header row)', async () => {
-        // Dead-tap incident 2026-09-11: the centered content block slid up over
-        // the header and intercepted every header-button tap. Guard the fix:
+    it('content block starts BELOW the header (no -mt-16 overlap lift)', async () => {
+        // t_2b34eebe (owner, 2026-12-03): the old -mt-16 optical lift pulled
+        // the centered content OVER the header row; on short screens (375x548)
+        // it landed the heading under the language toggle instead of
+        // scrolling. The block is now a plain flex child — the header is
+        // never overlapped, and (with min-height:auto intact) a too-tall
+        // block grows the page so the scroll-container scrolls.
         const { container } = renderPage('en');
         // t_73b5b0dd: wait for the channel decision so the phone input exists
         // (neutral sms:true default from test/setup.ts).
         await screen.findByTestId('channel-selector');
-        const block = container.querySelector('.-mt-16');
+        const block = container.querySelector('[data-testid="login-content"]');
         expect(block).not.toBeNull();
+        // The negative-margin lift is GONE from the page (not just the block).
+        expect(container.innerHTML).not.toContain('-mt-16');
+        expect(block?.className).toContain('justify-center');
+        expect(block?.className).not.toContain('min-h-0');
         expect(block?.className).toContain('pointer-events-none');
         // Interactive descendants re-enable hit-testing via arbitrary variants
         // on the block itself (inputs, buttons, links).

@@ -100,6 +100,63 @@ describe('topup callback page — declined state pins (t_eadbc741 D1/D2/D3)', ()
   });
 });
 
+describe('topup callback page — failure HEADING follows the state (t_2b34eebe)', () => {
+  it('renders the heading through the state key, never a fixed literal', () => {
+    expect(PAGE).toContain('{t(headingKey)}');
+    expect(PAGE).not.toContain(">{t('wallet.topup.callbackFailed')}</p>");
+    // The generic heading remains ONLY as the unknown-failure default.
+    expect(PAGE).toContain("'wallet.topup.callbackFailed'");
+  });
+
+  it('decline → "Card declined"; still-confirming → "Confirming your payment"', () => {
+    expect(PAGE).toContain(
+      "messageKey === 'wallet.topup.declined'\n              ? 'wallet.topup.headingDeclined'",
+    );
+    expect(PAGE).toContain(
+      "messageKey === 'wallet.topup.checking'\n                ? 'wallet.topup.headingConfirming'",
+    );
+  });
+
+  it('every failure-entry surface resets the heading to the generic (stale-state guard)', () => {
+    // PR-Agent r2 (brittle counts): assert the SEMANTIC INVARIANT, not exact
+    // source counts — every failure-entry surface that can fire BEFORE or
+    // AFTER an earlier attempt's classifier mapping must reset the heading
+    // to the generic (unknown) key, so a stale "Card declined" heading can
+    // never leak into the offline / missing-context / fresh-attempt states.
+    // The one classifier site is the only place a state-specific heading is
+    // chosen (declined / confirming / generic fallback).
+    const classifierIdx = PAGE.indexOf('const messageKey = topupCallbackMessageKey(err)');
+    expect(classifierIdx).toBeGreaterThan(-1);
+    for (const anchor of [
+      "setFailedKey('wallet.topup.callbackOffline');\n      setHeadingKey('wallet.topup.callbackFailed');",
+      "setFailedKey('wallet.topup.callbackRetry');\n      setHeadingKey('wallet.topup.callbackFailed');\n      setPhase('verifying');",
+      "setFailedKey('wallet.topup.callbackRetry');\n      // t_2b34eebe: entry surfaces reset the heading to the generic (unknown\n      // state) — the classifier may override it on a later attempt.\n      setHeadingKey('wallet.topup.callbackFailed');",
+      "setFailedKey('wallet.topup.callbackRetry');\n    setHeadingKey('wallet.topup.callbackFailed');",
+    ]) {
+      expect(PAGE).toContain(anchor);
+    }
+    // The classifier site itself decides among all three headings.
+    expect(PAGE.slice(classifierIdx)).toContain('headingDeclined');
+    expect(PAGE.slice(classifierIdx)).toContain('headingConfirming');
+    expect(PAGE.slice(classifierIdx)).toContain("'wallet.topup.callbackFailed'");
+  });
+
+  it('heading keys exist in BOTH locales, non-empty, and differ from their body copy', () => {
+    const enTopup = (en as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
+    const arTopup = (ar as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
+    for (const key of ['headingDeclined', 'headingConfirming']) {
+      expect(typeof enTopup[key]).toBe('string');
+      expect(enTopup[key].length).toBeGreaterThan(0);
+      expect(typeof arTopup[key]).toBe('string');
+      expect(arTopup[key].length).toBeGreaterThan(0);
+    }
+    expect(enTopup.headingDeclined).toMatch(/declined/i);
+    expect(enTopup.headingConfirming).toMatch(/confirming/i);
+    expect(arTopup.headingDeclined).toContain('رفض');
+    expect(arTopup.headingConfirming).toContain('تأكيد');
+  });
+});
+
 describe('topup i18n — offline keys EN+AR parity (P2-379)', () => {
   const enTopup = (en as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
   const arTopup = (ar as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;

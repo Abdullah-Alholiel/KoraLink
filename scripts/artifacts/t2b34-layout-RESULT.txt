@@ -1,0 +1,22 @@
+en-548: PASS headingTop=82 headerBottom=82 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1418>548)
+  heading="Enter your email address" box={"top":82,"bottom":112,"left":51,"right":324}
+en-664: PASS headingTop=82 headerBottom=82 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1399>664)
+  heading="Enter your email address" box={"top":82,"bottom":112,"left":58,"right":332}
+en-844: PASS headingTop=105 headerBottom=82 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1399>844)
+  heading="Enter your email address" box={"top":105,"bottom":135,"left":58,"right":332}
+ar-548: PASS headingTop=82 headerBottom=82 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1403>548)
+  heading="أدخل بريدك الإلكتروني" box={"top":82,"bottom":112,"left":74,"right":302}
+ar-664: PASS headingTop=82 headerBottom=82 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1403>664)
+  heading="أدخل بريدك الإلكتروني" box={"top":82,"bottom":112,"left":81,"right":309}
+ar-844: PASS headingTop=103 headerBottom=82 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1403>844)
+  heading="أدخل بريدك الإلكتروني" box={"top":103,"bottom":133,"left":81,"right":309}
+verify-en-548: PASS headingTop=124 headerBottom=76 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1111>548)
+  heading="Enter the code" box={"top":124,"bottom":156,"left":108,"right":267}
+verify-ar-548: PASS headingTop=124 headerBottom=76 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1118>548)
+  heading="أدخل الرمز" box={"top":124,"bottom":156,"left":135,"right":240}
+verify-en-844: PASS headingTop=124 headerBottom=76 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1111>844)
+  heading="Enter the code" box={"top":124,"bottom":156,"left":115,"right":275}
+banner-en-548: PASS headingTop=82 headerBottom=82 overlaps=[] | naturalScrolls=false tallScrolls=true ctaReachable=true (main 1418>548)
+  heading="Enter your email address" box={"top":82,"bottom":112,"left":51,"right":324}
+
+RESULT: 10/10 PASS

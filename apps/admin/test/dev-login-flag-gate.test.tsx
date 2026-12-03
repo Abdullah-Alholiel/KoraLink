@@ -65,6 +65,11 @@ function stubApiFetch() {
     if (String(input).includes('/auth/dev-login')) {
       return jsonResponse({ token: adminJwt });
     }
+    if (String(input).includes('/health')) {
+      // t_2b34eebe: the channel skeleton waits for this — answer the
+      // staging flavor (sms on, turnstile off).
+      return jsonResponse({ status: 'ok', sms: { enabled: true }, turnstile: { enabled: false, siteKey: null } });
+    }
     return jsonResponse({ ok: true });
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -88,6 +93,9 @@ describe('login dev-login gate — flag unset (staging flavor)', () => {
     const LoginPage = await importLoginPage();
     const fetchMock = stubApiFetch();
     renderLogin(LoginPage);
+    // t_2b34eebe: the channel skeleton waits for the /health probe before
+    // the tabs render.
+    await screen.findByRole('tablist');
 
     const dev = screen.getByRole('button', { name: /sign in \(dev\)/i });
     // t_5b44559a: the OTP send button now reads "Send SMS code" (channel
@@ -117,6 +125,8 @@ describe('login dev-login gate — flag true (production flavor)', () => {
     const LoginPage = await importLoginPage();
     const fetchMock = stubApiFetch();
     renderLogin(LoginPage);
+    // t_2b34eebe: wait out the channel skeleton (health probe) first.
+    await screen.findByRole('tablist');
 
     expect(screen.queryByRole('button', { name: /sign in \(dev\)/i })).toBeNull();
     expect(screen.getByRole('button', { name: /send sms code/i })).toBeTruthy();
