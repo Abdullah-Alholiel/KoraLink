@@ -51,13 +51,23 @@ scripts/release-verify.sh https://api.145.241.109.213.sslip.io/api/v1 \
    on mismatch — this is the stale-build tripwire, P2-387).
 2. `/health` must show the production DB identity: the Coolify `koralink-prod-pg`
    container (resolve via `docker ps --filter label=coolify.resourceName=...`, NEVER a
-   container-name grep — Coolify names containers by uuid; the "no koralink-prod
+   container-name grep — the "no koralink-prod
    containers" run-report line was this exact trap).
 3. Chunk-grep the prod bundles: dev-login markers ABSENT
    (`NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=true` baked).
 4. CORS preflight from the PWA origin → allowed; foreign origins → rejected.
 5. Sentry: new release visible, `environment=production`.
 6. Append ops-log entry (T2) with the SHA + verify result.
+
+**Health checks (since release/v3, 2026-12-02):** the PWA and admin Coolify apps carry
+container health checks — PWA `GET http://127.0.0.1:3000/en/login`, admin
+`GET http://127.0.0.1:3000/login`, start period 10 s. The host MUST stay `127.0.0.1`:
+`localhost` resolves to IPv6 inside the Next standalone containers while the server
+listens on IPv4. Consequence for this runbook: a failed build/boot no longer takes a
+route down — Coolify keeps the OLD container serving and marks the new deploy
+unhealthy. So a release-verify SHA mismatch now usually means the OLD build is still
+serving: check the app's health status in the Coolify panel (and redeploy the healthy
+image) before re-running the workflow.
 
 ## Rollback
 

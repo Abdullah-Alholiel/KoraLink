@@ -35,6 +35,7 @@ import {
     type PushSubscribeOutcome,
 } from '@/hooks/usePushNotifications';
 import { clearAuthToken } from '@/lib/fetcher';
+import { serverLogout } from '@/lib/sign-out';
 import { getLastRuntimeCachePurge } from '@/lib/sw-cache-hygiene';
 import { classifyError, errorKey } from '@/lib/error-classify';
 import { formatCount, formatMoney } from '@/lib/format';
@@ -712,10 +713,13 @@ export default function ProfilePage() {
                 isPending={signOutPending}
                 onConfirm={async () => {
                     setSignOutPending(true);
-                    // Brief delay so the spinner is visible; the action
-                    // itself is local (Zustand clear + cookie clear +
-                    // navigate). A future run could add a tracking call.
-                    await new Promise((r) => setTimeout(r, 200));
+                    // t_fab64da1: end the SERVER session first — the pre-fix
+                    // flow only wiped local state and the HttpOnly cookie
+                    // stayed valid for 7 days. The call is best-effort
+                    // (never blocks sign-out; failures arm a boot-time
+                    // retry). This real round-trip also gives the spinner
+                    // its visible beat (replaces the old fake 200ms wait).
+                    await serverLogout();
                     logout();
                     clearAuthToken();
                     // RUN-#84 (Reviewer A IMPORTANT): the cache purge inside
@@ -751,6 +755,10 @@ export default function ProfilePage() {
                         // navigation lands on /login. The server-side
                         // strategy would 401 them anyway, but the
                         // explicit clear avoids a 401 flash.
+                        // t_fab64da1: the account-delete API does NOT clear
+                        // the session cookie, so tell the server explicitly
+                        // (best-effort, failures arm the boot retry).
+                        void serverLogout();
                         logout();
                         clearAuthToken();
                         // RUN-#84: await the SW cache purge before the hard
