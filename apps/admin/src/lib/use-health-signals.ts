@@ -98,11 +98,3 @@ export function useHealthSignals(): HealthSignals {
 
   return status;
 }
-
-/**
- * Captcha-only view of the SAME health fetch — kept for consumers that do
- * not need the sms signal.
- */
-export function useTurnstileEnabled(): TurnstileStatus | null {
-  return useHealthSignals().turnstile;
-}

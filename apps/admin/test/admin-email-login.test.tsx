@@ -137,6 +137,25 @@ describe('admin email-code login (t_5b44559a)', () => {
     expect(screen.getByLabelText(/phone number/i)).toBeTruthy();
   });
 
+  it('after the sms:false decision a deliberate Phone tap STANDS (no clamp re-run — PR-Agent r1)', async () => {
+    stubFetch({ smsEnabled: false });
+    await renderLogin();
+    expect(screen.getByRole('tab', { name: /email/i }).getAttribute('aria-selected')).toBe('true');
+    // The admin deliberately switches to Phone (both tabs stay per the brief;
+    // the SMS-off send path carries its own localized use-email error).
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: /phone/i }));
+    });
+    expect(screen.getByRole('tab', { name: /phone/i }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: /email/i }).getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByLabelText(/phone number/i)).toBeTruthy();
+    // Back to Email works too — tabs are free after the one-time decision.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: /email/i }));
+    });
+    expect(screen.getByRole('tab', { name: /email/i }).getAttribute('aria-selected')).toBe('true');
+  });
+
   it('email tab: sends /auth/email/send-otp with the lowercased address, then verifies with surface ops + responseToken', async () => {
     stubFetch({});
     await renderLogin();
