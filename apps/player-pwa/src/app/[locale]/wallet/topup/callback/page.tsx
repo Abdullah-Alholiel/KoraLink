@@ -30,7 +30,7 @@ import { CheckCircle2, Loader2, WifiOff, XCircle } from 'lucide-react';
 import { captureError, trackEvent } from '@/providers/ObservabilityProvider';
 import { useVerifyTopup } from '@/hooks/useTopup';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { topupCallbackMessageKey } from '@/lib/topup-callback-messages';
+import { topupCallbackMessageKey, isTerminalTopupDecline } from '@/lib/topup-callback-messages';
 import { TOPUP_INTENT_SESSION_KEY, TOPUP_PAYMENT_SESSION_KEY } from '@/lib/topup';
 
 type Phase = 'verifying' | 'success' | 'failed';
@@ -48,6 +48,9 @@ function CallbackInner() {
   // P2-379: a retry is offered only when the verify can actually re-run —
   // session ids present (they survive every offline/failed outcome).
   const [canRetry, setCanRetry] = useState(false);
+  // t_eadbc741 (D3): a provider-TERMINAL decline can never succeed on retry —
+  // the retry button is replaced by "Try another card" (fresh intent, wallet).
+  const [declined, setDeclined] = useState(false);
   // P2-379 (PR-Agent r1): set while the verify may still be in flight —
   // the offline watcher must not clobber, and the retry button must not
   // fire, a duplicate request during that window.
@@ -123,12 +126,16 @@ function CallbackInner() {
       // PR-Agent r1: missing context = charge state UNKNOWABLE (a param-stripped
       // redirect can follow a successful charge) — the retry/auto-refund copy is
       // the truthful choice, never "no money was taken".
+      // t_eadbc741 (D2): the unverified payment may still land via the
+      // reconcile sweep, so this copy says "we are still checking" — never a
+      // bank-refund claim (nothing is ever auto-refunded; the sweep CREDITS).
       setFailedKey('wallet.topup.callbackRetry');
       setCanRetry(false);
       trackEvent('topup_callback_result', { ok: false, reason: 'missing-context' });
       return;
     }
     setCanRetry(true);
+    setDeclined(false);
     setInFlight(true);
     // Fresh attempt: the offline latch only protects the PREVIOUS attempt's
     // resolution — clear it so a new failure renders its own truthful state.
@@ -145,6 +152,9 @@ function CallbackInner() {
           window.sessionStorage.removeItem(TOPUP_INTENT_SESSION_KEY);
           window.sessionStorage.removeItem(TOPUP_PAYMENT_SESSION_KEY);
           setCanRetry(false);
+          // t_eadbc741 (D3): a late success after a declined attempt clears
+          // the terminal-decline state (money-truth outranks the old UI).
+          setDeclined(false);
           setPhase(res.credited || res.alreadyCredited ? 'success' : 'failed');
           // PR-Agent r2: NO failure-copy override on the 200-not-credited
           // branch — a both-false anomaly (if ever reachable) keeps the
@@ -174,8 +184,12 @@ function CallbackInner() {
           // 409s now carry { message, code }) with the legacy message-prefix
           // match as deploy-skew fallback — money-truthful localized copy
           // (charged vs not-charged vs unknown).
+          // t_eadbc741 (D3): a provider-TERMINAL decline (payment_failed_
+          // terminal) can never verify on retry — hide the retry button and
+          // offer "Try another card" instead.
           const messageKey = topupCallbackMessageKey(err);
           setFailedKey(messageKey);
+          setDeclined(isTerminalTopupDecline(err));
           setPhase('failed');
           // PR-Agent r2: carry the mapped bucket into analytics so prod can
           // split charged-declined vs not-charged vs unknown failures.
@@ -198,6 +212,9 @@ function CallbackInner() {
     startedRef.current = false;
     offlineRef.current = false;
     setFailedKey('wallet.topup.callbackRetry');
+    // t_eadbc741 (D3): a fresh attempt clears the terminal-decline state so
+    // the retry affordance re-arms for the new outcome.
+    setDeclined(false);
     setPhase('verifying');
     setVerifyNonce((n) => n + 1);
   };
@@ -236,13 +253,26 @@ function CallbackInner() {
             )}
             <p className="mt-4 text-base font-bold text-brand-black">{t('wallet.topup.callbackFailed')}</p>
             <p className="mt-1 text-sm text-gray-500">{t(failedKey)}</p>
-            {canRetry && (
+            {/* t_eadbc741 (D3): a provider-terminal decline never shows the
+                dead retry button — the verify of that payment cannot succeed.
+                The primary CTA becomes "Try another card" (fresh intent); the
+                offline/unknown states keep the in-place retry as before. */}
+            {canRetry && !declined && (
               <button
                 type="button"
                 onClick={retryVerify}
                 className="mt-6 w-full rounded-full bg-brand-black py-3.5 text-base font-semibold text-white"
               >
                 {t('wallet.topup.recoveryRetry')}
+              </button>
+            )}
+            {declined && (
+              <button
+                type="button"
+                onClick={() => router.replace('/wallet')}
+                className="mt-6 w-full rounded-full bg-brand-black py-3.5 text-base font-semibold text-white"
+              >
+                {t('wallet.topup.tryAnotherCard')}
               </button>
             )}
             <button
