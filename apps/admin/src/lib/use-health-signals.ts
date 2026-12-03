@@ -33,6 +33,14 @@ export interface HealthSignals {
   settled: boolean;
 }
 
+/** PR-Agent r3 (t_2b34eebe): mirrors the player hook's HEALTH_TIMEOUT_MS
+ * (apps/player-pwa/src/hooks/useHealthSignals.ts, t_73b5b0dd claude r2) — the
+ * login form WAITS for this signal, so a blackholed API (a proxy that accepts
+ * but never responds) must not hold the channel-neutral skeleton forever.
+ * 3.5s then abort into the catch path: smsEnabled stays null → phone-first,
+ * exactly today's behavior. */
+export const HEALTH_TIMEOUT_MS = 3500;
+
 export function useHealthSignals(): HealthSignals {
   const [status, setStatus] = useState<HealthSignals>({
     turnstile: null,
@@ -42,7 +50,18 @@ export function useHealthSignals(): HealthSignals {
 
   useEffect(() => {
     let cancelled = false;
-    const controller = new AbortController();
+    // The abort controller is PER-PROBE: this hook re-probes on connectivity
+    // return, so one shared controller's abort would permanently kill every
+    // later probe. Only the probe IN FLIGHT is ever aborted (3.5s timeout or
+    // unmount); `abortActive` is also the unmount cleanup.
+    let activeController: AbortController | null = null;
+    let activeTimeout: ReturnType<typeof setTimeout> | null = null;
+    const abortActive = () => {
+      if (activeTimeout !== null) clearTimeout(activeTimeout);
+      activeController?.abort();
+      activeController = null;
+      activeTimeout = null;
+    };
     // Offline guard (t_5b44559a): a background /health probe is not worth a
     // network write while offline — the login page blocks every send offline
     // anyway. Re-probe when connectivity returns so the signals still land
@@ -57,6 +76,14 @@ export function useHealthSignals(): HealthSignals {
         if (!cancelled) setStatus((prev) => ({ ...prev, settled: true }));
         return;
       }
+      // PR-Agent r3 (t_2b34eebe): bound the probe with the player hook's
+      // budget (t_73b5b0dd claude r2) — the skeleton must never outlive a
+      // dead API. Superseding probes abort the one in flight.
+      abortActive();
+      const controller = new AbortController();
+      activeController = controller;
+      const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
+      activeTimeout = timeout;
       try {
         const base =
           process.env.NEXT_PUBLIC_API_URL ??
@@ -71,7 +98,10 @@ export function useHealthSignals(): HealthSignals {
           turnstile?: TurnstileStatus;
           sms?: { enabled?: boolean };
         };
-        if (!cancelled) {
+        if (!cancelled && activeController === controller) {
+          // Apply only if this probe is STILL the active one — a superseded
+          // probe's late answer (its 3.5s window elapsed, or a newer probe
+          // superseded it) must never clobber the newer decision.
           setStatus({
             turnstile: data?.turnstile ?? null,
             smsEnabled:
@@ -81,8 +111,17 @@ export function useHealthSignals(): HealthSignals {
         }
       } catch {
         // health unreachable → leave smsEnabled null (phone-first) and
-        // turnstile null (widget never mounts).
+        // turnstile null (widget never mounts). A 3.5s TIMEOUT lands here
+        // too (abort → reject) — same unknown-shape outcome, skeleton
+        // resolved either way.
       } finally {
+        // Guards keep a superseded probe's cleanup from killing the probe
+        // that replaced it (only the still-active timer/controller match).
+        if (activeTimeout === timeout) {
+          clearTimeout(timeout);
+          activeTimeout = null;
+        }
+        if (activeController === controller) activeController = null;
         if (!cancelled) setStatus((prev) => ({ ...prev, settled: true }));
       }
     };
@@ -91,7 +130,7 @@ export function useHealthSignals(): HealthSignals {
     window.addEventListener('online', onOnline);
     return () => {
       cancelled = true;
-      controller.abort();
+      abortActive();
       window.removeEventListener('online', onOnline);
     };
   }, []);
