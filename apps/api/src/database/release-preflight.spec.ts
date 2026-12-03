@@ -76,6 +76,16 @@ describe('uptime-watchdog.sh production probes (D-20261203-02)', () => {
     expect(src).toContain('admin.145.241.109.213.sslip.io');
   });
 
+  it('keeps ar/en monitoring parity (PR-Agent r1: /ar probe alongside /en)', () => {
+    expect(src).toContain('PROD_PWA_AR');
+    expect(src).toContain('pwa-ar');
+  });
+
+  it('uses mktemp for the API body (never a predictable /tmp path)', () => {
+    expect(src).toContain('mktemp');
+    expect(src).not.toContain('/tmp/uw-prod-api.json');
+  });
+
   it('prod-probe section lands BEFORE the final FAIL block (not dead code)', () => {
     const probesIdx = src.indexOf('PRODUCTION health + identity probes');
     const finalBlockIdx = src.indexOf('=== WATCHDOG: FAILURES DETECTED ===');

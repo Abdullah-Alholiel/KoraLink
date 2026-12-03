@@ -140,13 +140,19 @@ fi
 # promote-flow.md), not FAIL, so a mid-deploy window does not false-alarm.
 PROD_API="https://api.145.241.109.213.sslip.io/api/v1/health"
 PROD_PWA="https://app.145.241.109.213.sslip.io/en"
+PROD_PWA_AR="https://app.145.241.109.213.sslip.io/ar"
 PROD_ADMIN="https://admin.145.241.109.213.sslip.io"
 PROD_TMO="${KORALINK_PROD_PROBE_TIMEOUT:-10}"
+# r1-hygiene: mktemp (never a predictable /tmp path — unattended cron, symlink
+# class), trap-cleaned; the API body is only read for the optional SHA check.
+PROD_API_TMP="$(mktemp "${TMPDIR:-/tmp}/uw-prod-api.XXXXXX")"
+trap 'rm -f "$PROD_API_TMP"' EXIT
 
-code="$(curl -sk -m "$PROD_TMO" -o /tmp/uw-prod-api.json -w '%{http_code}' "$PROD_API" 2>/dev/null || echo 000)"
+code="$(curl -sk -m "$PROD_TMO" -o "$PROD_API_TMP" -w '%{http_code}' "$PROD_API" 2>/dev/null || true)"
+[ -z "$code" ] && code=000
 if [ "$code" = "200" ]; then
   if [ -n "${KORALINK_PROD_SHA:-}" ]; then
-    served="$(grep -o '"commit":"[a-f0-9]\{7,40\}"' /tmp/uw-prod-api.json 2>/dev/null | cut -d'"' -f4)"
+    served="$(grep -o '"commit":"[a-f0-9]\{7,40\}"' "$PROD_API_TMP" 2>/dev/null | cut -d'"' -f4)"
     if [ -z "$served" ]; then
       say "WARN prod api health 200 but no commit field (build predates identity?)"
     elif [ "$served" != "$KORALINK_PROD_SHA" ]; then
@@ -162,7 +168,8 @@ else
   FAIL=1
 fi
 
-code="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_PWA" 2>/dev/null || echo 000)"
+code="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_PWA" 2>/dev/null || true)"
+[ -z "$code" ] && code=000
 if [ "$code" = "200" ]; then
   say "OK prod pwa 200"
 else
@@ -170,7 +177,19 @@ else
   FAIL=1
 fi
 
-code="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_ADMIN" 2>/dev/null || echo 000)"
+# ar/en parity probe (PR-Agent r1): an Arabic-locale-only regression must alarm
+# even while /en stays 200 (same monitoring parity the staging matrix H-checks keep).
+code="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_PWA_AR" 2>/dev/null || true)"
+[ -z "$code" ] && code=000
+if [ "$code" = "200" ]; then
+  say "OK prod pwa-ar 200"
+else
+  say "FAIL prod pwa-ar got $code (expected 200) — ${PROD_PWA_AR}"
+  FAIL=1
+fi
+
+code="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_ADMIN" 2>/dev/null || true)"
+[ -z "$code" ] && code=000
 case "$code" in
   200|307) say "OK prod admin $code" ;;
   *) say "FAIL prod admin got $code (expected 200 or 307) — ${PROD_ADMIN}"; FAIL=1 ;;

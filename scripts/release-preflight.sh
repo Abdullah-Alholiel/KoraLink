@@ -67,10 +67,22 @@ if [ -n "$ENV_FILE" ] && [ ! -f "$ENV_FILE" ]; then
   exit 2
 fi
 
+# Exact-name lookup: literal prefix match "NAME=" (no regex metachar risk — a
+# caller-supplied NAME containing '.' or '+' must never match another var's
+# line). Uses awk string indexing instead of grep -E. Prints the RAW value
+# (may be empty); exit 1 when the name is absent. Last assignment wins
+# (dotenv behavior) — tail -1 after the awk pass.
+env_lookup() { # $1=FILE $2=NAME
+  awk -v key="$2=" '
+    index($0, key) == 1 { sub(/^[^=]*=/, ""); val=$0; found=1 }
+    END { if (found) print val; else exit 1 }
+  ' "$1" | tail -1
+}
+
 # Read one NAME's raw value: from --env-file (last assignment wins, matching
 # dotenv behavior) or from the current process environment. Robust against
-# values containing '&' or quotes (the prod-URI '&' trap): grep stops at the
-# first '=' and everything after it is the value — never evaluated, never printed.
+# values containing '&' or quotes (the prod-URI '&' trap): the value is never
+# evaluated, never printed.
 # Sets the GLOBALS V_VAL (raw value) + V_STATE (SET | EMPTY | ABSENT).
 # NOTE: must be called directly, NOT in a $(...) substitution — a subshell
 # cannot set the caller's globals (set -u would then see V_STATE unbound).
@@ -79,9 +91,10 @@ read_setting() { # $1=NAME
   V_STATE="ABSENT"
   V_VAL=""
   if [ -n "$ENV_FILE" ]; then
-    if grep -qE "^${name}=" "$ENV_FILE" 2>/dev/null; then
-      line="$(grep -E "^${name}=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2-)"
+    if line="$(env_lookup "$ENV_FILE" "$name")"; then
       V_STATE="EMPTY"
+    else
+      line=""
     fi
   else
     if line="$(printenv "$name" 2>/dev/null)"; then
