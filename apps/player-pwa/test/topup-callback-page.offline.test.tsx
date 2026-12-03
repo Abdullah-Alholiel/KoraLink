@@ -57,7 +57,22 @@ describe('topup callback page — offline state pins (P2-379)', () => {
   });
 
   it('back-to-wallet buttons carry localized aria-labels (a11y)', () => {
-    expect((PAGE.match(/backToWalletAria/g) ?? []).length).toBe(3);
+    // t_eadbc741 (D3): the declined CTA is text-labeled (tryAnotherCard) —
+    // PR-Agent r2 WCAG 2.5.3: its visible label IS the accessible name.
+    expect((PAGE.match(/backToWalletAria/g) ?? []).length).toBe(2);
+  });
+
+  it('declined CTA carries NO aria-label override (WCAG 2.5.3 label-in-name)', () => {
+    // The tryAnotherCard button must expose its visible text as the
+    // accessible name — an aria-label that says "Back to wallet" over a
+    // "Try another card" button lies to screen-reader users. Bounded to the
+    // declined button element itself (the sibling back-to-wallet button
+    // legitimately keeps its aria-label).
+    const start = PAGE.indexOf('{declined && (');
+    const end = PAGE.indexOf('</button>', start) + '</button>'.length;
+    const declinedButton = PAGE.slice(start, end);
+    expect(declinedButton).toContain('tryAnotherCard');
+    expect(declinedButton).not.toContain('aria-label');
   });
 
   it('offline resolutions are observable (PR-Agent r3: analytics + late-rejection capture)', () => {

@@ -622,6 +622,30 @@ describe('createTopupIntent — resumable intent (t_eadbc741 D4)', () => {
     expect(db.insertCalls).toBe(1);
   });
 
+  it('PR-Agent r2: a 23505 on the CLAIM itself falls through (no 500) and pins a fresh intent', async () => {
+    const resumable = { ...INTENT_ROW, created_at: new Date() };
+    const db2 = makeDb({
+      intentRows: [],
+      resumableRows: [resumable],
+      insertIntentReturning: [{ ...INTENT_ROW, id: 'intent-fresh' }],
+      claimResult: { rowCount: 1 },
+    });
+    const claimErr = new Error('unique violation') as Error & { code: string; constraint: string };
+    claimErr.code = '23505';
+    claimErr.constraint = 'wallet_topup_intents_idempotency_key_unique';
+    const originalUpdate = (db2 as { update: () => unknown }).update;
+    let updateCalls = 0;
+    (db2 as { update: () => unknown }).update = () => {
+      updateCalls += 1;
+      if (updateCalls === 1) throw claimErr; // the claim UPDATE 23505s (concurrent same-key session won)
+      return originalUpdate();
+    };
+    const svc2 = makeService(db2, ENV_ON);
+    const res2 = await svc2.createTopupIntent('user-1', dto);
+    expect(res2.intent.id).toBe('intent-fresh'); // fresh pin, no 500
+    expect(db2.insertCalls).toBe(1);
+  });
+
   it('LOSER with the SAME key is served the winner row (unique-violation recovery intact)', async () => {
     const resumable = { ...INTENT_ROW, created_at: new Date() };
     const db = makeDb({

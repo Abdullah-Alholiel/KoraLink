@@ -273,15 +273,28 @@ export class WalletTopupService {
       // rows and falls through to a fresh insert below. A same-key
       // double-submit loser hits the UNIQUE violation on that insert and is
       // served the winner's row by the existing race recovery underneath.
-      const claimed = await this.db
-        .update(wallet_topup_intents)
-        .set(withTimestamp({ idempotency_key: idempotencyKey }))
-        .where(
-          and(
-            eq(wallet_topup_intents.id, resumable.id),
-            eq(wallet_topup_intents.idempotency_key, resumable.idempotency_key),
-          ),
-        );
+      // PR-Agent r2: the claim itself can also LOSE with a 23505 (a concurrent
+      // same-key session committed another intent carrying OUR key between
+      // this request's select and its claim) — that must fall through to the
+      // insert path (whose recovery serves the winner), never surface as a 500.
+      let claimed: unknown;
+      try {
+        claimed = await this.db
+          .update(wallet_topup_intents)
+          .set(withTimestamp({ idempotency_key: idempotencyKey }))
+          .where(
+            and(
+              eq(wallet_topup_intents.id, resumable.id),
+              eq(wallet_topup_intents.idempotency_key, resumable.idempotency_key),
+            ),
+          );
+      } catch (err) {
+        if (isUniqueViolation(err, 'wallet_topup_intents_idempotency_key_unique')) {
+          claimed = { rowCount: 0 };
+        } else {
+          throw err;
+        }
+      }
       // §1.5 affected-rows guard: jest mocks return { rowCount }, drizzle over
       // postgres-js returns a RowList carrying .count.
       const affected =

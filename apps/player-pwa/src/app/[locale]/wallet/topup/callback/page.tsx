@@ -270,7 +270,6 @@ function CallbackInner() {
               <button
                 type="button"
                 onClick={() => router.replace('/wallet')}
-                aria-label={t('wallet.topup.backToWalletAria')}
                 className="mt-6 w-full rounded-full bg-brand-black py-3.5 text-base font-semibold text-white"
               >
                 {t('wallet.topup.tryAnotherCard')}
