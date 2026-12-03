@@ -250,11 +250,12 @@ fi
 
 code="$(prod_probe_L "$PROD_ADMIN")"
 # -L variant: follow the redirect (r4 — a locale-matcher-style 307→404
-# regression must alarm, not read as healthy); accept the FINAL 200 or a
-# bare 200/307. With the r5 retry so a single admin-host blip can't false-FAIL.
+# regression must alarm, not read as healthy) with the r5/r7 retry.
+# r9: accept the FINAL 200 only — with -L in play a terminating 307 means a
+# redirect loop (curl hit its redirect cap), not a healthy admin; that alarms.
 case "$code" in
-  200|307) say "OK prod admin $code" ;;
-  *) say "FAIL prod admin got $code (expected 200 or 307) — ${PROD_ADMIN}"; FAIL=1 ;;
+  200) say "OK prod admin 200" ;;
+  *) say "FAIL prod admin got $code (expected final 200 after redirects) — ${PROD_ADMIN}"; FAIL=1 ;;
 esac
 
 if [ "$FAIL" -eq 1 ]; then
