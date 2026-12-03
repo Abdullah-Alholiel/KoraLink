@@ -128,6 +128,54 @@ else
   say "OK offsite check disabled (GH_BACKUP_REPO not set — owner step NEW-10)"
 fi
 
+# 6. PRODUCTION health + identity probes (Life-OS worker D-20261203-02, run #251):
+# nothing watched production before this section — a dead prod app only showed
+# up when someone happened to open it. Public probes only (no tokens, names
+# never printed). Expected states: API /health = 200; PWA /en = 200;
+# admin root = 200 or 307 (307 = redirect to /login — Coolify container health
+# checks hit the same route, see promote-flow.md "Health checks").
+# PROD expected SHA (optional): when KORALINK_PROD_SHA is set (exported by the
+# operator after a release), the API body must carry commit == SHA; mismatch
+# logs WARN (old build still serving — Coolify unhealthy-deploy behavior per
+# promote-flow.md), not FAIL, so a mid-deploy window does not false-alarm.
+PROD_API="https://api.145.241.109.213.sslip.io/api/v1/health"
+PROD_PWA="https://app.145.241.109.213.sslip.io/en"
+PROD_ADMIN="https://admin.145.241.109.213.sslip.io"
+PROD_TMO="${KORALINK_PROD_PROBE_TIMEOUT:-10}"
+
+code="$(curl -sk -m "$PROD_TMO" -o /tmp/uw-prod-api.json -w '%{http_code}' "$PROD_API" 2>/dev/null || echo 000)"
+if [ "$code" = "200" ]; then
+  if [ -n "${KORALINK_PROD_SHA:-}" ]; then
+    served="$(grep -o '"commit":"[a-f0-9]\{7,40\}"' /tmp/uw-prod-api.json 2>/dev/null | cut -d'"' -f4)"
+    if [ -z "$served" ]; then
+      say "WARN prod api health 200 but no commit field (build predates identity?)"
+    elif [ "$served" != "$KORALINK_PROD_SHA" ]; then
+      say "WARN prod api serving commit ${served} != expected ${KORALINK_PROD_SHA} (old build still serving — check Coolify app health, then redeploy)"
+    else
+      say "OK prod api 200 commit matches"
+    fi
+  else
+    say "OK prod api 200"
+  fi
+else
+  say "FAIL prod api health got $code (expected 200) — ${PROD_API}"
+  FAIL=1
+fi
+
+code="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_PWA" 2>/dev/null || echo 000)"
+if [ "$code" = "200" ]; then
+  say "OK prod pwa 200"
+else
+  say "FAIL prod pwa got $code (expected 200) — ${PROD_PWA}"
+  FAIL=1
+fi
+
+code="$(curl -sk -m "$PROD_TMO" -o /dev/null -w '%{http_code}' "$PROD_ADMIN" 2>/dev/null || echo 000)"
+case "$code" in
+  200|307) say "OK prod admin $code" ;;
+  *) say "FAIL prod admin got $code (expected 200 or 307) — ${PROD_ADMIN}"; FAIL=1 ;;
+esac
+
 if [ "$FAIL" -eq 1 ]; then
   say "=== WATCHDOG: FAILURES DETECTED ==="
   exit 1
