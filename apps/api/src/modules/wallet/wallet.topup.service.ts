@@ -18,7 +18,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { and, eq, inArray, sql, desc } from 'drizzle-orm';
+import { and, eq, gte, inArray, sql, desc } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
 import * as schema from '../../database/schema';
@@ -82,6 +82,16 @@ export interface LatestTopupIntent {
 const SAR_TO_HALALAS = 100;
 
 /**
+ * t_eadbc741 (D4): a pending, payment-less intent of the SAME amount younger
+ * than this window is RESUMED by createTopupIntent instead of pinning a fresh
+ * row per form-open. Amount equality is the safety property (the resumed
+ * intent pins exactly the amount the player just chose); age bounds the blast
+ * radius (same intent only while the attempt is still fresh — an old pending
+ * intent from a previous session keeps expiring on the reconcile sweep).
+ */
+const RESUMABLE_INTENT_MAX_AGE_MS = 60 * 60 * 1000;
+
+/**
  * Machine prefix of the "3DS still in flight" conflict — the ONE reconcile
  * outcome that is normal-and-silent. Run #189 PR-Agent r3: the sweep must
  * classify conflicts by THIS constant (shared producer/consumer), never by
@@ -103,6 +113,8 @@ export const TOPUP_VERIFY_CODES = {
   ALREADY_CREDITED: 'topup_already_credited',
   INTENT_MISMATCH: 'payment_intent_mismatch',
   NOT_PAID: TOPUP_CONFLICT_NOT_PAID_PREFIX,
+  /** t_eadbc741 (D1): Moyasar reports the payment TERMINALLY failed (declined/insufficient funds). */
+  PAYMENT_FAILED: 'payment_failed_terminal',
   CURRENCY_MISMATCH: 'currency_mismatch',
   AMOUNT_MISMATCH: 'amount_mismatch',
 } as const;
@@ -230,6 +242,27 @@ export class WalletTopupService {
       return { intent: existing as TopupIntentRow, publishableKey };
     }
 
+    // t_eadbc741 (D4): reusing the newest resumable intent instead of pinning
+    // a fresh row per form-open. See RESUMABLE_INTENT_MAX_AGE_MS above.
+    const resumeCutoff = new Date(Date.now() - RESUMABLE_INTENT_MAX_AGE_MS);
+    const [resumable] = await this.db
+      .select()
+      .from(wallet_topup_intents)
+      .where(
+        and(
+          eq(wallet_topup_intents.user_id, userId),
+          eq(wallet_topup_intents.status, 'pending'),
+          sql`${wallet_topup_intents.payment_id} IS NULL`,
+          eq(wallet_topup_intents.amount_halalas, amountHalalas),
+          gte(wallet_topup_intents.created_at, resumeCutoff),
+        ),
+      )
+      .orderBy(desc(wallet_topup_intents.created_at), desc(wallet_topup_intents.id))
+      .limit(1);
+    if (resumable) {
+      return { intent: resumable as TopupIntentRow, publishableKey };
+    }
+
     try {
       const [intent] = await this.db
         .insert(wallet_topup_intents)
@@ -309,6 +342,24 @@ export class WalletTopupService {
     }
 
     if (payment.status !== 'paid') {
+      // t_eadbc741 (D1): Moyasar 'failed' is TERMINAL per its status reference
+      // (docs.moyasar.com — cardholder/merchant error, e.g. a declined or
+      // insufficient-funds card). The intent must not sit 'pending' for the
+      // 24h expiry sweep: flip it to 'failed' right here. NOT a violation of
+      // t_b8468d98: the credit path's status predicate
+      // (['pending','failed']) re-heals a failed intent if a paid payment is
+      // ever proven — money truth stays exactly-once.
+      // 'initiated' (3DS still in flight) and any other transitional status
+      // keeps the LEGACY payment_not_paid conflict so the reconcile sweep
+      // keeps re-verifying the intent on later ticks (run #189 contract).
+      if (payment.status === 'failed') {
+        await this.flipIntentFailed(intent.id);
+        throw new ConflictException({
+          message:
+            'payment_failed_terminal: the payment failed at the payment provider — no money was credited, no money was taken',
+          code: TOPUP_VERIFY_CODES.PAYMENT_FAILED,
+        });
+      }
       throw new ConflictException({
         message: `${TOPUP_CONFLICT_NOT_PAID_PREFIX}: the payment is not completed yet — no money was credited`,
         code: TOPUP_VERIFY_CODES.NOT_PAID,
@@ -561,6 +612,27 @@ export class WalletTopupService {
       ledgerEntry: { amount: existing.amount },
       wallet_balance: user?.wallet_balance ?? '0',
     };
+  }
+
+  /**
+   * t_eadbc741 (D1): best-effort intent flip to 'failed' after Moyasar reports
+   * the payment terminally failed (declined / insufficient funds). Guarded on
+   * status='pending' so it can NEVER overwrite a credited row (a late success
+   * heals through the ['pending','failed'] predicate in the credit path
+   * instead — t_b8468d98). Cosmetic on failure: the 409 response below is the
+   * authoritative answer to the caller either way.
+   */
+  private async flipIntentFailed(intentId: string): Promise<void> {
+    try {
+      await this.db
+        .update(wallet_topup_intents)
+        .set(withTimestamp({ status: 'failed' }))
+        .where(
+          and(eq(wallet_topup_intents.id, intentId), eq(wallet_topup_intents.status, 'pending')),
+        );
+    } catch {
+      // Never mask the verify rejection with a bookkeeping error.
+    }
   }
 
   /** Best-effort intent flip for replay paths (the credit tx already flipped it). */

@@ -6,13 +6,16 @@ import { topupCallbackMessageKey } from '../src/lib/topup-callback-messages';
  * field (FetchError.code, PR #262 body shape) with the legacy message-prefix
  * match kept ONLY as a deploy-skew fallback. Money-truth copy depends on
  * this: charged-but-declined must never render "no money was taken".
+ * t_eadbc741 (D2): payment_not_paid (in flight) → the CHECKING copy; the
+ * terminal decline gets its own declined copy (see lib/ test for the matrix).
  */
 describe('topupCallbackMessageKey — code-first (P2-379)', () => {
   it.each([
     ['amount_mismatch', 'wallet.topup.callbackChargedDeclined'],
     ['currency_mismatch', 'wallet.topup.callbackChargedDeclined'],
     ['payment_intent_mismatch', 'wallet.topup.notPaid'],
-    ['payment_not_paid', 'wallet.topup.notPaid'],
+    ['payment_not_paid', 'wallet.topup.checking'],
+    ['payment_failed_terminal', 'wallet.topup.declined'],
   ])('classifies code=%s → %s', (code, expected) => {
     const err = Object.assign(new Error('untranslated backend text'), { code });
     expect(topupCallbackMessageKey(err)).toBe(expected);
@@ -35,19 +38,7 @@ describe('topupCallbackMessageKey — code-first (P2-379)', () => {
       'wallet.topup.callbackChargedDeclined',
     );
     expect(topupCallbackMessageKey(new Error('payment_not_paid: not completed'))).toBe(
-      'wallet.topup.notPaid',
+      'wallet.topup.checking',
     );
-  });
-
-  it('unknown code + unknown message → generic retry (charge state unconfirmed)', () => {
-    const err = Object.assign(new Error('gateway hiccup'), { code: 'something_new' });
-    expect(topupCallbackMessageKey(err)).toBe('wallet.topup.callbackRetry');
-    expect(topupCallbackMessageKey(new Error('network down'))).toBe('wallet.topup.callbackRetry');
-    expect(topupCallbackMessageKey(undefined)).toBe('wallet.topup.callbackRetry');
-  });
-
-  it('never mis-classifies a non-charged code as charged', () => {
-    const err = Object.assign(new Error('payment_not_paid: x'), { code: 'payment_not_paid' });
-    expect(topupCallbackMessageKey(err)).not.toBe('wallet.topup.callbackChargedDeclined');
   });
 });

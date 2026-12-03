@@ -9,6 +9,8 @@ import ar from '../src/messages/ar.json';
  * Source pins (legal-sections.test.ts pattern): the page must keep the
  * offline branch, the retry affordance, and the code-first classifier
  * import — removing any of them silently regresses the money surface.
+ * t_eadbc741 (D2/D3): the declined state (no dead retry, "Try another
+ * card") and the truth-checking fallback copy are pinned too.
  */
 const PAGE = readFileSync(
   resolve(__dirname, '../src/app/[locale]/wallet/topup/callback/page.tsx'),
@@ -45,6 +47,7 @@ describe('topup callback page — offline state pins (P2-379)', () => {
   it('classifies failures via the code-first matcher', () => {
     expect(PAGE).toContain("from '@/lib/topup-callback-messages'");
     expect(PAGE).toContain('topupCallbackMessageKey(err)');
+    expect(PAGE).toContain('isTerminalTopupDecline(err)');
   });
 
   it('never clears session ids on offline/failed outcomes (retry stays possible)', () => {
@@ -54,7 +57,7 @@ describe('topup callback page — offline state pins (P2-379)', () => {
   });
 
   it('back-to-wallet buttons carry localized aria-labels (a11y)', () => {
-    expect((PAGE.match(/backToWalletAria/g) ?? []).length).toBe(2);
+    expect((PAGE.match(/backToWalletAria/g) ?? []).length).toBe(3);
   });
 
   it('offline resolutions are observable (PR-Agent r3: analytics + late-rejection capture)', () => {
@@ -62,6 +65,23 @@ describe('topup callback page — offline state pins (P2-379)', () => {
     expect(PAGE).toContain("reason: 'offline'");
     // …and the doomed fetch's late rejection is still captured (state untouched).
     expect(PAGE).toContain('late-rejection-after-offline-resolution');
+  });
+});
+
+describe('topup callback page — declined state pins (t_eadbc741 D1/D2/D3)', () => {
+  it('tracks the terminal-decline state and hides the dead retry behind it', () => {
+    expect(PAGE).toContain('setDeclined(isTerminalTopupDecline(err))');
+    expect(PAGE).toContain('canRetry && !declined');
+    // The decline path renders its own primary CTA.
+    expect(PAGE).toContain('wallet.topup.tryAnotherCard');
+    // A fresh attempt (retry click) re-arms the state.
+    expect(PAGE).toContain('setDeclined(false)');
+  });
+
+  it('maps the terminal decline to the DECLINED copy, not the generic line', () => {
+    expect(PAGE).toContain('isTerminalTopupDecline');
+    // The page never hardcodes the bank-refund sentence anymore.
+    expect(PAGE).not.toContain('refunded by your bank');
   });
 });
 
@@ -88,6 +108,42 @@ describe('topup i18n — offline keys EN+AR parity (P2-379)', () => {
   it('AR offline copy never claims money was taken or credited', () => {
     expect(arTopup.callbackOffline).not.toContain('تم إيداع');
     expect(arTopup.callbackOffline).not.toContain('لم يُخصم');
+  });
+});
+
+describe('topup i18n — t_eadbc741 keys EN+AR parity + money truth', () => {
+  const enTopup = (en as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
+  const arTopup = (ar as unknown as { wallet: { topup: Record<string, string> } }).wallet.topup;
+
+  it('declined / checking / tryAnotherCard exist in BOTH locales, non-empty', () => {
+    for (const key of ['declined', 'checking', 'tryAnotherCard']) {
+      expect(typeof enTopup[key]).toBe('string');
+      expect(enTopup[key].length).toBeGreaterThan(0);
+      expect(typeof arTopup[key]).toBe('string');
+      expect(arTopup[key].length).toBeGreaterThan(0);
+    }
+  });
+
+  it('EN copy makes no false bank-refund claim anywhere in the topup catalog', () => {
+    // The reconcile sweep CREDITS an unverified paid payment — nothing is
+    // ever auto-refunded by the bank. (The charged-declined copy keeps the
+    // bank line for a CAPTURED amount-mismatch charge — its truth is a
+    // support case, not a wallet credit.)
+    for (const [key, value] of Object.entries(enTopup)) {
+      if (key === 'callbackChargedDeclined') continue;
+      expect(`${key}: ${value.toLowerCase()}`).not.toContain('refunded by your bank');
+    }
+  });
+
+  it('declined copy (EN+AR) never claims money moved and never offers a retry', () => {
+    expect(enTopup.declined).toMatch(/declined/i);
+    expect(enTopup.declined.toLowerCase()).not.toContain('retry');
+    expect(arTopup.declined).toContain('لم يُخصم');
+  });
+
+  it('checking copy (EN+AR) states the reconcile credit window', () => {
+    expect(enTopup.checking).toMatch(/10 minutes/);
+    expect(arTopup.checking).toContain('10 دقائق');
   });
 });
 

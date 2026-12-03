@@ -4,7 +4,13 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { WalletTopupService, sarToHalalas, WEBHOOK_INTENT_DESC_PREFIX } from './wallet.topup.service';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import {
+  WalletTopupService,
+  sarToHalalas,
+  WEBHOOK_INTENT_DESC_PREFIX,
+} from './wallet.topup.service';
 import { MoyasarHttpError } from '../../common/moyasar/moyasar.client';
 
 /**
@@ -50,6 +56,8 @@ function makeDb(overrides: {
   intentRows?: unknown[];
   /** Queue of per-select result sets for the intents table (first = pre-insert, later = replays). */
   intentSelectQueue?: unknown[][];
+  /** t_eadbc741 (D4): rows for the newest-resumable-intent select (empty = no resumable intent). */
+  resumableRows?: unknown[];
   txRows?: unknown[];
   balanceRows?: unknown[];
   insertIntentReturning?: unknown[];
@@ -62,6 +70,7 @@ function makeDb(overrides: {
   const o = {
     intentRows: [INTENT_ROW],
     intentSelectQueue: undefined as unknown[][] | undefined,
+    resumableRows: [] as unknown[],
     txRows: [],
     balanceRows: [{ wallet_balance: '150.00' }],
     insertIntentReturning: [{ ...INTENT_ROW }],
@@ -80,6 +89,12 @@ function makeDb(overrides: {
       if (o.intentSelectQueue && o.intentSelectQueue.length > 0) {
         return o.intentSelectQueue.shift() ?? [];
       }
+      // t_eadbc741 (D4): in createTopupIntent the FIRST intents select is the
+      // idempotency-key replay check; the SECOND is the resumable-intent
+      // lookup. Later selects (verify/webhook ownership checks are single)
+      // also serve the resumable set so the stub stays forgiving.
+      intentsSelectCount += 1;
+      if (intentsSelectCount >= 2) return o.resumableRows;
       return o.intentRows;
     }
     if ('idempotency_key' in cols) return o.txRows;
@@ -87,11 +102,28 @@ function makeDb(overrides: {
     return [];
   };
 
+  let intentsSelectCount = 0;
+
+  /** Direct (non-tx) update().set() payloads — flipIntentFailed assertion surface. */
+  const capturedUpdates: unknown[] = [];
+  const capturedUpdateWhereArgs: unknown[] = [];
+  /** where() args of every non-tx select, in call order — D4 predicate render checks. */
+  const capturedWhereArgs: unknown[] = [];
+  let insertCalls = 0;
+
   const selectChain = () => ({
     from: (_table: unknown) => ({
-      where: () => ({
-        limit: async () => pick(_table),
-      }),
+      where: (w: unknown) => {
+        capturedWhereArgs.push(w);
+        return {
+          limit: async () => pick(_table),
+          // t_eadbc741 (D4): the resumable-intent select chains orderBy().limit()
+          // (same shape as the race re-select); the queue order covers it.
+          orderBy: () => ({
+            limit: async () => pick(_table),
+          }),
+        };
+      },
     }),
   });
 
@@ -100,6 +132,7 @@ function makeDb(overrides: {
     insert: () => ({
       values: () => ({
         returning: async () => {
+          insertCalls += 1;
           if (o.insertThrowsUnique) {
             const err = new Error('unique violation') as Error & { code: string; constraint: string };
             err.code = '23505';
@@ -111,10 +144,26 @@ function makeDb(overrides: {
       }),
     }),
     update: () => ({
-      set: () => ({
-        where: () => ({}),
-      }),
+      set: (v: unknown) => {
+        capturedUpdates.push(v);
+        return {
+          where: (w: unknown) => {
+            capturedUpdateWhereArgs.push(w);
+            return {};
+          },
+        };
+      },
     }),
+    /** Direct update().set() payloads (flipIntentFailed assertion surface). */
+    capturedUpdates,
+    /** where() args of direct update() calls, in order (flip guard render checks). */
+    capturedUpdateWhereArgs,
+    /** Raw where() args per select call, in order (D4 predicate assertions). */
+    selectWhereArgs: capturedWhereArgs,
+    /** Number of non-tx insert attempts (D4 no-new-row assertions). */
+    get insertCalls() {
+      return insertCalls;
+    },
     /** Ledger rows inserted by tx callbacks that COMMITTED (rolled-back ones are dropped). */
     committedLedgerInserts: [] as unknown[],
     transaction: jest.fn(async function (this: { committedLedgerInserts: unknown[] }, fn: (tx: never) => unknown) {
@@ -223,7 +272,8 @@ describe('createTopupIntent', () => {
   it('serves the winner row on a unique-violation race (same user)', async () => {
     const db = makeDb({
       intentSelectQueue: [
-        [], // pre-insert check: no prior intent
+        [], // idempotency-key replay check: no prior intent
+        [], // t_eadbc741 (D4): resumable-intent select — nothing to resume
         [{ ...INTENT_ROW }], // race re-select: the winner's row
       ],
       insertThrowsUnique: true,
@@ -254,7 +304,7 @@ describe('verifyTopup', () => {
     const svc = makeService(makeDb(), ENV_ON);
     await expect(svc.verifyTopup('user-1', dto)).rejects.toBeInstanceOf(NotFoundException);
   });
-  it('409 payment_not_paid when status is initiated — no credit', async () => {
+  it('409 payment_not_paid when status is initiated — no credit (3DS still in flight, intent stays pending)', async () => {
     mockFetch.mockResolvedValue({ ...PAID_PAYMENT, status: 'initiated' });
     const svc = makeService(makeDb(), ENV_ON);
     await expect(svc.verifyTopup('user-1', dto)).rejects.toThrow(ConflictException);
@@ -418,6 +468,111 @@ describe('verifyTopup — sweep-expired (failed) intent heal (t_b8468d98)', () =
     expect(res.credited).toBe(false);
     expect(res.alreadyCredited).toBe(true);
     expect(db.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('verifyTopup — provider-terminal decline (t_eadbc741 D1)', () => {
+  const dto = { paymentId: 'pay_test1234567890', intentId: 'intent-1' };
+  const DECLINED_PAYMENT = { ...PAID_PAYMENT, status: 'failed', source: { type: 'creditcard', company: 'mada', message: 'insufficient funds' } };
+
+  it('409 payment_failed_terminal + flips the intent failed AT ONCE (no 24h wait)', async () => {
+    mockFetch.mockResolvedValue(DECLINED_PAYMENT);
+    const db = makeDb();
+    const svc = makeService(db, ENV_ON);
+    const err = await svc.verifyTopup('user-1', dto).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    // Stable machine code (P2-379 body shape): the PWA classifies on `code`.
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'payment_failed_terminal',
+    });
+    expect((err as ConflictException).message).toContain('payment_failed_terminal');
+    // D1 core: the intent flip fired in the SAME request (direct UPDATE, no tx).
+    expect(db.capturedUpdates).toEqual([
+      { status: 'failed', updated_at: expect.any(Date) },
+    ]);
+    // No ledger insert — a declined payment never credits.
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(db.committedLedgerInserts).toHaveLength(0);
+  });
+
+  it("flip guard is status 'pending'-only — a credited intent is NEVER overwritten", async () => {
+    mockFetch.mockResolvedValue(DECLINED_PAYMENT);
+    const db = makeDb({ intentRows: [{ ...INTENT_ROW, status: 'credited', payment_id: 'pay_test1234567890' }] });
+    const svc = makeService(db, ENV_ON);
+    // Reachable shape: the SAME payment id re-verifies with Moyasar now
+    // reporting it failed. The not-paid branch fires BEFORE the credited
+    // replay check, so the flip runs — but its UPDATE is guarded to
+    // status='pending', so a real DB matches zero rows and the credited
+    // intent (its ledger row, its money truth) is never overwritten.
+    const err = await svc.verifyTopup('user-1', dto).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'payment_failed_terminal',
+    });
+    const dialect = new PgDialect();
+    const rendered = dialect.sqlToQuery(db.capturedUpdateWhereArgs[0] as SQL);
+    expect(rendered.sql).toContain('"wallet_topup_intents"."status" =');
+    expect(rendered.params).toContain('pending');
+  });
+
+  it('initiated (3DS in flight) NEVER flips the intent — legacy payment_not_paid stands', async () => {
+    mockFetch.mockResolvedValue({ ...PAID_PAYMENT, status: 'initiated' });
+    const db = makeDb();
+    const svc = makeService(db, ENV_ON);
+    const err = await svc.verifyTopup('user-1', dto).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect((err as ConflictException).message).toContain('payment_not_paid');
+    expect(db.capturedUpdates).toHaveLength(0);
+  });
+});
+
+describe('createTopupIntent — resumable intent (t_eadbc741 D4)', () => {
+  const dto = { amountSar: 50, idempotencyKey: 'key-1' };
+
+  it('RESUMES the newest pending payment-less same-amount intent — no new row', async () => {
+    const resumable = { ...INTENT_ROW, created_at: new Date() };
+    const db = makeDb({
+      intentRows: [], // idempotency-key check misses
+      resumableRows: [resumable],
+      insertIntentReturning: [{ ...INTENT_ROW }],
+    });
+    const svc = makeService(db, ENV_ON);
+    const res = await svc.createTopupIntent('user-1', dto);
+    expect(res.intent.id).toBe('intent-1');
+    expect(db.insertCalls).toBe(0);
+    // The predicate renders the exact resume contract (render-level guard,
+    // reconcile-spec pattern): owner + pending + payment-less + same amount.
+    const dialect = new PgDialect();
+    const { sql, params } = dialect.sqlToQuery(db.selectWhereArgs[1] as SQL);
+    expect(sql).toContain('"wallet_topup_intents"."user_id" =');
+    expect(sql).toContain('"wallet_topup_intents"."status" =');
+    expect(params).toContain('pending');
+    expect(sql).toContain('"wallet_topup_intents"."payment_id" IS NULL');
+    expect(sql).toContain('"wallet_topup_intents"."amount_halalas" =');
+    expect(sql).toContain('"wallet_topup_intents"."created_at" >=');
+  });
+
+  it('pins a FRESH intent when nothing resumable exists (insert fires)', async () => {
+    const db = makeDb({
+      intentRows: [],
+      resumableRows: [],
+    });
+    const svc = makeService(db, ENV_ON);
+    const res = await svc.createTopupIntent('user-1', dto);
+    expect(res.intent.status).toBe('pending');
+    expect(db.insertCalls).toBe(1);
+  });
+
+  it('does NOT resume a paid-bound intent (payment_id IS NULL guard)', async () => {
+    const db = makeDb({
+      intentRows: [],
+      resumableRows: [], // real DB excludes paid-bound rows via the predicate
+    });
+    const svc = makeService(db, ENV_ON);
+    const res = await svc.createTopupIntent('user-1', dto);
+    expect(res.intent.id).toBe('intent-1'); // freshly pinned
+    expect(db.insertCalls).toBe(1);
+    expect(db.selectWhereArgs.length).toBeGreaterThanOrEqual(2);
   });
 });
 
