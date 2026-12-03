@@ -54,7 +54,10 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || usage
       ALLOW_EMPTY_LIST="$ALLOW_EMPTY_LIST $2"; shift 2 ;;
     --help|-h)
-      sed -n '2,30p' "$0"; exit 0 ;;
+      # print the leading comment header only (r8 minor: a fixed line range
+      # leaked the first code lines into --help output)
+      awk 'NR==1{next} /^[[:space:]]*($|#)/{print; next} {exit}' "$0"
+      exit 0 ;;
     -*)
       usage ;;
     *)
