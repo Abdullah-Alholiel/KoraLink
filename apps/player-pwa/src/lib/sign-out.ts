@@ -29,6 +29,14 @@ import { env } from '@/env.mjs';
 const LOGOUT_RETRY_KEY = 'koralink_logout_retry';
 const LOGOUT_TIMEOUT_MS = 3000;
 
+/**
+ * r2 #2 (PR #337): bump on every login success. A logout POST still in
+ * flight when the user logs back in must NOT arm the retry flag after the
+ * disarm — the generation check in performLogoutCall suppresses that late
+ * arm, so the fresh cookie can never be killed on the next boot.
+ */
+let loginGeneration = 0;
+
 /** True when a previous sign-out could not reach the server. */
 export function isLogoutRetryPending(): boolean {
   if (typeof window === 'undefined') return false;
@@ -54,10 +62,29 @@ function disarmLogoutRetry(): void {
  * success path (verify-otp, dev-login).
  */
 export function disarmLogoutRetryOnLogin(): void {
+  loginGeneration += 1;
   disarmLogoutRetry();
 }
 
+/**
+ * r2 #3 (PR #337): AbortSignal.timeout needs iOS 15-/older evergreen
+ * fallback — feature-detect and degrade to AbortController + setTimeout.
+ */
+function abortAfter(ms: number): AbortSignal {
+  if (
+    typeof AbortSignal !== 'undefined' &&
+    typeof (AbortSignal as unknown as { timeout?: (m: number) => AbortSignal })
+      .timeout === 'function'
+  ) {
+    return AbortSignal.timeout(ms);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
 async function performLogoutCall(): Promise<boolean> {
+  const generationAtStart = loginGeneration;
   try {
     // Raw fetch, not the fetcher: the fetcher's 401 self-heal would fire a
     // login redirect out of this fire-and-forget call, and logout has no
@@ -68,7 +95,7 @@ async function performLogoutCall(): Promise<boolean> {
       keepalive: true,
       // r1 #3: bounded wait — a stalled connection resolves (into catch →
       // retry armed) in seconds instead of hanging the awaited sign-out.
-      signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+      signal: abortAfter(LOGOUT_TIMEOUT_MS),
     });
     if (res.ok || res.status === 401) {
       // 204 = cleared; 401 = reached the route with no usable session —
@@ -77,11 +104,13 @@ async function performLogoutCall(): Promise<boolean> {
       return true;
     }
     // Unexpected (429 throttle, 5xx): the server did NOT confirm the clear.
-    armLogoutRetry();
+    if (generationAtStart === loginGeneration) armLogoutRetry();
     return false;
   } catch {
-    // Offline / timeout / aborted: arm the boot retry.
-    armLogoutRetry();
+    // Offline / timeout / aborted: arm the boot retry — UNLESS a login
+    // happened while this call was in flight (r2 #2: the flag would be
+    // stale and would kill the fresh cookie on the next boot).
+    if (generationAtStart === loginGeneration) armLogoutRetry();
     return false;
   }
 }

@@ -13,7 +13,7 @@ vi.mock('@/env.mjs', () => ({
 const logoutSpy = vi.fn();
 vi.mock('@/store/useAppStore', () => ({
   useAppStore: {
-    getState: () => ({ logout: logoutSpy }),
+    getState: () => ({ logout: logoutSpy, user: null }),
   },
 }));
 
@@ -45,6 +45,7 @@ function stubSelfHealFetch() {
 }
 
 beforeEach(() => {
+  logoutSpy.mockClear();
   localStorage.clear();
   localStorage.setItem('koralink_token', 'stale-jwt');
 });
@@ -97,5 +98,25 @@ describe('fetcher 401 self-heal also logs out server-side (t_fab64da1)', () => {
     await expect(fetcher('/wallet/balance')).rejects.toThrow('Unauthorized');
     // And the failure armed the boot retry instead of being swallowed.
     expect(localStorage.getItem('koralink_logout_retry')).toBe('1');
+  });
+
+  it('a logged-out visitor (no stored token, no store user) does NOT fire the logout POST (r2 #1)', async () => {
+    stubSelfHealFetch();
+    Object.defineProperty(window, 'location', {
+      writable: true,
+      value: { ...window.location, assign: vi.fn(), pathname: '/en/wallet' },
+    });
+    // Anonymous: never had a session (no stored Bearer, no store user).
+    localStorage.removeItem('koralink_token');
+
+    await expect(fetcher('/wallet/balance')).rejects.toBeInstanceOf(FetchError);
+
+    // The 401 self-heal still cleared local state…
+    expect(localStorage.getItem('koralink_token')).toBeNull();
+    expect(logoutSpy).toHaveBeenCalledTimes(1);
+    // …but did NOT spend the logout route's 10/min/IP throttle for a
+    // visitor whose session never existed (shared-NAT 429 protection,
+    // r2 #1: anonymous loads must not starve real sign-outs of the route).
+    expect(calls.find((c) => c.url.endsWith('/auth/logout'))).toBeUndefined();
   });
 });

@@ -43,7 +43,7 @@ describe('serverLogout (t_fab64da1)', () => {
     localStorage.clear();
   });
 
-  it('POSTs cookie-only to /auth/logout with credentials + keepalive + bounded timeout', async () => {
+  it('POSTs cookie-only to /auth/logout with credentials + keepalive + bounded timeout (fallback-capable)', async () => {
     const { calls } = stubFetch(() => undefined);
     const ok = await serverLogout();
     expect(ok).toBe(true);
@@ -52,8 +52,10 @@ describe('serverLogout (t_fab64da1)', () => {
     expect(calls[0].init?.method).toBe('POST');
     expect(calls[0].init?.credentials).toBe('include');
     expect(calls[0].init?.keepalive).toBe(true);
-    // r1 #3: the awaited profile sign-out must never hang on a stalled
-    // connection — the request carries a hard abort timeout.
+    // r1 #3 + r2 #3: the awaited profile sign-out must never hang on a
+    // stalled connection — the request carries a hard abort signal
+    // (AbortSignal.timeout on evergreen browsers, AbortController fallback
+    // on iOS 15-; either way an AbortSignal reaches fetch).
     expect(calls[0].init?.signal).toBeInstanceOf(AbortSignal);
     // Cookie IS the session here — no Authorization header, no body.
     const headers = (calls[0].init?.headers ?? {}) as Record<string, string>;
@@ -160,6 +162,26 @@ describe('disarmLogoutRetryOnLogin (r1 #2: login kills a stale retry)', () => {
 
   it('is a no-op when nothing was armed', () => {
     disarmLogoutRetryOnLogin();
+    expect(isLogoutRetryPending()).toBe(false);
+  });
+
+  it('a late logout failure after a login does NOT re-arm the flag (r2 #2 generation guard)', async () => {
+    // Sequence: sign-out POST goes out (in flight) → user logs back in
+    // (generation bumps) → the POST then fails/times out. The late arm
+    // must be suppressed or the next boot would delete the FRESH cookie.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_input: RequestInfo | URL) =>
+          new Promise<Response>((resolve) => {
+            // Resolve AFTER the login below ran (3s timeout would land here).
+            setTimeout(() => resolve(new Response(null, { status: 429 })), 20);
+          }),
+      ),
+    );
+    const pending = serverLogout();
+    disarmLogoutRetryOnLogin(); // the login happens while POST is in flight
+    await pending;
     expect(isLogoutRetryPending()).toBe(false);
   });
 });

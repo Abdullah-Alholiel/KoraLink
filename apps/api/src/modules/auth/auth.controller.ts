@@ -18,6 +18,7 @@ import {
   ApiOkResponse,
   ApiBadRequestResponse,
   ApiCookieAuth,
+  ApiNoContentResponse,
 } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 
@@ -165,7 +166,9 @@ export class AuthController {
   @ApiOperation({
     summary: 'Log out — clears the HttpOnly `access_token` session cookie',
   })
-  @ApiOkResponse({ description: 'Session cookie cleared (204, no body).' })
+  @ApiNoContentResponse({
+    description: 'Session cookie cleared (204, no body) — answers 204 with or without a valid session.',
+  })
   async logout(
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
@@ -203,12 +206,10 @@ export class AuthController {
     const token = await this.authService.devLogin(dto.phone, dto.surface);
 
     // P1-72 (run #188) + P2-241 (run #153): the shared authCookieOptions()
-    // derivation covers dev-login's exact combination (secure from the
-    // COOKIE_SECURE axis, lax sameSite — see cookie-options.ts); the only
-    // deliberate per-site override left is NOTHING — dev-login answers only
-    // where DEV_LOGIN_ENABLED=true (staging/local; production throws at
-    // boot, D-20261121-01) and non-production derives lax, matching the
-    // interactive login flows byte-for-byte.
+    // derivation covers dev-login's exact combination — `secure` from the
+    // COOKIE_SECURE axis, sameSite from NODE_ENV (lax everywhere dev-login
+    // can answer: production refuses to boot with DEV_LOGIN_ENABLED=true,
+    // D-20261121-01). No per-site overrides remain.
     res.cookie(AUTH_COOKIE_NAME, token, {
       ...authCookieOptions(this.configService),
       maxAge: SEVEN_DAYS_MS,

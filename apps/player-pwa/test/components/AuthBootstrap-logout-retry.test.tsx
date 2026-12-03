@@ -109,7 +109,7 @@ describe('AuthBootstrap retries an armed server logout (t_fab64da1)', () => {
     expect(logoutCalls).toHaveLength(0);
   });
 
-  it('a failed retry re-arms (next boot tries again — best-effort)', async () => {
+  it('a failed retry does not crash the component (survives; re-arm covered in sign-out.test.ts)', async () => {
     logoutShouldFail = true;
     localStorage.setItem('koralink_logout_retry', '1');
     renderBootstrap();

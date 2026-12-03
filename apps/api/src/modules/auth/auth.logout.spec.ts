@@ -242,53 +242,63 @@ describe('logout clear matches every set-site in EVERY environment (no-drift mat
     });
   }
 
-  it('email verifyOtp set === its own logout clear (email controller matrix spot-check)', async () => {
-    const config = {
-      get: jest.fn((key: string) =>
-        key === 'NODE_ENV' ? 'production' : undefined,
-      ),
-    } as unknown as ConfigService;
-    const emailOtpService = {
-      verifyEmailOtp: jest.fn().mockResolvedValue({ token: 't', isNewUser: false }),
-    };
-    const turnstile = {
-      verify: jest.fn(),
-      getStatus: jest.fn().mockReturnValue({ enabled: false, siteKey: null }),
-    };
-    const controller = new EmailAuthController(
-      emailOtpService as never,
-      config,
-      turnstile as never,
-    );
+  // r2 #4 (PR #337 review): the email set-site gets the SAME full matrix —
+  // a hand-copied email cookie literal with the old secure rule would
+  // otherwise still pass (production was the only case tested).
+  for (const scenario of ENVIRONMENTS) {
+    it(`[${scenario.name}] email verifyOtp set === its own logout clear`, async () => {
+      const config = {
+        get: jest.fn((key: string) => scenario.env[key]),
+      } as unknown as ConfigService;
+      const emailOtpService = {
+        verifyEmailOtp:
+          jest.fn().mockResolvedValue({ token: 't', isNewUser: false }),
+      };
+      const turnstile = {
+        verify: jest.fn(),
+        getStatus: jest.fn().mockReturnValue({ enabled: false, siteKey: null }),
+      };
+      const controller = new EmailAuthController(
+        emailOtpService as never,
+        config,
+        turnstile as never,
+      );
 
-    let setCall: { name: string; options: unknown } | undefined;
-    const setRes = {
-      cookie: jest.fn((name: string, _v: string, options: unknown) => {
-        setCall = { name, options };
-      }),
-      clearCookie: jest.fn(),
-    } as unknown as Response;
-    await controller.verifyEmailOtp(
-      { email: 'a@b.sa', code: '123456' } as never,
-      setRes,
-    );
+      let setCall: { name: string; options: unknown } | undefined;
+      const setRes = {
+        cookie: jest.fn((name: string, _v: string, options: unknown) => {
+          setCall = { name, options };
+        }),
+        clearCookie: jest.fn(),
+      } as unknown as Response;
+      await controller.verifyEmailOtp(
+        { email: 'a@b.sa', code: '123456' } as never,
+        setRes,
+      );
 
-    let clearCall: { name: string; options: unknown } | undefined;
-    const clearRes = {
-      cookie: jest.fn(),
-      clearCookie: jest.fn((name: string, options: unknown) => {
-        clearCall = { name, options };
-      }),
-    } as unknown as Response;
-    await controller.logoutEmail(clearRes);
+      let clearCall: { name: string; options: unknown } | undefined;
+      const clearRes = {
+        cookie: jest.fn(),
+        clearCookie: jest.fn((name: string, options: unknown) => {
+          clearCall = { name, options };
+        }),
+      } as unknown as Response;
+      await controller.logoutEmail(clearRes);
 
-    expect(setCall).toBeDefined();
-    expect(clearCall!.name).toBe(setCall!.name);
-    expect(setCall!.options).toEqual({
-      ...(clearCall!.options as Record<string, unknown>),
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      expect(setCall).toBeDefined();
+      expect(clearCall).toBeDefined();
+      expect(clearCall!.name).toBe(setCall!.name);
+      expect(setCall!.options).toEqual({
+        ...(clearCall!.options as Record<string, unknown>),
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+      const opts = setCall!.options as Record<string, unknown>;
+      expect(opts.httpOnly).toBe(true);
+      expect(opts.secure).toBe(scenario.expectSecure);
+      expect(opts.sameSite).toBe(scenario.expectSameSite);
+      expect(opts.path).toBe('/');
     });
-  });
+  }
 });
 
 describe('EmailAuthController — POST /auth/email/logout (same session cookie)', () => {

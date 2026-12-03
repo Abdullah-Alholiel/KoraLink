@@ -200,11 +200,20 @@ export async function fetcher<T>(
         // to the phone login page"). Only bounce from authed surfaces.
         const p = window.location.pathname;
         const onAuthFlow = p.endsWith('/login') || p.endsWith('/verify') || p.endsWith('/complete-profile');
-        // t_fab64da1: the session-ending 401 must also kill the HttpOnly
-        // cookie server-side, not just the localStorage token. Void — the
-        // redirect proceeds either way; a network failure arms the
-        // sign-out retry (sign-out.ts) for the next app start.
-        void serverLogout();
+        // t_fab64da1 (r2 #1): only a session that EXISTED needs its cookie
+        // killed — a logged-out visitor's 401 probe (cold load, expired
+        // everything) must not spend the logout route's 10/min/IP throttle,
+        // or a real sign-out behind a shared NAT gets 429'd and its cookie
+        // survives until the boot retry.
+        const hadSession = Boolean(
+          localStorage.getItem(TOKEN_KEY) ||
+            useAppStore.getState().user,
+        );
+        if (hadSession) {
+          // Void — the redirect proceeds either way; a network failure arms
+          // the sign-out retry (sign-out.ts) for the next app start.
+          void serverLogout();
+        }
         clearAuthToken();
         useAppStore.getState().logout();
         if (!onAuthFlow) {

@@ -11,6 +11,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import {
   ApiBadRequestResponse,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -28,7 +29,6 @@ import { EmailOtpService } from './email-otp.service';
 import { EmailSendOtpDto, EmailVerifyOtpDto } from './dto/email-otp.dto';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-
 
 /**
  * Email + OTP login (P0-9 / email-otp-login cycle).
@@ -128,10 +128,12 @@ export class EmailAuthController {
   @ApiOperation({
     summary: 'Log out (email surface) — clears the session cookie',
   })
-  @ApiOkResponse({ description: 'Session cookie cleared (204, no body).' })
+  @ApiNoContentResponse({
+    description: 'Session cookie cleared (204, no body) — answers 204 with or without a valid session.',
+  })
   async logoutEmail(
     @Res({ passthrough: true }) res: Response,
-  ) {
+  ): Promise<void> {
     return clearSessionCookie(this.configService, res);
   }
 }
