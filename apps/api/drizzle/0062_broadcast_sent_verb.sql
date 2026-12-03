@@ -12,6 +12,8 @@
 ALTER TYPE "ActivityVerb" ADD VALUE IF NOT EXISTS 'broadcast_sent';
 
 -- Broadcast payload snapshot per batch: the composer's title/body, so the
--- bell row can render the announcement itself. JSON (same type as
--- audit_logs.before) — no new enum/table, additive-only.
-ALTER TABLE "activities" ADD COLUMN "content" json;
+-- bell row can render the announcement itself. JSONB (run #250: jsonb, not
+-- json — the column is read with -> operators and may be indexed later;
+-- migration NOT yet applied anywhere, PR #331 still open). No new
+-- enum/table, additive-only.
+ALTER TABLE "activities" ADD COLUMN "content" jsonb;

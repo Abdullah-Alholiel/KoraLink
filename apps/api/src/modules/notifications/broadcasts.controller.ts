@@ -14,8 +14,10 @@ import { AdminBroadcastDto, PartnerBroadcastDto } from './dto/broadcast.dto';
  * /admin/broadcasts is Admin-only; /partner/broadcasts is VenueOwner-only
  * (scope enforcement to the caller's OWN venues lives in the service).
  *
- * Rate limit (moderation guardrail, D-20261202-01): 5 sends/hour per
- * sender — broadcasts are rare ops actions, not campaign tooling. History
+ * Rate limit (moderation guardrail, D-20261202-01): 5 sends/hour enforced
+ * PER SENDER in the service (redis counter `broadcast:rate:<sub>` — the
+ * @Throttle decorator below is only a coarse IP-level backstop: the global
+ * ThrottlerGuard keys on IP, which is useless behind shared NAT). History
  * reads share the default throttle (60/min global).
  */
 @Controller()

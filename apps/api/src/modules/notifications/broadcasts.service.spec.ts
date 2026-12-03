@@ -50,8 +50,8 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
     return { db, calls };
   }
 
-  function makeService(db: unknown, push: { send: (ids: string[], payload: unknown) => Promise<number> }) {
-    const notifications = { sendPushToUsers: push.send };
+  function makeService(db: unknown, push: { sendDetailed: (ids: string[], payload: unknown) => Promise<{ usersReached: number; deliveredDevices: number; usersSkipped: number; usersFailed: number }> }) {
+    const notifications = { sendPushDetailed: push.sendDetailed };
     const recordCalls: Array<Record<string, unknown>> = [];
     const activities = {
       record: async (p: Record<string, unknown>) => {
@@ -77,9 +77,9 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
     const { db } = makeDb({ allUserIds: ['u1', 'u2', 'u3'] });
     const sentPayloads: unknown[] = [];
     const { svc } = makeService(db, {
-      send: async (ids, payload) => {
+      sendDetailed: async (ids, payload) => {
         sentPayloads.push(payload);
-        return 3;
+        return { usersReached: 2, deliveredDevices: 3, usersSkipped: 1, usersFailed: 0 };
       },
     });
 
@@ -90,8 +90,9 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
       audience: 'all',
       venueId: null,
       recipients: 3,
-      delivered: 3,
-      failed: 0,
+      usersReached: 2,
+      usersFailed: 0,
+      usersSkipped: 1,
       createdAt: new Date('2026-12-02T12:00:00Z').toISOString(),
     });
     expect(sentPayloads).toHaveLength(1);
@@ -105,9 +106,50 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
     );
   });
 
+  it('per-USER stats: a multi-device user counts ONCE, skipped users are NOT "failed" (run #250 regression pin)', async () => {
+    const { db } = makeDb({ allUserIds: ['u1', 'u2', 'u3'] });
+    // u1 = 2 devices both delivered; u2 = muted (skipped); u3 = 1 device errored.
+    const { svc } = makeService(db, {
+      sendDetailed: async () => ({ usersReached: 1, deliveredDevices: 2, usersSkipped: 1, usersFailed: 1 }),
+    });
+
+    const res = await svc.sendAdminBroadcast('admin-1', dto);
+
+    // OLD BUG this pins: delivered=2 devices → failed = 3-2 = 1 (wrong on
+    // both axes — u1 double-counted, u2/u3 conflated). New contract:
+    // usersReached 1, usersFailed 1, usersSkipped 1 — never negative.
+    expect(res.usersReached).toBe(1);
+    expect(res.usersFailed).toBe(1);
+    expect(res.usersSkipped).toBe(1);
+  });
+
+  it('per-sender rate limit: 6th send within the hour → 429 (fail-closed)', async () => {
+    const { db } = makeDb({ allUserIds: ['u1'] });
+    const store = new Map<string, number>();
+    const cache = {
+      get: async (k: string) => store.get(k),
+      set: async (k: string, v: number) => {
+        store.set(k, v);
+      },
+    };
+    const { svc } = makeService(db, { sendDetailed: async () => ({ usersReached: 1, deliveredDevices: 1, usersSkipped: 0, usersFailed: 0 }) });
+    // inject the cache via the optional 5th ctor arg
+    const svcWithCache = new (svc.constructor as new (...a: unknown[]) => BroadcastsService)(
+      makeDb({ allUserIds: ['u1'] }).db,
+      { sendPushDetailed: async () => ({ usersReached: 1, deliveredDevices: 1, usersSkipped: 0, usersFailed: 0 }) },
+      { record: async () => ({ activityId: 'act-1', createdAt: new Date('2026-12-02T12:00:00Z') }) },
+      { log: async () => undefined },
+      cache,
+    );
+    for (let i = 0; i < 5; i++) {
+      await svcWithCache.sendAdminBroadcast('admin-1', dto);
+    }
+    await expect(svcWithCache.sendAdminBroadcast('admin-1', dto)).rejects.toMatchObject({ status: 429 });
+  });
+
   it('bell row carries the content snapshot + excludeActor false', async () => {
     const { db } = makeDb({ allUserIds: ['u1'] });
-    const { svc, recordCalls } = makeService(db, { send: async () => 1 });
+    const { svc, recordCalls } = makeService(db, { sendDetailed: async () => ({ usersReached: 1, deliveredDevices: 1, usersSkipped: 0, usersFailed: 0 }) });
 
     await svc.sendAdminBroadcast('admin-1', dto);
 
@@ -120,15 +162,16 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
         title: 'Maintenance window tonight',
         body: 'The app will be briefly unavailable at 02:00 KSA time.',
         recipients: 1,
-        delivered: 1,
-        failed: 0,
+        usersReached: 1,
+        usersFailed: 0,
+        usersSkipped: 0,
       }),
     );
   });
 
   it('partner broadcast re-verifies venue OWNERSHIP server-side (403 on foreign venue)', async () => {
     const { db } = makeDb({ venue: { id: 'v-1', name: 'Club A', ownerId: 'owner-9' } });
-    const { svc } = makeService(db, { send: async () => 0 });
+    const { svc } = makeService(db, { sendDetailed: async () => ({ usersReached: 0, deliveredDevices: 0, usersSkipped: 0, usersFailed: 0 }) });
 
     await expect(
       svc.sendPartnerBroadcast('owner-1', { ...dto, venueId: 'v-1' } as unknown as PartnerBroadcastDto),
@@ -143,17 +186,17 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
       venue: { id: 'v-1', name: 'Club A', ownerId: 'owner-1' },
       rosterIds: ['p1', 'p2'],
     });
-    const { svc, recordCalls } = makeService(db, { send: async () => 2 });
+    const { svc, recordCalls } = makeService(db, { sendDetailed: async () => ({ usersReached: 2, deliveredDevices: 2, usersSkipped: 0, usersFailed: 0 }) });
 
     const res = await svc.sendPartnerBroadcast('owner-1', { ...dto, venueId: 'v-1' } as unknown as PartnerBroadcastDto);
 
     expect(res.audience).toBe('venue');
     expect(res.venueId).toBe('v-1');
     expect(res.recipients).toBe(2);
-    expect(res.delivered).toBe(2);
+    expect(res.usersReached).toBe(2);
     expect(recordCalls).toHaveLength(1);
     expect(recordCalls[0].content).toEqual(
-      expect.objectContaining({ audience: 'venue', venueId: 'v-1', venueName: 'Club A', recipients: 2, delivered: 2, failed: 0 }),
+      expect.objectContaining({ audience: 'venue', venueId: 'v-1', venueName: 'Club A', recipients: 2, usersReached: 2, usersFailed: 0, usersSkipped: 0 }),
     );
   });
 
@@ -183,7 +226,7 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
 
   it('unknown venue → 404 with BROADCAST_VENUE_NOT_FOUND', async () => {
     const { db } = makeDb({ venue: null });
-    const { svc } = makeService(db, { send: async () => 0 });
+    const { svc } = makeService(db, { sendDetailed: async () => ({ usersReached: 0, deliveredDevices: 0, usersSkipped: 0, usersFailed: 0 }) });
 
     await expect(
       svc.sendPartnerBroadcast('owner-1', { ...dto, venueId: 'v-missing' } as unknown as PartnerBroadcastDto),

@@ -17,8 +17,9 @@ interface BroadcastResult {
   id: string | null;
   audience: string;
   recipients: number;
-  delivered: number;
-  failed: number;
+  usersReached: number;
+  usersFailed: number;
+  usersSkipped: number;
   createdAt: string;
 }
 
@@ -142,7 +143,7 @@ export default function PartnerBroadcastCard() {
       )}
       {sent && (
         <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
-          {t('sent', { delivered: sent.delivered, recipients: sent.recipients })}
+          {t('sent', { usersReached: sent.usersReached, recipients: sent.recipients })}
         </p>
       )}
 

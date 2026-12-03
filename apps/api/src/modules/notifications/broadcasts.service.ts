@@ -1,4 +1,6 @@
-import { Inject, Injectable, ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Optional, ForbiddenException, HttpException, Logger, NotFoundException } from '@nestjs/common';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { and, eq, isNull, lt, or, sql } from 'drizzle-orm';
 import * as schema from '../../database/schema';
@@ -19,8 +21,10 @@ export interface BroadcastHistoryItem {
   title: string;
   body: string;
   recipients: number;
-  delivered: number;
-  failed: number;
+  /** Per-USER stats (run #250): ≥1 device accepted / all attempts errored / skipped (muted, quiet hours, no subscription). */
+  usersReached: number;
+  usersFailed: number;
+  usersSkipped: number;
   createdAt: string;
 }
 
@@ -29,20 +33,24 @@ export interface BroadcastResult {
   audience: 'all' | 'venue';
   venueId: string | null;
   recipients: number;
-  delivered: number;
-  failed: number;
+  /** Per-USER stats (run #250): ≥1 device accepted / all attempts errored / skipped (muted, quiet hours, no subscription). */
+  usersReached: number;
+  usersFailed: number;
+  usersSkipped: number;
   createdAt: string;
 }
 
-interface BroadcastContent {
+interface BroadcastContent extends Record<string, unknown> {
   audience: 'all' | 'venue';
   venueId: string | null;
   venueName: string | null;
   title: string;
   body: string;
   recipients: number;
-  delivered: number;
-  failed: number;
+  /** Per-USER stats (run #250): ≥1 device accepted / all attempts errored / skipped (muted, quiet hours, no subscription). */
+  usersReached: number;
+  usersFailed: number;
+  usersSkipped: number;
 }
 
 /**
@@ -54,13 +62,15 @@ interface BroadcastContent {
  * Guardrails (all factory-decidable mechanics — the SCOPE was the owner's):
  * - delivery honors every existing per-user gate in sendPushToUsers
  *   (push_muted, quiet hours, per-category mute on `system`);
- * - hard rate limit lives on the controller (@Throttle 5/hour per sender);
+ * - hard rate limit is ENFORCED PER SENDER in the service (run #250:
+ *   @Throttle keys on IP via the global guard — useless behind shared NAT;
+ *   the redis counter `broadcast:rate:<sub>` is the real gate, 5/hour);
  * - every send writes an audit_logs entry (action `broadcast.send`);
  * - bell rows are directed-verb activities (`broadcast_sent`) so they
- *   surface in the bell and respect mark-read; WS live fan-out is skipped
- *   for broadcasts by design (the web push IS the real-time channel —
- *   re-providing ActivitiesService here without GatewayModule keeps the
- *   module graph cycle-free, PartnerModule precedent).
+ *   surface in the bell and respect mark-read; the WS `notification` event
+ *   (ActivitiesService → GatewayModule) fires too but drives only the live
+ *   toast + badge — no PWA consumer reads broadcast content over WS today,
+ *   so the payload carries no content (documented follow-up, run #250).
  */
 @Injectable()
 export class BroadcastsService {
@@ -71,6 +81,7 @@ export class BroadcastsService {
     private readonly notifications: NotificationsService,
     private readonly activities: ActivitiesService,
     private readonly audit: AuditService,
+    @Optional() @Inject(CACHE_MANAGER) private readonly cache?: Cache,
   ) {}
 
   /** All non-banned, non-suspended users (any role — ops notices target the whole app). */
@@ -151,36 +162,88 @@ export class BroadcastsService {
         ? await this.resolveAllUserIds()
         : await this.resolveVenueRoster(actorId, opts.venueId as string);
 
-    // Web push: the inline (non-key) form — broadcast copy is composer input,
-    // not a catalog key. Category `system` so per-category mutes apply.
-    const delivered = await this.notifications.sendPushToUsers(userIds, {
+    // PER-SENDER rate limit (run #250): @Throttle keys on IP through the
+    // global ThrottlerGuard — behind shared NAT every admin/partner would
+    // share ONE bucket, and a rotating IP bypasses it. The redis counter
+    // `broadcast:rate:<sub>` is the real gate (5/hour, matches the old
+    // advertised limit); fail-CLOSED on cache errors (a rate-limit bypass
+    // must not be silently bought with a cache outage). The controller
+    // @Throttle stays as a coarse IP-level backstop for unauthenticated
+    // floods — its per-sender claim was false.
+    const RATE_LIMIT = 5;
+    const rateKey = `broadcast:rate:${actorId}`;
+    const sentLastHour = ((await this.cache?.get<number>(rateKey)) ?? 0) as number;
+    if (sentLastHour >= RATE_LIMIT) {
+      throw new HttpException(
+        'Too many broadcasts from this account in the last hour (limit 5).',
+        429,
+      );
+    }
+    try {
+      await this.cache?.set(rateKey, sentLastHour + 1, 3_600_000);
+    } catch (err) {
+      throw new HttpException(
+        `Broadcast rate limiter unavailable — send refused (fail-closed): ${(err as Error).message}`,
+        503,
+      );
+    }
+
+    // Bell row is written BEFORE the push (run #250 ordering fix): a failed
+    // bell write after a successful push used to 500 the request AFTER
+    // everyone was notified — inviting a duplicate re-send. Now the durable
+    // record lands first; a push failure after it is a logged partial
+    // delivery (truthful stats below), not an error response.
+    const content: BroadcastContent = {
+      audience: opts.audience,
+      venueId: opts.venueId ?? null,
+      venueName,
       title: dto.title,
       body: dto.body,
-      data: { type: 'broadcast', venueId: opts.venueId },
-      category: 'system',
-    });
-
-    // Bell row: one activities row + feed_items for EVERY targeted user
-    // (bell ≠ push opt-in). record() dedupes and carries the content
-    // snapshot. NOTE: one INSERT with 2 params/row — a multi-10k roster
-    // would need chunking; staging scale (hundreds) is far below the 65535
-    // PG bind ceiling. Revisit with the realtime-scaling lane if needed.
+      recipients: userIds.length,
+      usersReached: 0,
+      usersFailed: 0,
+      usersSkipped: 0,
+    };
     const bell = await this.activities.record({
       actorId,
       verb: 'broadcast_sent',
       recipients: userIds,
       excludeActor: false,
-      content: {
+      content,
+    });
+    if (!bell) {
+      // Empty roster: nothing to push either — return the zero result.
+      return {
+        id: null,
         audience: opts.audience,
         venueId: opts.venueId ?? null,
-        venueName,
-        title: dto.title,
-        body: dto.body,
-        recipients: userIds.length,
-        delivered,
-        failed: userIds.length - delivered,
-      } satisfies BroadcastContent,
+        recipients: 0,
+        usersReached: 0,
+        usersFailed: 0,
+        usersSkipped: 0,
+        createdAt: new Date().toISOString(),
+      };
+    }
+
+    // Web push: the inline (non-key) form — broadcast copy is composer input,
+    // not a catalog key. Category `system` so per-category mutes apply.
+    // Per-USER stats (run #250): deliveredDevices counts DEVICES and would
+    // double-count multi-device users; usersReached counts people.
+    const pushStats = await this.notifications.sendPushDetailed(userIds, {
+      title: dto.title,
+      body: dto.body,
+      data: { type: 'broadcast', venueId: opts.venueId },
+      category: 'system',
     });
+    content.usersReached = pushStats.usersReached;
+    content.usersFailed = pushStats.usersFailed;
+    content.usersSkipped = pushStats.usersSkipped;
+    // Persist the real stats onto the bell row (the pre-push write carried
+    // zeros — this single-row UPDATE closes the gap).
+    await this.db.execute(sql`
+      UPDATE activities SET content = ${JSON.stringify(content)}::json
+      WHERE id = ${bell.activityId}::text
+    `);
 
     // Append-only audit trail (admin mutation convention). Standalone write —
     // the broadcast is already committed; an audit failure must not roll the
@@ -197,7 +260,7 @@ export class BroadcastsService {
           venueId: opts.venueId ?? null,
           title: dto.title,
           recipients: userIds.length,
-          delivered,
+          usersReached: pushStats.usersReached,
         },
       });
     } catch (err) {
@@ -211,8 +274,9 @@ export class BroadcastsService {
       audience: opts.audience,
       venueId: opts.venueId ?? null,
       recipients: userIds.length,
-      delivered,
-      failed: userIds.length - delivered,
+      usersReached: pushStats.usersReached,
+      usersFailed: pushStats.usersFailed,
+      usersSkipped: pushStats.usersSkipped,
       createdAt: (bell?.createdAt ?? new Date()).toISOString(),
     };
   }
@@ -249,8 +313,9 @@ export class BroadcastsService {
         title: c.title ?? '',
         body: c.body ?? '',
         recipients: Number(c.recipients ?? 0),
-        delivered: Number(c.delivered ?? 0),
-        failed: Number(c.failed ?? 0),
+        usersReached: Number(c.usersReached ?? 0),
+        usersFailed: Number(c.usersFailed ?? 0),
+        usersSkipped: Number(c.usersSkipped ?? 0),
         createdAt: new Date(r.created_at as string).toISOString(),
       };
     });

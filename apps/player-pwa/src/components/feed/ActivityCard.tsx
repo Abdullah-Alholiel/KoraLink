@@ -72,13 +72,18 @@ export default function ActivityCard({ item, locale }: ActivityCardProps) {
   // (run #201) interpolate {title} — PR-Agent r3 on PR #240 caught the
   // feed card passing only {name}, which would render the placeholder
   // unfilled (NotificationSheet already passes both).
-  const label = t(VERB_LABEL[item.verb], {
-    // System actors (purge sweep, moderation) can carry a null actor —
-    // fall back to the app name instead of crashing the row (same guard
-    // as NotificationSheet, Reviewer A minor run #40).
-    name: item.actor?.name ?? 'KoraLink',
-    title: item.match?.title ?? '',
-  });
+  // Run #250: venue-owner broadcasts name the VENUE, not KoraLink (the
+  // generic label would present a partner message as an official notice).
+  const label =
+    item.verb === 'broadcast_sent' && item.content?.audience === 'venue' && item.content?.venueName
+      ? t('feed.broadcastSentVenue', { venue: item.content.venueName })
+      : t(VERB_LABEL[item.verb], {
+          // System actors (purge sweep, moderation) can carry a null actor —
+          // fall back to the app name instead of crashing the row (same guard
+          // as NotificationSheet, Reviewer A minor run #40).
+          name: item.actor?.name ?? 'KoraLink',
+          title: item.match?.title ?? '',
+        });
 
   const href = item.match
     ? `/${locale}/match/${item.match.id}`

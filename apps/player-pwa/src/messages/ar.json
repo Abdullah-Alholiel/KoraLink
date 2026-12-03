@@ -1020,7 +1020,8 @@
     "waitlistRemoved": "تمت إزالتك من قائمة انتظار {title} — رصيد محفظتك لم يكفِ لرسوم المشاركة. اشحن محفظتك وسجّل مرة أخرى لحجز مكانك.",
     "matchRescheduled": "قام {name} بإعادة جدولة مباراة أنت فيها",
     "payoutPaid": "أرسلت كورا لينك مستحقات ملعبك",
-    "broadcastSent": "إعلان من كورا لينك"
+    "broadcastSent": "إعلان من كورا لينك",
+    "broadcastSentVenue": "إعلان من {venue}"
   },
   "payment": {
     "title": "الدفع",
@@ -1311,7 +1312,8 @@
     "waitlistRemoved": "تمت إزالتك من قائمة انتظار {title} — رصيد محفظتك لم يكفِ لرسوم المشاركة. اشحن محفظتك وسجّل مرة أخرى لحجز مكانك.",
     "matchRescheduled": "قام {name} بإعادة جدولة مباراة أنت فيها",
     "payoutPaid": "تم إرسال مستحقات ملعبك",
-    "broadcastSent": "إعلان من إدارة كورا لينك"
+    "broadcastSent": "إعلان من إدارة كورا لينك",
+    "broadcastSentVenue": "إعلان من {venue}"
   },
   "attendance": {
     "title": "الحضور والغياب",

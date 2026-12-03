@@ -14,8 +14,7 @@ import {
   index,
   uniqueIndex,
   smallint,
-  primaryKey,
-} from 'drizzle-orm/pg-core';
+  primaryKey, jsonb } from 'drizzle-orm/pg-core';
 import { customType } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
@@ -1022,7 +1021,7 @@ export const activities = pgTable(
     // P1-45 (run #249): broadcast payload snapshot per batch — the composer's
     // title/body + delivery stats, so the bell row renders the announcement
     // itself (the run-#201 lesson: a verb must carry what its UI renders).
-    content: json('content'),
+    content: jsonb('content'),
     created_at: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

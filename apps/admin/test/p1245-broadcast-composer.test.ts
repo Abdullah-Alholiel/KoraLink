@@ -12,8 +12,8 @@ import { join } from 'node:path';
  *   4. every user-facing string is an i18n key (no hardcoded copy);
  *   5. i18n parity: broadcasts ns + partner.broadcast ns exist in en + ar.
  */
-const REPO = join(__dirname, '../..');
-const APP_DIR = join(__dirname, '..');
+const REPO = join(process.cwd(), '../..');
+const APP_DIR = process.cwd();
 const PAGE = readFileSync(
   join(APP_DIR, 'src/app/(dashboard)/broadcasts/page.tsx'),
   'utf-8',

@@ -48,7 +48,7 @@
         },
         "content": {
           "name": "content",
-          "type": "json",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }

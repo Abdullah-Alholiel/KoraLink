@@ -112,6 +112,11 @@ export interface FeedItem {
   content?: { title?: string; body?: string; audience?: string } | null;
 }
 
+/** Fan-out write chunk (run #250): keeps each INSERT far under PG's 65,535 bind ceiling. */
+const FEED_CHUNK = 5000;
+/** Unread-count read chunk (run #250): bounds the per-chunk inArray size. */
+const UNREAD_CHUNK = 1000;
+
 @Injectable()
 export class ActivitiesService {
   constructor(
@@ -154,12 +159,19 @@ export class ActivitiesService {
       })
       .returning({ id: activities.id, created_at: activities.created_at });
 
-    await this.db.insert(feed_items).values(
-      recipients.map((recipientId) => ({
-        recipient_id: recipientId,
-        activity_id: activity.id,
-      })),
-    );
+    // Chunked fan-out write (run #250, PR #331 review): one INSERT with
+    // 2 bind params/row hits PG's 65,535-param ceiling at ~32.7k recipients
+    // (broadcast "all users") — the push would already be out and the API
+    // would 500, inviting a duplicate re-send. Batches of 5,000 rows keep
+    // every statement at ~10k binds; small verbs (join/leave) take ONE batch.
+    for (let i = 0; i < recipients.length; i += FEED_CHUNK) {
+      await this.db.insert(feed_items).values(
+        recipients.slice(i, i + FEED_CHUNK).map((recipientId) => ({
+          recipient_id: recipientId,
+          activity_id: activity.id,
+        })),
+      );
+    }
 
     // Real-time fan-out: push a notification event to each recipient.
     // Fire-and-forget — delivery failure never breaks the recording.
@@ -215,21 +227,27 @@ export class ActivitiesService {
       .where(eq(users.id, base.actorId))
       .limit(1);
 
-    const unreadCounts = await this.db
-      .select({
-        recipient_id: feed_items.recipient_id,
-        count: sql<number>`COUNT(*)::int`,
-      })
-      .from(feed_items)
-      .where(
-        and(
-          inArray(feed_items.recipient_id, recipients),
-          eq(feed_items.is_read, false),
-        ),
-      )
-      .groupBy(feed_items.recipient_id);
-
-    const byUser = new Map(unreadCounts.map((r) => [r.recipient_id, r.count]));
+    // Chunked unread-count read (run #250): inArray over EVERY recipient of
+    // a broadcast-sized fan-out is one unbounded query; per-chunk reads
+    // bound it (union'd into the same map).
+    const byUser = new Map<string, number>();
+    for (let i = 0; i < recipients.length; i += UNREAD_CHUNK) {
+      const part = recipients.slice(i, i + UNREAD_CHUNK);
+      const unreadCounts = await this.db
+        .select({
+          recipient_id: feed_items.recipient_id,
+          count: sql<number>`COUNT(*)::int`,
+        })
+        .from(feed_items)
+        .where(
+          and(
+            inArray(feed_items.recipient_id, part),
+            eq(feed_items.is_read, false),
+          ),
+        )
+        .groupBy(feed_items.recipient_id);
+      for (const r of unreadCounts) byUser.set(r.recipient_id, r.count);
+    }
     for (const userId of recipients) {
       this.realtime.emitToUser(userId, 'notification', {
         id: base.id,

@@ -276,13 +276,18 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-brand-black leading-snug">
-                        {t(VERB_LABEL[item.verb], {
-                          // System actors (purge sweep, moderation) can carry a
-                          // null actor — fall back to the app name instead of
-                          // crashing the row (Reviewer A minor, run #40).
-                          name: item.actor?.name ?? 'KoraLink',
-                          title: item.match?.title ?? '',
-                        })}
+                        {/* Run #250: a venue-owner broadcast must NOT present
+                            as an official KoraLink notice — venue-audience rows
+                            name the venue instead (content.venueName). */}
+                        {item.verb === 'broadcast_sent' && item.content?.audience === 'venue' && item.content?.venueName
+                          ? t('notifications.broadcastSentVenue', { venue: item.content.venueName })
+                          : t(VERB_LABEL[item.verb], {
+                              // System actors (purge sweep, moderation) can carry a
+                              // null actor — fall back to the app name instead of
+                              // crashing the row (Reviewer A minor, run #40).
+                              name: item.actor?.name ?? 'KoraLink',
+                              title: item.match?.title ?? '',
+                            })}
                       </p>
                       {/* P1-45 (run #249): the broadcast message itself — the
                           label only says who sent it; the content carries it. */}

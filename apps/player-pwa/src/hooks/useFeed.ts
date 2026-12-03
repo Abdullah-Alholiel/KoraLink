@@ -44,7 +44,7 @@ export interface FeedItem {
    * P1-45 (run #249): broadcast payload snapshot — present ONLY on
    * broadcast_sent rows; the bell/feed render the announcement itself.
    */
-  content?: { title?: string; body?: string; audience?: string } | null;
+  content?: { title?: string; body?: string; audience?: string; venueName?: string } | null;
 }
 
 interface FeedApiResponse {

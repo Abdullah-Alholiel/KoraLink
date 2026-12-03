@@ -112,14 +112,14 @@
     "send": "إرسال الإعلان",
     "sending": "جارٍ الإرسال…",
     "sendConfirm": "إرسال هذا الإعلان الآن إلى جميع اللاعبين المشتركين في الإشعارات؟",
-    "sent": "تم الإرسال — وصل إلى {delivered} من {recipients} لاعبين.",
+    "sent": "تم الإرسال — وصل إلى {usersReached} من {recipients} لاعبين.",
     "historyTitle": "الإعلانات الأخيرة",
     "historyEmpty": "لم يُرسل أي إعلان بعد.",
     "loadingHistory": "جارٍ تحميل السجل…",
-    "stats": "وصل إلى {delivered}/{recipients}",
+    "stats": "وصل إلى {usersReached}/{recipients}",
     "audienceAllTag": "الجمهور: جميع اللاعبين",
     "audienceVenueTag": "الجمهور: قائمة {venue}",
-    "failedTag": "فشل {failed}"
+    "failedTag": "لم يصل إلى {failed}"
   },
   "language": {
     "label": "اللغة",

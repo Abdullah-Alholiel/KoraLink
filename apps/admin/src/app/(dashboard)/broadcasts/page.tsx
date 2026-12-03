@@ -21,8 +21,9 @@ interface BroadcastResult {
   id: string | null;
   audience: string;
   recipients: number;
-  delivered: number;
-  failed: number;
+  usersReached: number;
+  usersFailed: number;
+  usersSkipped: number;
   createdAt: string;
 }
 
@@ -33,8 +34,9 @@ interface BroadcastHistoryItem {
   title: string;
   body: string;
   recipients: number;
-  delivered: number;
-  failed: number;
+  usersReached: number;
+  usersFailed: number;
+  usersSkipped: number;
   createdAt: string;
 }
 
@@ -142,7 +144,7 @@ export default function BroadcastsPage() {
           )}
           {sent && (
             <p role="status" className="mb-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
-              {t('sent', { delivered: sent.delivered, recipients: sent.recipients })}
+              {t('sent', { usersReached: sent.usersReached, recipients: sent.recipients })}
             </p>
           )}
 
@@ -172,13 +174,13 @@ export default function BroadcastsPage() {
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-semibold text-gray-900 truncate">{b.title}</p>
                     <span className="text-[11px] text-gray-400 flex-shrink-0">
-                      {t('stats', { delivered: b.delivered, recipients: b.recipients })}
+                      {t('stats', { usersReached: b.usersReached, recipients: b.recipients })}
                     </span>
                   </div>
                   <p className="text-xs text-gray-500 mt-0.5 line-clamp-2">{b.body}</p>
                   <p className="text-[11px] text-gray-400 mt-1">
                     {b.audience === 'venue' && b.venueName ? t('audienceVenueTag', { venue: b.venueName }) : t('audienceAllTag')}
-                    {b.failed > 0 ? ` · ${t('failedTag', { failed: b.failed })}` : ''}
+                    {b.usersFailed > 0 ? ` · ${t('failedTag', { failed: b.usersFailed })}` : ''}
                   </p>
                 </li>
               ))}

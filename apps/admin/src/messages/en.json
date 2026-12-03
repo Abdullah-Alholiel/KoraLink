@@ -112,14 +112,14 @@
     "send": "Send broadcast",
     "sending": "Sending…",
     "sendConfirm": "Send this broadcast to all opted-in players now?",
-    "sent": "Sent — delivered to {delivered} of {recipients} players.",
+    "sent": "Sent — reached {usersReached} of {recipients} players.",
     "historyTitle": "Recent broadcasts",
     "historyEmpty": "No broadcasts sent yet.",
     "loadingHistory": "Loading history…",
-    "stats": "{delivered}/{recipients} delivered",
+    "stats": "{usersReached}/{recipients} reached",
     "audienceAllTag": "Audience: all players",
     "audienceVenueTag": "Audience: {venue} roster",
-    "failedTag": "{failed} failed"
+    "failedTag": "{failed} failed to reach"
   },
   "language": {
     "label": "Language",
