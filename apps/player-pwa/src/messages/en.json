@@ -1019,7 +1019,9 @@
     "waitlistPromoted": "You're in! A spot opened up in {title}",
     "waitlistRemoved": "You were removed from the waitlist for {title} — your wallet couldn't cover the join fee. Top up and join again to claim a spot.",
     "matchRescheduled": "{name} rescheduled a match you're in",
-    "payoutPaid": "KoraLink sent your venue payout"
+    "payoutPaid": "KoraLink sent your venue payout",
+    "broadcastSent": "KoraLink announcement",
+    "broadcastSentVenue": "Announcement from {venue}"
   },
   "payment": {
     "title": "Checkout",
@@ -1309,7 +1311,9 @@
     "waitlistPromoted": "You're in! A spot opened up in {title}",
     "waitlistRemoved": "You were removed from the waitlist for {title} — your wallet couldn't cover the join fee. Top up and join again to claim a spot.",
     "matchRescheduled": "{name} rescheduled a match you're in",
-    "payoutPaid": "Your venue payout has been sent"
+    "payoutPaid": "Your venue payout has been sent",
+    "broadcastSent": "Announcement from KoraLink",
+    "broadcastSentVenue": "Announcement from {venue}"
   },
   "attendance": {
     "title": "Attendance",
