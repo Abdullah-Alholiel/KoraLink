@@ -301,7 +301,7 @@ export class NotificationsService {
     payload: PushPayload,
   ): Promise<PushFanOutResult> {
     if (!this.vapidConfigured || userIds.length === 0) {
-      return { usersReached: 0, deliveredDevices: 0, usersSkipped: 0, usersFailed: 0 };
+      return { usersReached: 0, deliveredDevices: 0, usersSkipped: userIds.length, usersFailed: 0 };
     }
 
     const subs = await this.db
@@ -491,6 +491,12 @@ export class NotificationsService {
       else if (g.errored > 0) usersFailed += 1;
       else usersSkipped += 1;
     }
+    // Users with NO subscription row never enter byUser (the subs query
+    // joins push_subscriptions) — they are skipped, not missing: the three
+    // counters MUST reconcile with recipients (PR-Agent r5).
+    const noSubUsers = userIds.length > byUser.size ? userIds.length - byUser.size : 0;
+    usersSkipped += noSubUsers;
+    // vapidConfigured=false short-circuit: every user is skipped.
 
     // Never let an unexpected (non-send) failure crash a caller mid-fan-out.
     // P2-125: rejected tasks were debug-only (invisible). Warn the FIRST

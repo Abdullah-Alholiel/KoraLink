@@ -172,7 +172,16 @@ export class BroadcastsService {
     // floods — its per-sender claim was false.
     const RATE_LIMIT = 5;
     const rateKey = `broadcast:rate:${actorId}`;
-    const sentLastHour = ((await this.cache?.get<number>(rateKey)) ?? 0) as number;
+    // NO CACHE INJECTED = REFUSE (PR-Agent r5: @Optional() + optional-chaining
+    // silently failed OPEN — an unbuilt CacheModule would have disabled the
+    // moderation gate entirely). Cache errors also refuse.
+    if (!this.cache) {
+      throw new HttpException(
+        'Broadcast rate limiter unavailable — send refused (fail-closed).',
+        503,
+      );
+    }
+    const sentLastHour = ((await this.cache.get<number>(rateKey)) ?? 0) as number;
     if (sentLastHour >= RATE_LIMIT) {
       throw new HttpException(
         'Too many broadcasts from this account in the last hour (limit 5).',
@@ -180,7 +189,7 @@ export class BroadcastsService {
       );
     }
     try {
-      await this.cache?.set(rateKey, sentLastHour + 1, 3_600_000);
+      await this.cache.set(rateKey, sentLastHour + 1, 3_600_000);
     } catch (err) {
       throw new HttpException(
         `Broadcast rate limiter unavailable — send refused (fail-closed): ${(err as Error).message}`,
@@ -241,7 +250,7 @@ export class BroadcastsService {
     // Persist the real stats onto the bell row (the pre-push write carried
     // zeros — this single-row UPDATE closes the gap).
     await this.db.execute(sql`
-      UPDATE activities SET content = ${JSON.stringify(content)}::json
+      UPDATE activities SET content = ${JSON.stringify(content)}::jsonb
       WHERE id = ${bell.activityId}::text
     `);
 

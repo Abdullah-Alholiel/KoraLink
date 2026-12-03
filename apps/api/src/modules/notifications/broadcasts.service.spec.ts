@@ -52,6 +52,10 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
 
   function makeService(db: unknown, push: { sendDetailed: (ids: string[], payload: unknown) => Promise<{ usersReached: number; deliveredDevices: number; usersSkipped: number; usersFailed: number }> }) {
     const notifications = { sendPushDetailed: push.sendDetailed };
+    const cache = {
+      get: async () => 0,
+      set: async () => undefined,
+    };
     const recordCalls: Array<Record<string, unknown>> = [];
     const activities = {
       record: async (p: Record<string, unknown>) => {
@@ -65,6 +69,7 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
       notifications as never,
       activities as never,
       audit as never,
+      cache as never,
     );
     return { svc, recordCalls };
   }
@@ -145,6 +150,20 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
       await svcWithCache.sendAdminBroadcast('admin-1', dto);
     }
     await expect(svcWithCache.sendAdminBroadcast('admin-1', dto)).rejects.toMatchObject({ status: 429 });
+  });
+
+  it('rate limiter with NO cache injected → 503 REFUSAL, never fail-open (PR-Agent r5 pin)', async () => {
+    const { db } = makeDb({ allUserIds: ['u1'] });
+    const pushes = jest.fn();
+    const svcNoCache = new BroadcastsService(
+      db as never,
+      { sendPushDetailed: pushes } as never,
+      { record: async () => ({ activityId: 'act-1', createdAt: new Date() }) } as never,
+      { log: async () => undefined } as never,
+      undefined, // cache deliberately absent
+    );
+    await expect(svcNoCache.sendAdminBroadcast('admin-1', dto)).rejects.toMatchObject({ status: 503 });
+    expect(pushes).not.toHaveBeenCalled();
   });
 
   it('bell row carries the content snapshot + excludeActor false', async () => {
