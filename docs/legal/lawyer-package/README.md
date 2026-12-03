@@ -49,8 +49,9 @@ Wallet withdrawals (deferred past launch, in-app credit only), the host late-can
 forfeit, the player no-show fee, hosting inside the Kingdom, and card-data handling
 are **owner decisions or shipped engineering facts**. They are listed in the appendix
 of `questions.md` so the lawyer knows not to spend time on them. (Sandbox-only
-*payments* is still the current owner decision, but the *wording for a launch with
-live payments* is now under review — question 9.)
+*payments* is still the current owner decision — implemented today as card top-up
+switched OFF in production, with the test environment on sandbox keys — but the
+*wording for a launch with live payments* is now under review — question 9.)
 
 ## Known gaps the package deliberately does not hide
 

@@ -55,8 +55,11 @@ before registration vs after.
   (`apps/player-pwa/src/lib/pricing.ts`, pinned by tests); refunds per a **12-hour rule**
   (full refund ≥12h before start, forfeit inside it — owner decision D-20261110-06,
   enforced in `apps/api/src/modules/matches/matches.service.ts`).
-- Payments are currently **Moyasar SANDBOX only** (owner decision D-20261113-03 — no real
-  money until production keys, which are gated on company registration).
+- Payments are switched OFF in production today: `WALLET_TOPUP_ENABLED=false` and no
+  Moyasar keys are installed there, so production processes no payments — sandbox or
+  live. The test environment uses Moyasar **sandbox** keys (owner decision
+  D-20261113-03 — no real money until production keys, which are gated on company
+  registration).
 - Data rights tooling is built: account deletion/anonymisation, data export, restore,
   purge (PDPL-rights family P0-6, live-verified).
 - Backups: nightly encrypted-at-rest dumps, **30-day retention**
@@ -195,7 +198,8 @@ commit).
    `GET /wallet/receipt/:txId` — not tax invoices)?
 3. **PDPL cross-border transfers:** the §4 claim-1 position pre- and post-cutover;
    required transfer mechanism and record-keeping.
-4. **Entity form & CR** (§1): minimum legal form to launch with sandbox payments, and to
+4. **Entity form & CR** (§1): minimum legal form to launch with card payments
+   switched off in production (the test environment runs on sandbox keys), and to
    later enable live keys.
 5. **Terms-of-service risk allocation:** host/venue liability for pitch quality and
    no-shows; minors on the platform (§4 claim 3).

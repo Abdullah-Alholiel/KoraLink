@@ -17,7 +17,9 @@ launch; Q4–Q7 are needed before launch; Q8 can follow shortly after.
 **Facts.** The product copy names the controller as "KoraLink Sports" — a placeholder.
 No registered legal entity and no CR number exist yet. Owner decision D-20261113-03
 put company registration *off* the launch path and deferred live payment keys until it
-exists; live payments are therefore gated, and only Moyasar **sandbox** keys are used.
+exists; live payments are therefore gated: card top-up is switched off in production
+today and no payment keys are installed there, while the test environment uses
+Moyasar **sandbox** keys.
 
 **Question.** What legal form is required to (a) charge the SAR 5 per-joiner platform
 fee, (b) hold player wallet balances, (c) sign processor agreements (Moyasar,
@@ -41,8 +43,8 @@ player money is held as a deposit; every charge is matched by a delivered servic
 **Question.** Does an in-app, non-withdrawable balance held by the platform raise any
 of: (a) a payment-instrument / stored-value classification, (b) a safeguarding or
 segregation obligation, (c) a "payment services" licence trigger under Saudi rules?
-If yes, what must change before launch, and does the current sandbox-only posture
-avoid it?
+If yes, what must change before launch, and does the current
+sandbox-in-test-only posture (no card payments anywhere in production today) avoid it?
 
 **What we will do with the answer.** Decide whether the wallet needs a different
 disclaimer, a safeguarding arrangement, or a different product shape.
@@ -166,8 +168,12 @@ to the email signup path, or record why the existing position suffices.
 **Facts.** The published terms (EN `termsPaymentsBody3`, Arabic twin) currently say
 top-ups "**use the Moyasar sandbox — test money only, nothing real is charged until
 go-live**" (you can read the exact sentence in `terms.en.md` §5 in this package). That
-is true today — production still runs Moyasar **sandbox** keys and a boot guard blocks
-a live key from running accidentally — but it becomes **false the day live keys are
+is true today — production card top-up is switched OFF (`WALLET_TOPUP_ENABLED=false`)
+and no Moyasar keys are installed in production, so production processes no payments
+at all, sandbox or live; only the test environment runs on Moyasar **sandbox** keys,
+and a boot-time guard refuses to start the API if a live secret key is present
+without `MOYASAR_LIVE_ALLOWED=true`. The sentence stays true while this posture
+lasts and becomes **false the day live keys are
 enabled**. The proposed replacement sentence for a launch with real card payments,
 English and Arabic, is in **`payments-live-wording.md`** in this package, marked
 DRAFT FOR REVIEW, shown next to the current sentence. The owner has not yet decided
@@ -196,6 +202,6 @@ lawyer knows they are settled and needs no time spent on them.
 | Wallet withdrawals | Deferred past launch; balance is in-app credit only, disclosed in the terms EN+AR | D-20261106-08; built run #240 (PR #312) |
 | Host late-cancel forfeit | Pitch cost forfeited to the venue inside 12h of kick-off; joining players always refunded | D-20261115-04; built run #225 (PR #290) |
 | Player no-show fee | The player's own paid share is debited; reversible exactly if the mark is cleared | D-20261113-10; built run #225 (PR #290) |
-| Sandbox payments | Only Moyasar **sandbox** keys are used; a boot guard throws if a live secret key is present without an explicit override (live-launch wording under review — Q9) | D-20261113-03; built run #240 (PR #312) |
+| Payments today | Card top-up is switched OFF in production (`WALLET_TOPUP_ENABLED=false`) and no Moyasar keys are installed there — production processes no payments, sandbox or live; only the test environment uses Moyasar **sandbox** keys; a boot guard throws if a live secret key is present without an explicit override (live-launch wording under review — Q9) | D-20261113-03; built run #240 (PR #312) |
 | Hosting location | Production is inside the Kingdom (Riyadh VPS) since 2026-11-16; copy pinned by a test | PR #318; `p218-legal-truth-pins.test.ts` |
 | Card data | Full card numbers and CVC never touch KoraLink servers (Moyasar-hosted form, tokenised) | `termsPaymentsBody2`; wallet stores payment references only |

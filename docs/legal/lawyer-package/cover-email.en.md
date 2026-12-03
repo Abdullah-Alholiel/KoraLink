@@ -23,12 +23,13 @@ brief.
    running — a nightly encrypted offsite backup of the database to a private
    repository abroad (details in the attached processors table; question 7 asks you
    to rule on that transfer).
-2. **Payments are sandbox-only today.** We have not enabled live card processing, and
-   no real money moves yet — a boot-time guard prevents a live payment key from
-   running accidentally. Because a public launch with real card payments needs
-   different terms wording, we have attached our **proposed replacement sentence**
-   (English and Arabic, marked as a draft) in `payments-live-wording.md`, and made it
-   question 9 so you can review both wordings in one pass.
+2. **No card payments run in production today.** Card top-up is switched off in
+   production and no payment keys are installed there, so no real money moves yet;
+   the test environment uses Moyasar sandbox keys, and a boot-time guard prevents a
+   live payment key from running accidentally. Because a public launch with real card
+   payments needs different terms wording, we have attached our **proposed replacement
+   sentence** (English and Arabic, marked as a draft) in `payments-live-wording.md`,
+   and made it question 9 so you can review both wordings in one pass.
 3. **The copy we are sending is the copy users actually see.** The attached privacy
    notice and terms are exported directly from the product's own text files (English
    and Arabic), so you are reviewing the exact wording that will be published, not a
