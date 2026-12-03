@@ -11,7 +11,7 @@ import OfflineBanner from '@/components/layout/OfflineBanner';
 import { Turnstile } from '@/components/auth/Turnstile';
 import { useAppStore } from '@/store/useAppStore';
 import { fetcher, setAuthToken, clearAuthToken } from '@/lib/fetcher';
-import { serverLogout } from '@/lib/sign-out';
+import { serverLogout, disarmLogoutRetryOnLogin } from '@/lib/sign-out';
 import { classifyError } from '@/lib/error-classify';
 import { clearAuthFlow, getAuthChannel, getAuthEmailDraft, getAuthPhoneDraft, setAuthChannel, setAuthEmailDraft, setAuthPhoneDraft } from '@/lib/auth-flow';
 import BlockedCard, { extractSuspendedUntil } from '@/components/auth/BlockedCard';
@@ -220,6 +220,10 @@ function VerifyContent() {
             // it so the fetcher's existing Bearer path authenticates every
             // subsequent call — the same mechanism dev-login already uses.
             if (data.token) setAuthToken(data.token);
+            // t_fab64da1 (r1 #2): a successful login kills any stale
+            // logout-retry flag — otherwise a retry armed by an offline
+            // sign-out would delete this FRESH cookie on the next boot.
+            disarmLogoutRetryOnLogin();
             // Populate Zustand for BOTH paths BEFORE any navigation. Returning
             // users: cascade-fixes join/host detection + profile display. NEW
             // users: this is what lets complete-profile (and every page after

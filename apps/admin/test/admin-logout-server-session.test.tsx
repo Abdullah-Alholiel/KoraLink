@@ -21,15 +21,13 @@ const adminJwt =
 
 let calls: FetchCall[] = [];
 
-function stubFetch(opts: { logoutOk?: boolean } = {}) {
+function stubFetch() {
   calls = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
     if (url.endsWith('/auth/logout')) {
-      return opts.logoutOk === false
-        ? new Response(JSON.stringify({ message: 'offline' }), { status: 0 })
-        : new Response(null, { status: 204 });
+      return new Response(null, { status: 204 });
     }
     return new Response(JSON.stringify({ message: 'ok' }), { status: 200 });
   });
@@ -93,7 +91,16 @@ describe('admin Sidebar logout ends the server session (t_fab64da1)', () => {
   });
 
   it('an offline logout still signs the user out locally (never blocks)', async () => {
-    stubFetch({ logoutOk: false });
+    calls = [];
+    // Real fetch-shape offline failure: a rejected promise (a Response with
+    // status 0 cannot be constructed — RangeError — r1 #6).
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), init });
+        throw new TypeError('Failed to fetch');
+      }),
+    );
     const Sidebar = await importSidebar();
     render(
       <NextIntlClientProvider

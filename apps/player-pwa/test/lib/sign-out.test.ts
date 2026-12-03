@@ -3,6 +3,7 @@ import {
   serverLogout,
   retryPendingServerLogout,
   isLogoutRetryPending,
+  disarmLogoutRetryOnLogin,
 } from '@/lib/sign-out';
 
 // t_fab64da1 (owner, 2026-12-02): sign-out must END the server session (the
@@ -42,7 +43,7 @@ describe('serverLogout (t_fab64da1)', () => {
     localStorage.clear();
   });
 
-  it('POSTs cookie-only to /auth/logout with credentials + keepalive', async () => {
+  it('POSTs cookie-only to /auth/logout with credentials + keepalive + bounded timeout', async () => {
     const { calls } = stubFetch(() => undefined);
     const ok = await serverLogout();
     expect(ok).toBe(true);
@@ -51,10 +52,42 @@ describe('serverLogout (t_fab64da1)', () => {
     expect(calls[0].init?.method).toBe('POST');
     expect(calls[0].init?.credentials).toBe('include');
     expect(calls[0].init?.keepalive).toBe(true);
+    // r1 #3: the awaited profile sign-out must never hang on a stalled
+    // connection — the request carries a hard abort timeout.
+    expect(calls[0].init?.signal).toBeInstanceOf(AbortSignal);
     // Cookie IS the session here — no Authorization header, no body.
     const headers = (calls[0].init?.headers ?? {}) as Record<string, string>;
     expect(headers['Authorization']).toBeUndefined();
     expect(calls[0].init?.body).toBeUndefined();
+  });
+
+  it('concurrent callers share ONE in-flight POST (expiry-storm dedup, r1 #4)', async () => {
+    let resolveFirst!: (r: Response) => void;
+    let started = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            started += 1;
+            resolveFirst = resolve;
+          }),
+      ),
+    );
+    const a = serverLogout();
+    const b = serverLogout();
+    const c = serverLogout();
+    // Flush microtasks: only the first caller may have opened the request.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(started).toBe(1);
+    resolveFirst(new Response(null, { status: 204 }));
+    expect(await a).toBe(true);
+    expect(await b).toBe(true);
+    expect(await c).toBe(true);
+    // After completion the dedup clears — a later call fires a fresh POST.
+    const { calls } = stubFetch(() => undefined);
+    await serverLogout();
+    expect(calls).toHaveLength(1);
   });
 
   it('network failure does NOT throw and arms the boot retry flag', async () => {
@@ -108,5 +141,25 @@ describe('retryPendingServerLogout (boot-time once-only retry)', () => {
     const { calls } = stubFetch(() => undefined);
     await retryPendingServerLogout();
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('disarmLogoutRetryOnLogin (r1 #2: login kills a stale retry)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('an armed flag is cleared so a boot retry cannot kill the FRESH cookie', () => {
+    // The r1 #2 scenario: offline sign-out arms the flag → user signs in
+    // again (verify-otp/dev-login call this) → next boot must NOT logout.
+    localStorage.setItem('koralink_logout_retry', '1');
+    disarmLogoutRetryOnLogin();
+    expect(localStorage.getItem('koralink_logout_retry')).toBeNull();
+    expect(isLogoutRetryPending()).toBe(false);
+  });
+
+  it('is a no-op when nothing was armed', () => {
+    disarmLogoutRetryOnLogin();
+    expect(isLogoutRetryPending()).toBe(false);
   });
 });

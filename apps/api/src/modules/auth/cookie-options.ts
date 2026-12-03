@@ -49,14 +49,16 @@ export function authCookieOptions(config: ConfigService): CookieOptions {
  * phone `POST /auth/logout` and email `POST /auth/email/logout` alias this —
  * ONE implementation, zero drift.
  *
- * Belt-and-suspenders clear, then the honest delete:
- * 1. Overwrite with the shortest possible maxAge — this removes a REAL
- *    cookie value even if a legacy cookie was set with attributes this
- *    environment would not derive today (e.g. a cookie set while
- *    COOKIE_SECURE drifted, or pre-P1-72 non-secure staging cookies).
- * 2. clearCookie with EXACTLY the attributes `authCookieOptions()`
- *    derives — same name/path/sameSite/secure/httpOnly as the set, so the
- *    browser expires the shell cookie too.
+ * What the two Set-Cookie headers actually guarantee (r1 #5): browsers
+ * identify a cookie by (name, domain, path) only — secure/sameSite/httpOnly
+ * do NOT participate in matching. Every set-site derives path:'/' and no
+ * domain from authCookieOptions(), so BOTH statements (the maxAge-0
+ * overwrite and the clearCookie) match any cookie any surface ever set,
+ * in every environment (prod/staging, COOKIE_SECURE set or unset;
+ * dev-login's sameSite difference is irrelevant to matching). The two
+ * headers are applied in order and both expire the cookie — belt and
+ * suspenders against a future attribute drift, not against attribute
+ * mismatch today.
  *
  * No token inspection happens here: logout must succeed for an expired,
  * malformed, or missing token — the cookie is dead regardless.

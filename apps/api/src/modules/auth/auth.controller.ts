@@ -21,7 +21,6 @@ import {
 } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 
-import { isCookieSecure } from '../../common/utils/env-flags';
 import { TurnstileService } from '../../common/captcha/turnstile.service';
 import { verifyCaptchaOrThrow } from '../../common/captcha/verify-captcha';
 import {
@@ -203,16 +202,15 @@ export class AuthController {
 
     const token = await this.authService.devLogin(dto.phone, dto.surface);
 
-    // P1-72 (run #188) + P2-241 (run #153): same shared derivation as
-    // verify-otp — the only DELIBERATE asymmetry left is sameSite: dev-login
-    // answers only when DEV_LOGIN_ENABLED=true (staging/local — production
-    // throws at boot, D-20261121-01), where lax matches the interactive
-    // login flows. authCookieOptions() covers this combination exactly.
-    const secureCookie = isCookieSecure(this.configService);
-
+    // P1-72 (run #188) + P2-241 (run #153): the shared authCookieOptions()
+    // derivation covers dev-login's exact combination (secure from the
+    // COOKIE_SECURE axis, lax sameSite — see cookie-options.ts); the only
+    // deliberate per-site override left is NOTHING — dev-login answers only
+    // where DEV_LOGIN_ENABLED=true (staging/local; production throws at
+    // boot, D-20261121-01) and non-production derives lax, matching the
+    // interactive login flows byte-for-byte.
     res.cookie(AUTH_COOKIE_NAME, token, {
       ...authCookieOptions(this.configService),
-      sameSite: 'lax',
       maxAge: SEVEN_DAYS_MS,
     });
 
