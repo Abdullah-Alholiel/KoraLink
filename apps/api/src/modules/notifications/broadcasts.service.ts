@@ -267,11 +267,21 @@ export class BroadcastsService {
     content.usersFailed = pushStats.usersFailed;
     content.usersSkipped = pushStats.usersSkipped;
     // Persist the real stats onto the bell row (the pre-push write carried
-    // zeros — this single-row UPDATE closes the gap).
-    await this.db.execute(sql`
-      UPDATE activities SET content = ${JSON.stringify(content)}::jsonb
-      WHERE id = ${bell.activityId}::text
-    `);
+    // zeros — this single-row UPDATE closes the gap). Best-effort like the
+    // audit write below (PR-Agent r6): a transient failure here must NOT
+    // 500 the request AFTER every push went out — that would recreate the
+    // duplicate-resend scenario the bell-first ordering fixed. Logged, so
+    // stats drift is visible; history falls back to the zeros.
+    try {
+      await this.db.execute(sql`
+        UPDATE activities SET content = ${JSON.stringify(content)}::jsonb
+        WHERE id = ${bell.activityId}::text
+      `);
+    } catch (err) {
+      this.logger.error(
+        `broadcast stats persist failed (activity ${bell.activityId}): ${(err as Error).message}`,
+      );
+    }
 
     // Append-only audit trail (admin mutation convention). Standalone write —
     // the broadcast is already committed; an audit failure must not roll the
