@@ -50,13 +50,17 @@ before registration vs after.
   engineering runs). Accounts open via **Saudi phone + SMS OTP (Unifonic)** or
   **email + OTP (Brevo)** — both paths active in code
   (`apps/api/src/modules/auth/auth.controller.ts`, `email-auth.controller.ts`).
-- Money: player wallet topped up by card via **Moyasar**; join fees are debited from the
+- Money: player wallet topped up by card via **Moyasar** (switched off in production
+  today — see the payments bullet below); join fees are debited from the
   wallet; a **SAR 5 per-joiner platform fee** is embedded in pricing
   (`apps/player-pwa/src/lib/pricing.ts`, pinned by tests); refunds per a **12-hour rule**
   (full refund ≥12h before start, forfeit inside it — owner decision D-20261110-06,
   enforced in `apps/api/src/modules/matches/matches.service.ts`).
-- Payments are currently **Moyasar SANDBOX only** (owner decision D-20261113-03 — no real
-  money until production keys, which are gated on company registration).
+- Payments are switched OFF in production today: `WALLET_TOPUP_ENABLED=false` and no
+  Moyasar keys are installed there, so production processes no payments — sandbox or
+  live. The test environment uses Moyasar **sandbox** keys (owner decision
+  D-20261113-03 — no real money until production keys, which are gated on company
+  registration).
 - Data rights tooling is built: account deletion/anonymisation, data export, restore,
   purge (PDPL-rights family P0-6, live-verified).
 - Backups: nightly encrypted-at-rest dumps, **30-day retention**
@@ -102,7 +106,7 @@ Source file: `apps/player-pwa/src/messages/en.json` (Arabic mirror carries the s
 | 2 | `privacySharingBody1` (en.json:1169) / `privacyCookiesBody1` (en.json:1200) | **DISCLOSED NOW** — the notice names product analytics as a processor: *"and product analytics (PostHog, US cloud)"*; the cookies paragraph repeats it. | **REFRESHED 2026-11-30 (run #245):** the "no disclosure" premise is STALE — the copy names PostHog (US cloud) in both the sharing and cookies paragraphs (EN + AR, `privacySharingBody1` / `privacyCookiesBody1`). What is true NOW is the **launch state**: owner decision **D-20261124-03** launches with the PostHog key **empty**, and engineering verified analytics is inert while it is (`apps/player-pwa/src/providers/ObservabilityProvider.tsx:44-46` — `initPostHog()` returns immediately on an empty key; `autocapture: false` + `disable_session_recording: true` at :53-54 regardless). The key is a build-time baked `NEXT_PUBLIC_*` value, so enabling analytics is a redeploy. | Does naming a processor that is **not running at launch** create a disclosure obligation (i.e. must the notice say "no product analytics are collected"), and if analytics is enabled later (a redeploy), does the notice need re-issue / a consent banner / a fresh PDPL consent basis? **Now packaged as Q5 in `docs/legal/lawyer-package/questions.md`.** |
 | 3 | en.json `privacyChildrenBody1` / `termsAccountsBody1` | ~~"…Saudi phone number verified by one-time code."~~ **FIXED by PR #283** — copy now says a phone number **or email address**, verified by one-time code (EN+AR pinned). | Underlying reality unchanged: email-OTP signup creates accounts without a phone (`email-otp.service.ts`). | **STILL OPEN:** whether an age gate must apply to BOTH signup channels and what verification is reasonable. |
 | 4 | en.json:1138/:1176/:1196 | "…complaints: hello@koralink.sa" | **UNCHANGED/UNVERIFIABLE** — koralink.sa has no reachable mail infrastructure; rights requests would bounce. | n/a (ops fix: provision the mailbox before launch; factory flagged to owner 2026-11-14). |
-| 5 | en.json:1219 `termsPaymentsBody2` | "…our licensed processor (Moyasar)…" | **UNCHANGED** — Moyasar publicly states SAMA licensing; KoraLink's own contract/merchant status unverifiable by the factory. | Confirm the licensing statement is accurate to repeat in terms; confirm what happens contractually while only sandbox keys exist. |
+| 5 | en.json:1219 `termsPaymentsBody2` | "…our licensed processor (Moyasar)…" | **UNCHANGED** — Moyasar publicly states SAMA licensing; KoraLink's own contract/merchant status unverifiable by the factory. | Confirm the licensing statement is accurate to repeat in terms; confirm what happens contractually while there are no live keys (production has no Moyasar keys; the test environment uses sandbox keys). |
 
 Claims that are TRUE and verified (no action): the 12-hour refund rule (en.json:1204 —
 matches shipped code + owner decision D-20261110-06); 30-day backup overwrite
@@ -195,7 +199,8 @@ commit).
    `GET /wallet/receipt/:txId` — not tax invoices)?
 3. **PDPL cross-border transfers:** the §4 claim-1 position pre- and post-cutover;
    required transfer mechanism and record-keeping.
-4. **Entity form & CR** (§1): minimum legal form to launch with sandbox payments, and to
+4. **Entity form & CR** (§1): minimum legal form to launch with card payments
+   switched off in production (the test environment runs on sandbox keys), and to
    later enable live keys.
 5. **Terms-of-service risk allocation:** host/venue liability for pitch quality and
    no-shows; minors on the platform (§4 claim 3).

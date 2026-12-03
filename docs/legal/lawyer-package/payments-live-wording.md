@@ -1,10 +1,14 @@
 # Proposed terms wording for a launch with LIVE card payments
 
 > **DRAFT FOR REVIEW — not published anywhere yet.** The app's terms today still
-> carry the sandbox sentence below, and production payments still run on Moyasar
-> **sandbox** keys (a boot-time guard blocks a live key from running accidentally).
-> This draft ships only together with the live-key cutover, which is gated on the
-> company registration decision (D-20261113-03) and has not been made.
+> carry the sandbox sentence below. Card top-up is switched OFF in production today
+> (`WALLET_TOPUP_ENABLED=false`) and no Moyasar payment keys are installed there at
+> all, so production processes no payments — sandbox or live; only the test
+> environment runs on Moyasar **sandbox** keys. A boot-time guard refuses to start
+> the API if a live secret key is ever present without `MOYASAR_LIVE_ALLOWED=true`,
+> so a live key cannot run accidentally. This draft ships only together with the
+> live-key cutover, which is gated on the company registration decision
+> (D-20261113-03) and has not been made.
 
 ## The sentence being replaced
 
