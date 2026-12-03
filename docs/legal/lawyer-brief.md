@@ -18,6 +18,18 @@ This brief exists so the lawyer's first pass can start from facts, not discovery
 > **inside the Kingdom** since the 2026-11-16 cutover (the legacy Render/Vercel/Neon
 > rows are retired), and the privacy copy **already names PostHog (US cloud)** while the
 > key is deliberately **empty at launch** (D-20261124-03).
+>
+> **2026-12-03 refresh (kanban card t_1d638d90):** production now runs Coolify
+> **`release/v3`** (commit `727d7bb9`, verified live 2026-12-03). The offsite
+> encrypted backup **went LIVE 2026-12-02** — the nightly age-encrypted dump is
+> pushed to the private GitHub repository and byte-verified after every push (the
+> old "NEW-10 still open" wording is obsolete; the transfer already happens every
+> night). Production has **no SMS provider** — the login opens on Email; Unifonic
+> stays configured in code with the owner decision pending (the copy's "phone
+> number or email address" remains true either way). The package now carries
+> **9 questions**: Q7 became "the transfer is already happening", and new **Q9**
+> asks the lawyer to review the proposed **live-payments terms wording**
+> (`docs/legal/lawyer-package/payments-live-wording.md`, DRAFT FOR REVIEW).
 
 ---
 
@@ -50,11 +62,11 @@ before registration vs after.
 - Backups: nightly encrypted-at-rest dumps, **30-day retention**
   (`scripts/db-backup-prod.sh`).
 
-## 3. Processors & data locations (as of 2026-11-21)
+## 3. Processors & data locations (as of 2026-12-03)
 
 | Processor | Service | Data shared | Location TODAY |
 |---|---|---|---|
-| Unifonic | SMS/OTP delivery | phone number, OTP codes | KSA company |
+| Unifonic | SMS/OTP delivery | phone number, OTP codes | KSA company — **configured in code, not active in production on 2026-12-02; owner decision pending** |
 | Moyasar | card processing | card data (tokenized; full numbers never stored by KoraLink) | KSA company (SAMA-licensed per Moyasar's public statements — **TODO-lawyer verify**) |
 | Brevo | transactional email (OTP + notifications) | email address | EU (Brevo SAS) |
 | Sentry | error monitoring (project region EU: de.sentry.io) | error payloads (may contain data fragments) | EU |
@@ -66,11 +78,13 @@ before registration vs after.
 | Neon (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod Postgres | n/a (retired) |
 
 **Cutover note (verified):** the production cutover plan (docs/plans/prod-on-vps.md) moved
-prod API + DB onto the **Riyadh VPS** (completed 2026-11-16, Coolify `release/v2`; confirmed
-live 2026-11-29). "Hosting inside the Kingdom" is now TRUE for prod traffic. Database,
-object storage and local backups live on the Riyadh VPS; the planned offsite backup copy
-(encrypted, private GitHub repository — owner item NEW-10) would be stored **outside the
-Kingdom**, so the lawyer should rule on that transfer. No legal conclusions here.
+prod API + DB onto the **Riyadh VPS** (completed 2026-11-16; Coolify `release/v3` since
+the release/v3 bookkeeping merge — verified live 2026-12-03, commit `727d7bb9`).
+"Hosting inside the Kingdom" is now TRUE for prod traffic. Database,
+object storage and local backups live on the Riyadh VPS. The offsite backup copy
+(age-encrypted, private GitHub repository — **live since 2026-12-02**, byte-verified
+nightly) is stored **outside the Kingdom**, so the lawyer should rule on that transfer
+(Q7). No legal conclusions here.
 
 ## 4. Product claims that are FALSE or unverifiable TODAY (TODO-lawyer each)
 

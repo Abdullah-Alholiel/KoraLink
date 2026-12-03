@@ -72,7 +72,8 @@ describe('login page offline gating (P2-408)', () => {
     renderLogin();
 
     const dev = screen.getByRole('button', { name: /sign in \(dev\)/i });
-    const send = screen.getByRole('button', { name: /send otp/i });
+    // t_5b44559a: the OTP send button now reads "Send SMS code".
+    const send = screen.getByRole('button', { name: /send sms code/i });
     expect((dev as HTMLButtonElement).disabled).toBe(true);
     expect((send as HTMLButtonElement).disabled).toBe(true);
 
@@ -88,10 +89,17 @@ describe('login page offline gating (P2-408)', () => {
     renderLogin();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /send otp/i }));
+      fireEvent.click(screen.getByRole('button', { name: /send sms code/i }));
     });
 
     const verify = await screen.findByRole('button', { name: /verify & sign in/i });
+    // t_5b44559a: verify requires a 6-digit code — it starts DISABLED until
+    // the code input is complete (typo-guard, mirrors the 6-digit DTO).
+    expect((verify as HTMLButtonElement).disabled).toBe(true);
+    const codeInput = screen.getByPlaceholderText(hq.loginCodePlaceholder);
+    await act(async () => {
+      fireEvent.change(codeInput, { target: { value: '123456' } });
+    });
     expect((verify as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('alert')).toBeNull();
 

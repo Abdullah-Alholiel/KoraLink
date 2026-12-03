@@ -783,6 +783,9 @@
       "successBody": "Money added to your wallet.",
       "failedTitle": "Top-up failed",
       "notPaid": "The payment was not completed — no money was taken. You can try again anytime.",
+      "declined": "This card was declined — nothing was charged. Please try a different card.",
+      "checking": "This payment isn't confirmed yet — we are still checking with your bank. If the payment went through, your wallet is credited within about 10 minutes.",
+      "tryAnotherCard": "Try another card",
       "amountMismatch": "The paid amount does not match your top-up request — no money was credited. Please start a new top-up.",
       "callbackChargedDeclined": "This payment was declined before it could be added to your wallet. Your bank will return the money automatically — please start a new top-up.",
       "offlineNote": "You're offline — reconnect to top up your wallet.",
@@ -790,7 +793,7 @@
       "callbackVerifying": "Confirming your payment…",
       "callbackSuccess": "Top-up successful",
       "callbackFailed": "We couldn't confirm this payment",
-      "callbackRetry": "If money left your account it will be refunded by your bank automatically. You can retry from the wallet.",
+      "callbackRetry": "We're still confirming this payment. If it went through, your wallet is credited within about 10 minutes.",
       "callbackOffline": "You're offline — we can't verify your payment right now. Retry once you reconnect; nothing is lost.",
       "backToWalletAria": "Back to wallet",
       "lastAttemptPendingTitle": "Top-up not completed",
@@ -1019,7 +1022,9 @@
     "waitlistPromoted": "You're in! A spot opened up in {title}",
     "waitlistRemoved": "You were removed from the waitlist for {title} — your wallet couldn't cover the join fee. Top up and join again to claim a spot.",
     "matchRescheduled": "{name} rescheduled a match you're in",
-    "payoutPaid": "KoraLink sent your venue payout"
+    "payoutPaid": "KoraLink sent your venue payout",
+    "broadcastSent": "KoraLink announcement",
+    "broadcastSentVenue": "Announcement from {venue}"
   },
   "payment": {
     "title": "Checkout",
@@ -1309,7 +1314,9 @@
     "waitlistPromoted": "You're in! A spot opened up in {title}",
     "waitlistRemoved": "You were removed from the waitlist for {title} — your wallet couldn't cover the join fee. Top up and join again to claim a spot.",
     "matchRescheduled": "{name} rescheduled a match you're in",
-    "payoutPaid": "Your venue payout has been sent"
+    "payoutPaid": "Your venue payout has been sent",
+    "broadcastSent": "Announcement from KoraLink",
+    "broadcastSentVenue": "Announcement from {venue}"
   },
   "attendance": {
     "title": "Attendance",

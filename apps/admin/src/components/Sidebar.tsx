@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Megaphone,
   ScrollText,
   Settings,
   ShieldAlert,
@@ -20,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { clearToken, getRole } from '@/lib/api';
+import { clearToken, getRole, serverLogout } from '@/lib/api';
 import { SECTION_BY_ROLE, type ConsoleSection } from '@/lib/rbac';
 import { cn } from '@/lib/utils';
 import LanguageToggle from '@/components/LanguageToggle';
@@ -39,6 +40,7 @@ const SECTION_META: Record<ConsoleSection, { href: string; labelKey: string; ico
   settlements: { href: '/settlements', labelKey: 'settlements', icon: Wallet },
   settings: { href: '/settings', labelKey: 'settings', icon: Settings },
   audit: { href: '/audit', labelKey: 'auditLog', icon: ScrollText },
+  broadcasts: { href: '/broadcasts', labelKey: 'broadcasts', icon: Megaphone },
   'partner.dashboard': { href: '/partner', labelKey: 'dashboard', icon: LayoutDashboard },
   'partner.venues': { href: '/partner/venues', labelKey: 'myVenues', icon: MapPin },
   'partner.pitches': { href: '/partner/pitches', labelKey: 'myPitches', icon: Goal },
@@ -68,6 +70,10 @@ export default function Sidebar({ mobileOpen = false, onMobileClose }: SidebarPr
   const visible = sections;
 
   function logout() {
+    // t_fab64da1: kill the HttpOnly session cookie server-side too — the
+    // old flow cleared localStorage only and the cookie lived out its
+    // 7 days. Fire-and-forget: navigation must not wait on the network.
+    void serverLogout();
     clearToken();
     router.replace('/login');
   }

@@ -2,7 +2,7 @@
 
 The privacy notice as users see it in the app (EN+AR).
 
-*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-11-30.*
+*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-03.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
 
 KoraLink Sports (“KoraLink”, “we”, “us”) operates the KoraLink app and website for booking padel and football pitches and organising matches in the Kingdom of Saudi Arabia. This notice explains what personal data we collect, why, how long we keep it, who we share it with, and your rights under the Saudi Personal Data Protection Law (PDPL) and its Implementing Regulations. This is a draft prepared for legal review — it is not legal advice or a final policy.
