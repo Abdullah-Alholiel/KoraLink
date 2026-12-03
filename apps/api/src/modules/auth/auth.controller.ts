@@ -24,6 +24,11 @@ import { ConfigService } from '@nestjs/config';
 import { isCookieSecure } from '../../common/utils/env-flags';
 import { TurnstileService } from '../../common/captcha/turnstile.service';
 import { verifyCaptchaOrThrow } from '../../common/captcha/verify-captcha';
+import {
+  AUTH_COOKIE_NAME,
+  authCookieOptions,
+  clearSessionCookie,
+} from './cookie-options';
 import { AuthService } from './auth.service';
 import { SendOtpDto } from './dto/send-otp.dto';
 import { VerifyOtpDto } from './dto/verify-otp.dto';
@@ -32,7 +37,6 @@ import { DevLoginDto } from './dto/dev-login.dto';
 import { JwtCookieAuthGuard } from '../../common/guards/jwt-cookie-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 
-const COOKIE_NAME = 'access_token';
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 @ApiTags('auth')
@@ -103,25 +107,18 @@ export class AuthController {
       dto.surface,
     );
 
-    // P1-72 (run #188): EXPLICIT COOKIE_SECURE flag drives `secure` (Strix
-    // run-#183 MEDIUM: the old NODE_ENV string compare left staging's
-    // NODE_ENV=staging cookies secure:false). Unset = legacy derivation, so
-    // prod behavior is unchanged until the owner sets the flag.
-    const isProd = isCookieSecure(this.configService);
-    // sameSite stays NODE_ENV-derived (independent reviewer r2, PR #216):
-    // COOKIE_SECURE=true on staging must NOT silently flip SameSite to
-    // strict — the two cookie axes are independent.
-    const isProdEnv = this.configService.get<string>('NODE_ENV') === 'production';
+    // P1-72 (run #188) + sameSite independence (PR #216 r2): the `secure`
+    // (COOKIE_SECURE flag) and `sameSite` (NODE_ENV-derived) axes now live in
+    // ONE place — authCookieOptions() in cookie-options.ts — so the logout
+    // route can clear the cookie with EXACTLY the attributes it was set with.
+    // Unset COOKIE_SECURE = legacy NODE_ENV derivation, prod unchanged.
 
     // Issue the JWT exclusively as an HttpOnly cookie — never in the body.
     // (Exception, documented: the email+OTP flow's opt-in `responseToken`,
     // email-auth.controller.ts — required by prod's cross-origin topology.)
-    res.cookie(COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: isProdEnv ? 'strict' : 'lax',
+    res.cookie(AUTH_COOKIE_NAME, token, {
+      ...authCookieOptions(this.configService),
       maxAge: SEVEN_DAYS_MS,
-      path: '/',
     });
 
     // P2-11 exception, now on BOTH channels (email: email-auth.controller.ts,
@@ -143,6 +140,37 @@ export class AuthController {
     @Body() dto: CompleteProfileDto,
   ) {
     return this.authService.completeProfile(user.sub, dto);
+  }
+
+  // ── POST /auth/logout ────────────────────────────────────────────────────
+  // t_fab64da1 (owner, 2026-12-02): "Log out" never ended the session — the
+  // PWA only wiped localStorage while the HttpOnly `access_token` cookie
+  // stayed valid for its full 7-day life (cookie-only GET /users/me → 200
+  // after sign-out). This route DELETES that cookie with the SAME attributes
+  // the cookie was set with (Express requires the name + path + sameSite +
+  // secure + httpOnly pair to match, or the browser keeps the old cookie) —
+  // both sides derive from authCookieOptions() so they cannot drift.
+  //
+  // Scope note: this kills the browser's SESSION (the cookie). It is NOT
+  // token revocation — a copied bearer token still lives until exp. The
+  // owner-approved design for real revocation (token version / short-life +
+  // refresh) is a separate post-launch card.
+  //
+  // No guard: logout must never fail — an expired/garbage token is still a
+  // logout. 204 always. Throttled like every other auth route (an anonymous
+  // endpoint should still bound request pumping; 10/min/IP is generous for
+  // a human and useless for a flood).
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({
+    summary: 'Log out — clears the HttpOnly `access_token` session cookie',
+  })
+  @ApiOkResponse({ description: 'Session cookie cleared (204, no body).' })
+  async logout(
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    return clearSessionCookie(this.configService, res);
   }
 
   // ── POST /auth/dev-login — DEV ONLY — bypass SMS OTP ─────────────────────
@@ -175,19 +203,17 @@ export class AuthController {
 
     const token = await this.authService.devLogin(dto.phone, dto.surface);
 
-    // P1-72 (run #188): same EXPLICIT COOKIE_SECURE derivation as verify-otp.
+    // P1-72 (run #188) + P2-241 (run #153): same shared derivation as
+    // verify-otp — the only DELIBERATE asymmetry left is sameSite: dev-login
+    // answers only when DEV_LOGIN_ENABLED=true (staging/local — production
+    // throws at boot, D-20261121-01), where lax matches the interactive
+    // login flows. authCookieOptions() covers this combination exactly.
     const secureCookie = isCookieSecure(this.configService);
 
-    // P2-241 (Reviewer A run #153): secure cookie flag — now from the explicit
-    // COOKIE_SECURE flag (P1-72). dev-login only answers when DEV_LOGIN_ENABLED
-    // (default false), so this is dev ergonomics; the cookie must
-    // never ride an insecure connection in prod regardless.
-    res.cookie(COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: secureCookie,
+    res.cookie(AUTH_COOKIE_NAME, token, {
+      ...authCookieOptions(this.configService),
       sameSite: 'lax',
       maxAge: SEVEN_DAYS_MS,
-      path: '/',
     });
 
     return { message: 'Dev login successful.', token };

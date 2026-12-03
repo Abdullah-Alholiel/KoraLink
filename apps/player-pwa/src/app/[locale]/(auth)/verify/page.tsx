@@ -11,6 +11,7 @@ import OfflineBanner from '@/components/layout/OfflineBanner';
 import { Turnstile } from '@/components/auth/Turnstile';
 import { useAppStore } from '@/store/useAppStore';
 import { fetcher, setAuthToken, clearAuthToken } from '@/lib/fetcher';
+import { serverLogout } from '@/lib/sign-out';
 import { classifyError } from '@/lib/error-classify';
 import { clearAuthFlow, getAuthChannel, getAuthEmailDraft, getAuthPhoneDraft, setAuthChannel, setAuthEmailDraft, setAuthPhoneDraft } from '@/lib/auth-flow';
 import BlockedCard, { extractSuspendedUntil } from '@/components/auth/BlockedCard';
@@ -447,6 +448,10 @@ function VerifyContent() {
                     suspendedUntil={blocked.suspendedUntil}
                     locale={(locale === 'ar' ? 'ar' : 'en') as AppLocale}
                     onSignOut={() => {
+                        // t_fab64da1: fire-and-forget server logout — the
+                        // moderation card must dismiss instantly; the cookie
+                        // clear rides alongside (failures arm the retry).
+                        void serverLogout();
                         clearAuthFlow();
                         clearAuthToken();
                         useAppStore.getState().logout();

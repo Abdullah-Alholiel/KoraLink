@@ -15,6 +15,32 @@ export function clearToken(): void {
   window.localStorage.removeItem(TOKEN_KEY);
 }
 
+/**
+ * t_fab64da1 (owner, 2026-12-02): logging out must END the server session,
+ * not just drop the localStorage copy — the API also sets an HttpOnly
+ * `access_token` cookie that ops sign-in paths use, and that cookie stayed
+ * valid for its full 7-day life after the old local-only logout.
+ *
+ * Best-effort: never throws, never blocks the UI logout. The cookie is
+ * HttpOnly so JS cannot clear it — this call is the only way it dies.
+ */
+export async function serverLogout(): Promise<void> {
+  try {
+    // Raw fetch with credentials only — no Bearer, and deliberately NOT the
+    // api() wrapper (its 401 self-heal would double-redirect mid-logout).
+    await fetch(`${API_URL}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true,
+    });
+  } catch {
+    // Offline / aborted: the local logout still proceeds (Sidebar caller);
+    // the cookie dies at its natural expiry or on the next successful
+    // sign-in's overwrite. No retry queue in the console (ops tool, short
+    // sessions, always re-auths on return).
+  }
+}
+
 export function isAuthenticated(): boolean {
   return !!getToken();
 }
@@ -107,6 +133,14 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   // admins out on any single forbidden response (run #9 reviewer).
   if (res.status === 401) {
     if (typeof window !== 'undefined') {
+      // t_fab64da1: a session-ending 401 also clears the HttpOnly cookie
+      // server-side. Raw fetch (api() would recurse through this same
+      // handler); best-effort — the local bounce proceeds either way.
+      void fetch(`${API_URL}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        keepalive: true,
+      }).catch(() => {});
       clearToken();
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login';

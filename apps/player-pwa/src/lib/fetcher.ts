@@ -1,8 +1,10 @@
 import { env } from '@/env.mjs';
 import { addBreadcrumb } from '@/providers/ObservabilityProvider';
 import { clearUserRuntimeCaches, getLastRuntimeCachePurge } from '@/lib/sw-cache-hygiene';
+import { serverLogout } from '@/lib/sign-out';
 // Direct store access for the 401 self-heal — the store imports nothing from
 // this module, so no cycle (AuthBootstrap composes both, which is fine).
+// sign-out.ts likewise imports nothing from here (env.mjs only) — no cycle.
 import { useAppStore } from '@/store/useAppStore';
 
 type FetchOptions = RequestInit & {
@@ -198,6 +200,11 @@ export async function fetcher<T>(
         // to the phone login page"). Only bounce from authed surfaces.
         const p = window.location.pathname;
         const onAuthFlow = p.endsWith('/login') || p.endsWith('/verify') || p.endsWith('/complete-profile');
+        // t_fab64da1: the session-ending 401 must also kill the HttpOnly
+        // cookie server-side, not just the localStorage token. Void — the
+        // redirect proceeds either way; a network failure arms the
+        // sign-out retry (sign-out.ts) for the next app start.
+        void serverLogout();
         clearAuthToken();
         useAppStore.getState().logout();
         if (!onAuthFlow) {

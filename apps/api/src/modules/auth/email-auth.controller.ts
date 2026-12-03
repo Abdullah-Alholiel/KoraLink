@@ -17,14 +17,18 @@ import {
 } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
 
-import { isCookieSecure } from '../../common/utils/env-flags';
 import { TurnstileService } from '../../common/captcha/turnstile.service';
 import { verifyCaptchaOrThrow } from '../../common/captcha/verify-captcha';
+import {
+  AUTH_COOKIE_NAME,
+  authCookieOptions,
+  clearSessionCookie,
+} from './cookie-options';
 import { EmailOtpService } from './email-otp.service';
 import { EmailSendOtpDto, EmailVerifyOtpDto } from './dto/email-otp.dto';
 
-const COOKIE_NAME = 'access_token';
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
 
 /**
  * Email + OTP login (P0-9 / email-otp-login cycle).
@@ -100,23 +104,34 @@ export class EmailAuthController {
       dto.surface,
     );
 
-    // P1-72 (run #188): EXPLICIT COOKIE_SECURE flag drives `secure` — same
-    // derivation as the phone verify-otp cookie; unset = legacy NODE_ENV gate.
-    const isProd = isCookieSecure(this.configService);
-    // sameSite stays NODE_ENV-derived (independent reviewer r2, PR #216):
-    // COOKIE_SECURE must not silently flip SameSite semantics.
-    const isProdEnv = this.configService.get<string>('NODE_ENV') === 'production';
-
-    res.cookie(COOKIE_NAME, token, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: isProdEnv ? 'strict' : 'lax',
+    // P1-72 (run #188) + PR #216 r2 — shared derivation (cookie-options.ts):
+    // COOKIE_SECURE drives `secure`, NODE_ENV drives sameSite, the two axes
+    // independent, identical to the phone flow's cookie byte-for-byte.
+    res.cookie(AUTH_COOKIE_NAME, token, {
+      ...authCookieOptions(this.configService),
       maxAge: SEVEN_DAYS_MS,
-      path: '/',
     });
 
     // P2-11 exception — explicit opt-in only. Default payload matches the
     // phone flow byte-for-byte: { isNewUser } and no token.
     return dto.responseToken === true ? { isNewUser, token } : { isNewUser };
+  }
+
+  // ── POST /auth/email/logout ──────────────────────────────────────────
+  // t_fab64da1 (owner, 2026-12-02): the email flow sets the SAME
+  // `access_token` cookie, so it gets the same logout surface (aliases the
+  // phone route's handler — one shared implementation, no drift). Same
+  // contract: no guard, 204 always, best-effort for any client state.
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @ApiOperation({
+    summary: 'Log out (email surface) — clears the session cookie',
+  })
+  @ApiOkResponse({ description: 'Session cookie cleared (204, no body).' })
+  async logoutEmail(
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return clearSessionCookie(this.configService, res);
   }
 }
