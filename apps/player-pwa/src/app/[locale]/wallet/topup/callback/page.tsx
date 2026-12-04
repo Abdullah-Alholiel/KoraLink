@@ -31,6 +31,7 @@ import { captureError, trackEvent } from '@/providers/ObservabilityProvider';
 import { useVerifyTopup } from '@/hooks/useTopup';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { topupCallbackMessageKey, isTerminalTopupDecline } from '@/lib/topup-callback-messages';
+import { SUPPORT_EMAIL } from '@/lib/support-contact';
 import { TOPUP_INTENT_SESSION_KEY, TOPUP_PAYMENT_SESSION_KEY } from '@/lib/topup';
 
 type Phase = 'verifying' | 'success' | 'failed';
@@ -68,6 +69,11 @@ function CallbackInner() {
   // Bumping this re-runs the verify effect (the retry button's mechanism).
   const [verifyNonce, setVerifyNonce] = useState(0);
   const startedRef = useRef(false);
+  // D-20261201-01: support-contact single source — the charged-declined copy
+  // interpolates the public support address ({email} ICU placeholder). Keys
+  // without the placeholder ignore the extra value, so passing it
+  // unconditionally is safe for every failure state.
+  const messageValues = { email: SUPPORT_EMAIL };
 
   useEffect(() => {
     // P2-379: offline while verifying (mount or mid-flight) — resolve to the
@@ -281,7 +287,7 @@ function CallbackInner() {
                 states say "Confirming your payment"; only true-unknown
                 failures keep the generic heading. Body copy unchanged. */}
             <p className="mt-4 text-base font-bold text-brand-black">{t(headingKey)}</p>
-            <p className="mt-1 text-sm text-gray-500">{t(failedKey)}</p>
+            <p className="mt-1 text-sm text-gray-500">{t(failedKey, messageValues)}</p>
             {/* t_eadbc741 (D3): a provider-terminal decline never shows the
                 dead retry button — the verify of that payment cannot succeed.
                 The primary CTA becomes "Try another card" (fresh intent); the

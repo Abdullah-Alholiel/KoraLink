@@ -787,7 +787,7 @@
       "checking": "This payment isn't confirmed yet — we are still checking with your bank. If the payment went through, your wallet is credited within about 10 minutes.",
       "tryAnotherCard": "Try another card",
       "amountMismatch": "The paid amount does not match your top-up request — no money was credited. Please start a new top-up.",
-      "callbackChargedDeclined": "This payment was declined before it could be added to your wallet. Your bank will return the money automatically — please start a new top-up.",
+      "callbackChargedDeclined": "This payment was declined before it could be added to your wallet. Your card was charged — contact support at {email} and we will arrange your refund.",
       "offlineNote": "You're offline — reconnect to top up your wallet.",
       "configUnavailable": "Top-up is being set up. Please try again later.",
       "callbackVerifying": "Confirming your payment…",
