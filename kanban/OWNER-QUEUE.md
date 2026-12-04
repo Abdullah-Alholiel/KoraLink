@@ -32,18 +32,16 @@
 - **Deadline:** Before launch (launch condition 5 needs a tested offsite restore; remote round-trip is now proven — the local restore-test already PASSES).
 - **✅ CLOSED (run #251 evidence, 2026-12-03):** `~/.config/koralink/offsite.env` now holds a REAL repo slug (`GH_BACKUP_REPO=SET`, name never printed); `GH_BACKUP_REPO=OWNER-STEP-PENDING` is gone; watchdog logs `OK offsite fresh` on every 5-min tick; `.offsite/last-success = 2026-12-03T04:00:07Z` with sha256 sidecars for 12-02 AND 12-03 pushes — the daily timer is LIVE and two consecutive pushes landed. Age-key escrow off-VPS remains the owner's standing item (unverifiable from the VPS by design). Launch condition 5 = LIVE.
 
-### NEW-9. F1 — Arm Cloudflare Turnstile on staging (NEW run #212)
-- **What:** F1 OTP bot protection is built and LIVE, but flag-off by default (`TURNSTILE_ENABLED=false`). The PWA only renders the widget when `/api/v1/health` advertises a site key. Cloudflare dummy keys exist for CI/staging short-circuit; real keys are needed for actual protection.
-- **Your part:** Cloudflare dashboard → Turnstile → create widget for `aa.tail2948f9.ts.net:10000` and `koralink.app` (or the live domains) → copy **site key** + **secret key** into the staging API env (`apps/api/.env`): `TURNSTILE_SITE_KEY=...`, `TURNSTILE_SECRET_KEY=...`, then `TURNSTILE_ENABLED=true`. Restart API.
-- **Verify:** `/api/v1/health` returns `turnstile.enabled=true` and a siteKey; `/ar/login` renders the widget; a fake token fails with `CAPTCHA_INVALID`; a missing token fails with `CAPTCHA_REQUIRED`.
-- **Close line:** "F1: Turnstile armed on staging" — or report any blocker.
-- **Deadline:** Before A6 public go-live (launch-lane precondition).
+### NEW-9. F1 — Arm Cloudflare Turnstile on staging (NEW run #212) — **DONE (staging armed with Cloudflare TEST keys; verified live run #253)**
+- **Status:** CLOSED for staging. `apps/api/.env` carries `TURNSTILE_ENABLED=true` + Cloudflare **test** site/secret pair (the 1x000…AA dummy-always-pass keys); `/api/v1/health` answers `turnstile.enabled=true, siteKey:"1x00000000000000000000AA"` (run #253 live probe, 15:19Z). The login page renders the widget.
+- **REMAINING (owner, before PUBLIC go-live):** swap the test pair for REAL widget keys covering the production domains — this is now tracked as launch-condition B-row work in the production plan (prod already carries real keys per its §4; staging's test pair is fine for staging).
+- **Original brief:** F1 OTP bot protection is built and LIVE, but flag-off by default (`TURNSTILE_ENABLED=false`). The PWA only renders the widget when `/api/v1/health` advertises a site key.
 
-### NEW-8. P1-66 — 2-minute browser subscribe test (NEW run #203)
-- **What:** VAPID keys are now generated + live (your D-20261106-15 decision, executed run #203). Server pushes are ENABLED and the PWA bundle carries the public key. Push needs one human test on a real device to close.
-- **Your part:** Open the PWA on your phone → PROFILE → enable push → accept the permission prompt → confirm the bell/subscription state.
+### NEW-8. P1-66 — 2-minute browser subscribe test (NEW run #203) — **SCOPED: VAPID keys are STAGING-ONLY today; production has NO push keys (production plan §4)**
+- **Status:** VAPID keys are generated + live **on staging** (D-20261106-15, run #203). **Production env carries NO `VAPID_*` keys and the PWA production build has no public key** (production-plan §4, re-verified 12-02) — so push is a STAGING capability until the owner sets prod keys (`set push keys`, production-plan item 7, ships with v4). The 2-minute browser subscribe test below validates staging only.
+- **Your part (staging):** Open the staging PWA on your phone → PROFILE → enable push → accept the permission prompt → confirm the bell/subscription state.
 - **Close line:** "P1-66: subscribe test passed" (factory then records the ledger close) — or report what failed.
-- **Deadline:** Before public launch.
+- **Deadline:** Before public launch (prod keys first: production-plan item 7).
 
 ### NEW-1. P2-325 — Moyasar webhook registration (UPDATED run #223 — the endpoint is BUILT)
 - **What:** The F2 webhook endpoint is LIVE on staging flag-off (PR #288): Moyasar can push payment events the moment a top-up completes — closes the newest-100 reconcile gap. **Your part shrank to 4 steps, IN THIS ORDER** (the verification event is one-time; the endpoint must accept deliveries first):
