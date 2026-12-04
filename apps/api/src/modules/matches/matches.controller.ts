@@ -126,7 +126,7 @@ export class MatchesController {
       `DTEND:${toICSDate(endDate)}`,
       `LOCATION:${safeLocation}`,
       `DESCRIPTION:${escapeIcsText(`${match.match_type} • ${match.gender_rule} • Hosted on KoraLink`)}`,
-      `URL:${this.config?.get<string>('PLAYER_URL', 'https://koralink.app')?.replace(/\/+$/, '') ?? 'https://koralink.app'}/match/${match.id}`,
+      `URL:${((this.config?.get<string>('PLAYER_URL', 'https://koralink.app') ?? 'https://koralink.app').replace(/\/+$/, '') || 'https://koralink.app')}/match/${match.id}`,
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');
