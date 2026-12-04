@@ -46,7 +46,7 @@ export async function generateMetadata({
       default: 'KoraLink',
       template: '%s | KoraLink',
     },
-    description: 'منصة كرة القدم الرائدة في السعودية',
+    description: 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
     manifest: `/manifest.${locale}.json`,
     icons: {
       icon: [
@@ -71,7 +71,7 @@ export async function generateMetadata({
       type: 'website',
       siteName: 'KoraLink',
       title: 'KoraLink',
-      description: 'منصة كرة القدم الرائدة في السعودية',
+      description: 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
     },
   };
 }

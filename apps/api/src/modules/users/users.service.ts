@@ -22,7 +22,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as schema from '../../database/schema';
-import { users, match_players, match_votes, matches, follows, user_notification_prefs, transactions, push_subscriptions, activities, reports, disputes } from '../../database/schema';
+import { users, match_players, match_votes, matches, follows, user_notification_prefs, transactions, push_subscriptions, activities, reports, disputes, match_messages, personal_messages, venue_reviews } from '../../database/schema';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdatePushPreferencesDto } from './dto/update-push-preferences.dto';
 import { withTimestamp } from '../../common/utils/timestamp';
@@ -31,6 +31,7 @@ import { maskPhone } from '../../common/utils/pii-safe-logging';
 import { MailerService } from '../mailer/mailer.service';
 import { OtpStoreService } from '../auth/otp-store.service';
 import { MediaService } from '../media/media.service';
+import { StorageService } from '../../common/storage/storage.service';
 import { otpMatches } from '../../common/security/otp-compare';
 import { UnifonicService } from '../auth/unifonic.service';
 
@@ -67,6 +68,11 @@ export class UsersService {
     // P2-50 (run #181): avatar storage/persistence seam. Optional marker keeps
     // the direct-test construction pattern (spec stubs) working.
     @Optional() private readonly media?: MediaService,
+    // D-20261204-03: purge deletes the stored avatar FILE (not just the
+    // avatar_url reference). Optional marker mirrors `media` — StorageModule
+    // is @Global so DI always provides it in the running app; direct-test
+    // construction stays ergonomic.
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   /**
@@ -1444,11 +1450,55 @@ export class UsersService {
       .from(push_subscriptions)
       .where(eq(push_subscriptions.user_id, userId));
 
+    // D-20261204-03: the privacy notice promises the user's OWN authored
+    // content in the export — their match-lobby messages, personal (DM)
+    // messages and venue reviews. Scope is deliberately own-authored only:
+    // other players' messages inside the same lobbies/conversations are
+    // third-party personal data and stay out of the file.
+    const matchMessageRows = await this.db
+      .select({
+        id: match_messages.id,
+        match_id: match_messages.match_id,
+        content: match_messages.content,
+        created_at: match_messages.created_at,
+      })
+      .from(match_messages)
+      .where(eq(match_messages.user_id, userId))
+      .orderBy(sql`${match_messages.created_at} DESC`);
+
+    const personalMessageRows = await this.db
+      .select({
+        id: personal_messages.id,
+        conversation_id: personal_messages.conversation_id,
+        content: personal_messages.content,
+        created_at: personal_messages.created_at,
+      })
+      .from(personal_messages)
+      .where(eq(personal_messages.sender_id, userId))
+      .orderBy(sql`${personal_messages.created_at} DESC`);
+
+    const venueReviewRows = await this.db
+      .select({
+        id: venue_reviews.id,
+        venue_id: venue_reviews.venue_id,
+        match_id: venue_reviews.match_id,
+        rating: venue_reviews.rating,
+        comment: venue_reviews.comment,
+        hidden_at: venue_reviews.hidden_at,
+        created_at: venue_reviews.created_at,
+      })
+      .from(venue_reviews)
+      .where(eq(venue_reviews.user_id, userId))
+      .orderBy(sql`${venue_reviews.created_at} DESC`);
+
     return {
       exportedAt: new Date().toISOString(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       profile,
       matches,
+      match_messages: matchMessageRows,
+      personal_messages: personalMessageRows,
+      venue_reviews: venueReviewRows,
       wallet,
       transactions: txnRows,
       disputes: disputeRows,
@@ -1494,7 +1544,26 @@ export class UsersService {
     // committed; the retry's WHERE `deleted_at < NOW() - 30d` never re-matches
     // because deleted_at was refreshed) — the ghost would keep receiving
     // pushes forever, violating migration 0031's erasure promise.
-    return this.db.transaction(async (tx) => {
+    //
+    // D-20261204-03: the privacy notice promises the avatar FILE is deleted
+    // too — metadata-only deletion left the object in storage forever. The
+    // pre-update SELECT snapshots the managed avatar paths (inside the tx,
+    // BEFORE the UPDATE nulls avatar_url), and the objects are deleted
+    // best-effort AFTER the tx commits (storage I/O must not extend the DB
+    // tx; StorageService.deleteAvatar is already no-op-safe when storage env
+    // is incomplete and swallows object errors — a failed delete degrades to
+    // the old behavior plus a warning log, never fails the purge).
+    const txResult = await this.db.transaction(async (tx) => {
+      const candidates = await tx
+        .select({ id: users.id, avatar_url: users.avatar_url })
+        .from(users)
+        .where(
+          and(
+            isNotNull(users.deleted_at),
+            lt(users.deleted_at, sql`NOW() - INTERVAL '${sql.raw(String(PDPL_GRACE_DAYS))} days'`),
+          ),
+        );
+
       const purged = await tx
         .update(users)
         .set({
@@ -1537,7 +1606,27 @@ export class UsersService {
           .where(inArray(push_subscriptions.user_id, purged.map((p) => p.id)));
       }
 
-      return purged.length;
+      return { purged, candidates };
     });
+
+    // After commit: delete the stored avatar objects for the purged users.
+    // Own-path guard mirrors MediaService's upload cleanup (`/media/avatars/
+    // <userId>/` prefix only — cross-user deletes stay structurally
+    // impossible even if a row carried a stale foreign path).
+    if (this.storage) {
+      for (const c of txResult.candidates) {
+        if (!c.avatar_url) continue;
+        if (!c.avatar_url.startsWith(`/media/avatars/${c.id}/`)) continue;
+        try {
+          await this.storage.deleteAvatar(c.avatar_url);
+        } catch (err) {
+          this.logger.warn(
+            `purge avatar delete failed (best-effort) userId=${c.id}: ${(err as Error).message}`,
+          );
+        }
+      }
+    }
+
+    return txResult.purged.length;
   }
 }

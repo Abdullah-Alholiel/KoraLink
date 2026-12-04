@@ -219,6 +219,12 @@ export default function HostMatchForm() {
     const playersPerSide = effectiveFormat ? parseInt(effectiveFormat.split('v')[0]) : 0;
     const maxPlayers = playersPerSide * 2;
     const playerShare = maxPlayers > 1 ? pricePerPlayer(pitchCostSar, maxPlayers) : pitchCostSar;
+    // D-20261204-03: the platform margin inside playerShare, broken out for
+    // the CostFooter fee line (same derivation as the server: share − cost).
+    const platformFeeSar =
+        maxPlayers > 1 && pitchCostSar > 0
+            ? Math.round((playerShare - pitchCostSar / (maxPlayers - 1)) * 100) / 100
+            : null;
 
     /* ── Wallet deposit pre-check (koralink mode) ───────────────────
      * The API debits the FULL pitch cost from the host's wallet at publish
@@ -582,6 +588,7 @@ export default function HostMatchForm() {
                 selectedPitch={!!selectedPitch}
                 pitchCostSar={pitchCostSar}
                 playerShare={playerShare}
+                platformFee={platformFeeSar}
                 canPublish={canPublish && isOnline}
                 isPending={createMatch.isPending}
                 offlineNotice={isOnline ? undefined : t('host.offlineNotice')}

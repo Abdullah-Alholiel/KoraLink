@@ -97,7 +97,7 @@ Erasure: request deletion of your personal data (for example by deleting your ac
 
 Restriction: ask us to suspend processing while a dispute or correction is pending.
 
-Portability: receive your data in a machine-readable format. The export covers your profile, matches, wallet, transactions, disputes, reports, activities and push-subscription metadata; match-lobby chat, personal messages and venue reviews are not included.
+Portability: receive your data in a machine-readable format. The export covers your profile, matches, the match-lobby messages and personal messages you sent, your venue reviews, wallet, transactions, disputes, reports, activities and push-subscription metadata.
 
 Objection: object to processing based on legitimate interests, and withdraw consent at any time for consent-based processing.
 

@@ -75,18 +75,19 @@ decide the partner settlement document trail before the first real payout.
 questions, rights requests and complaints. The domain currently has **no reachable
 mail infrastructure** — a rights request sent there would bounce. The underlying
 rights tooling (access, rectification, erasure, restriction, portability, objection)
-is **built and live-verified**. Two tooling facts for this answer, stated in the
-notice now: (a) the data export omits match-lobby chat, personal messages and
-venue reviews (`users.service.ts exportData`); (b) account purge clears the
-avatar reference but the stored avatar file itself remains in object storage
-(metadata-only deletion today).
+is **built and live-verified**. Tooling facts for this answer (status after the
+D-20261204-03 build): (a) the data export includes the user's OWN match-lobby
+chat, personal messages and venue reviews (schemaVersion 2, `users.service.ts
+exportUserData`) — other players' content stays out; (b) account purge now
+deletes the stored avatar FILE from object storage (best-effort, after the
+anonymization tx commits), not just the `avatar_url` reference.
 
 **Question.** Is a single shared mailbox sufficient as the contact channel, or does
 PDPL/its Implementing Regulations require a named data-protection officer or
 representative for a Saudi controller? Are there statutory response deadlines we must
-meet, and what must the notice say about them? Is the export's exclusion of chat/
-messages/reviews acceptable for the portability right, and does metadata-only avatar
-deletion satisfy erasure, or must the stored file be deleted too?
+meet, and what must the notice say about them? Does own-authored-only export
+satisfy the portability right, and does best-effort file deletion satisfy
+erasure, or must deletion be guaranteed?
 
 **What we will do with the answer.** Provision the mailbox (or a DPD) and put the
 correct channel + response time into the notice.
