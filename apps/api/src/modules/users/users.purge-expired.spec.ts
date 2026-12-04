@@ -249,6 +249,29 @@ describe('UsersService P0-6 hard-purge (run #30)', () => {
     expect(n).toBe(1);
   });
 
+  it('NEVER deletes the file of a candidate whose UPDATE row missed (refresh race — PR-Agent #347 r2 IMPORTANT)', async () => {
+    // Candidate A is in the pre-read snapshot; the UPDATE returns only B
+    // (A's deleted_at was concurrently refreshed → not purged). A's avatar
+    // file MUST survive.
+    const a = '55555555-5555-4555-8555-555555555555';
+    const b = '66666666-6666-4666-8666-666666666666';
+    const { db } = makeDb({
+      purgedIds: [b],
+      candidates: [
+        { id: a, avatar_url: `/media/avatars/${a}/restore-me.png` },
+        { id: b, avatar_url: `/media/avatars/${b}/purged.png` },
+      ],
+    });
+    const deleted: string[] = [];
+    const storage = {
+      deleteAvatar: async (p: string) => { deleted.push(p); },
+      isManagedAvatarPath: (p: string) => p.startsWith('/media/avatars/') && !p.includes('..'),
+    };
+    const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService, undefined, undefined, undefined, undefined, storage as never);
+    await svc.purgeExpiredAccounts();
+    expect(deleted).toEqual([`/media/avatars/${b}/purged.png`]);
+  });
+
   it('no storage injected → purge still succeeds (optional-seam contract)', async () => {
     const uid = '44444444-4444-4444-8444-444444444444';
     const { db } = makeDb({

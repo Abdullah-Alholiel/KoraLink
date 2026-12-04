@@ -1464,7 +1464,11 @@ export class UsersService {
       })
       .from(match_messages)
       .where(eq(match_messages.user_id, userId))
-      .orderBy(sql`${match_messages.created_at} DESC`);
+      // Sanity cap (PR-Agent #347 r2 MINOR): a PDPL export is one user's OWN
+      // messages — 5k rows ≈ a few MB of JSON at the extreme; a bound keeps
+      // the response well-behaved without breaking rights compliance.
+      .orderBy(sql`${match_messages.created_at} DESC`)
+      .limit(5000);
 
     const personalMessageRows = await this.db
       .select({
@@ -1475,7 +1479,8 @@ export class UsersService {
       })
       .from(personal_messages)
       .where(eq(personal_messages.sender_id, userId))
-      .orderBy(sql`${personal_messages.created_at} DESC`);
+      .orderBy(sql`${personal_messages.created_at} DESC`)
+      .limit(5000);
 
     const venueReviewRows = await this.db
       .select({
@@ -1489,7 +1494,8 @@ export class UsersService {
       })
       .from(venue_reviews)
       .where(eq(venue_reviews.user_id, userId))
-      .orderBy(sql`${venue_reviews.created_at} DESC`);
+      .orderBy(sql`${venue_reviews.created_at} DESC`)
+      .limit(1000);
 
     return {
       exportedAt: new Date().toISOString(),
@@ -1609,13 +1615,22 @@ export class UsersService {
       return { purged, candidates };
     });
 
-    // After commit: delete the stored avatar objects for the purged users.
+    // After commit: delete the stored avatar objects for the users the UPDATE
+    // ACTUALLY purged (intersection with `purged` — PR-Agent #347 r2
+    // IMPORTANT: deriving from the `candidates` snapshot alone races a
+    // concurrent deleted_at refresh committed between the two statements
+    // under READ COMMITTED, which could delete the file of a RESTORED user.
+    // Deletions ⊆ purged ids makes that impossible; a user who became
+    // eligible mid-window keeps their file until the next tick — acceptable,
+    // the 30-day grace dwarfs the 5h scheduler period).
     // Own-path guard mirrors MediaService's upload cleanup (`/media/avatars/
     // <userId>/` prefix + the shared managed-path charset/no-dot-dot rule —
-    // PR-Agent #347 defense-in-depth: StorageService.deleteAvatar already
-    // rejects '..' keys, this keeps the guarantee at the caller too).
+    // StorageService.deleteAvatar also rejects '..' keys: caller-side
+    // defense-in-depth).
     if (this.storage) {
+      const purgedIds = new Set(txResult.purged.map((p) => p.id));
       for (const c of txResult.candidates) {
+        if (!purgedIds.has(c.id)) continue;
         if (!c.avatar_url) continue;
         if (!c.avatar_url.startsWith(`/media/avatars/${c.id}/`)) continue;
         if (!this.storage.isManagedAvatarPath(c.avatar_url)) continue;

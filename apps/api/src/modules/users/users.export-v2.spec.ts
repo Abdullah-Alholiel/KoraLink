@@ -36,7 +36,12 @@ describe('UsersService exportUserData v2 (D-20261204-03)', () => {
             const rows = selectCount === 1 ? [{ id: UID }] : [];
             const after = {
               limit: () => Promise.resolve(selectCount === 1 ? [{ id: UID }] : []),
-              orderBy: () => Promise.resolve(rows),
+              orderBy: () => {
+                const orderThen = {
+                  limit: () => Promise.resolve(rows),
+                };
+                return Object.assign(Promise.resolve(rows), orderThen);
+              },
             };
             return Object.assign(Promise.resolve(rows), after);
           },
