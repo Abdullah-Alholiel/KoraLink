@@ -198,13 +198,26 @@ describe('topup i18n — t_eadbc741 keys EN+AR parity + money truth', () => {
 
   it('EN copy makes no false bank-refund claim anywhere in the topup catalog', () => {
     // The reconcile sweep CREDITS an unverified paid payment — nothing is
-    // ever auto-refunded by the bank. (The charged-declined copy keeps the
-    // bank line for a CAPTURED amount-mismatch charge — its truth is a
-    // support case, not a wallet credit.)
+    // ever auto-refunded by the bank. Run #252 (t_eadbc741 residual): the
+    // charged-declined copy is NO LONGER exempt — a captured mismatch charge
+    // is not auto-refunded either (no Moyasar refund path exists yet —
+    // wallet.topup.service.ts:451 'owner-known gap'); the truthful line
+    // points at a support refund via the {email} placeholder.
     for (const [key, value] of Object.entries(enTopup)) {
-      if (key === 'callbackChargedDeclined') continue;
       expect(`${key}: ${value.toLowerCase()}`).not.toContain('refunded by your bank');
     }
+  });
+
+  it('charged-declined copy (EN+AR) states the charge truth and the support refund path', () => {
+    // What happened (declined) + why the money moved (card was charged) +
+    // what to do next (support refund) — error-message standard 2026-09-06,
+    // with the single-source support address (D-20261201-01).
+    expect(enTopup.callbackChargedDeclined).toMatch(/was charged/i);
+    expect(enTopup.callbackChargedDeclined).toContain('{email}');
+    expect(enTopup.callbackChargedDeclined.toLowerCase()).not.toContain('automatically');
+    expect(arTopup.callbackChargedDeclined).toContain('تم خصم المبلغ');
+    expect(arTopup.callbackChargedDeclined).toContain('{email}');
+    expect(arTopup.callbackChargedDeclined).not.toContain('تلقائياً من بنكك');
   });
 
   it('declined copy (EN+AR) never claims money moved and never offers a retry', () => {
