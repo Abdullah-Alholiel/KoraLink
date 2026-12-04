@@ -206,7 +206,10 @@ describe('UsersService P0-6 hard-purge (run #30)', () => {
       ],
     });
     const deleted: string[] = [];
-    const storage = { deleteAvatar: async (p: string) => { deleted.push(p); } };
+    const storage = {
+      deleteAvatar: async (p: string) => { deleted.push(p); },
+      isManagedAvatarPath: (p: string) => p.startsWith('/media/avatars/') && !p.includes('..'),
+    };
     const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService, undefined, undefined, undefined, undefined, storage as never);
     const n = await svc.purgeExpiredAccounts();
     expect(n).toBe(1);
@@ -237,7 +240,10 @@ describe('UsersService P0-6 hard-purge (run #30)', () => {
       purgedIds: [uid],
       candidates: [{ id: uid, avatar_url: `/media/avatars/${uid}/x.png` }],
     });
-    const storage = { deleteAvatar: async () => { throw new Error('S3 down'); } };
+    const storage = {
+      deleteAvatar: async () => { throw new Error('S3 down'); },
+      isManagedAvatarPath: (p: string) => p.startsWith('/media/avatars/') && !p.includes('..'),
+    };
     const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService, undefined, undefined, undefined, undefined, storage as never);
     const n = await svc.purgeExpiredAccounts();
     expect(n).toBe(1);

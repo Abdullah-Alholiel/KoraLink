@@ -46,7 +46,9 @@ export async function generateMetadata({
       default: 'KoraLink',
       template: '%s | KoraLink',
     },
-    description: 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
+    description: locale === 'en'
+      ? 'Organise and join football & padel matches near you'
+      : 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
     manifest: `/manifest.${locale}.json`,
     icons: {
       icon: [
@@ -71,7 +73,9 @@ export async function generateMetadata({
       type: 'website',
       siteName: 'KoraLink',
       title: 'KoraLink',
-      description: 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
+      description: locale === 'en'
+      ? 'Organise and join football & padel matches near you'
+      : 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
     },
   };
 }

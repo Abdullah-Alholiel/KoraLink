@@ -1611,12 +1611,14 @@ export class UsersService {
 
     // After commit: delete the stored avatar objects for the purged users.
     // Own-path guard mirrors MediaService's upload cleanup (`/media/avatars/
-    // <userId>/` prefix only — cross-user deletes stay structurally
-    // impossible even if a row carried a stale foreign path).
+    // <userId>/` prefix + the shared managed-path charset/no-dot-dot rule —
+    // PR-Agent #347 defense-in-depth: StorageService.deleteAvatar already
+    // rejects '..' keys, this keeps the guarantee at the caller too).
     if (this.storage) {
       for (const c of txResult.candidates) {
         if (!c.avatar_url) continue;
         if (!c.avatar_url.startsWith(`/media/avatars/${c.id}/`)) continue;
+        if (!this.storage.isManagedAvatarPath(c.avatar_url)) continue;
         try {
           await this.storage.deleteAvatar(c.avatar_url);
         } catch (err) {
