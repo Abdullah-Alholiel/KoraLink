@@ -86,6 +86,34 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
     expect(en.termsAccountsBody1).toContain('verified by one-time code');
   });
 
+  // Run #253 (D-20261204-02 part 1): the package must state what the CODE does
+  // today, not what we plan to do. Three truth pins:
+  it('retention states offsite backups persist beyond the 30-day local cycle (upload-only offsite push)', () => {
+    expect(en.privacyRetentionBody6).toContain('Local backups are overwritten on the normal 30-day cycle');
+    expect(en.privacyRetentionBody6).toContain('offsite backup copies may be retained longer');
+    expect(ar.privacyRetentionBody6).toContain('دورة النسخ الاعتيادية (٣٠ يوماً)');
+    expect(ar.privacyRetentionBody6).toContain('خارج الموقع');
+    // The old blanket claim must not reappear anywhere in the legal copy.
+    expect(enRaw).not.toContain('backups are overwritten on the normal backup cycle (30 days)');
+  });
+
+  it('portability lists the export scope AND its exclusions (export omits chat/messages/reviews)', () => {
+    expect(en.privacyRight5).toContain('machine-readable format');
+    expect(en.privacyRight5).toContain('match-lobby chat, personal messages and venue reviews are not included');
+    expect(ar.privacyRight5).toContain('بصيغة قابلة للقراءة آلياً');
+    expect(ar.privacyRight5).toContain('ولا يشمل محادثات المباريات أو الرسائل الشخصية أو تقييمات الملاعب');
+  });
+
+  it('payments states the margin is embedded in the price (no fee line before payment today)', () => {
+    expect(en.termsPaymentsBody4).toContain('already includes the platform margin');
+    expect(en.termsPaymentsBody4).toContain('not available today');
+    expect(ar.termsPaymentsBody4).toContain('هامش المنصة');
+    expect(ar.termsPaymentsBody4).toContain('غير متاح اليوم');
+    // The old pre-payment disclosure claim is false today and banned catalog-wide.
+    expect(enRaw).not.toContain('any platform fee is disclosed before payment');
+    expect(arRaw).not.toContain('وأي رسوم منصة تُعلن قبل الدفع');
+  });
+
   it('truth-fix kept the draft-pending-lawyer framing and EN/AR leaf parity', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(ar).sort());
     expect(en.draftBanner).toMatch(/Draft|pending lawyer/i);

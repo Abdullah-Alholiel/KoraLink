@@ -54,7 +54,8 @@ disclaimer, a safeguarding arrangement, or a different product shape.
 ## Q3 — Platform fee and venue settlement
 
 **Facts.** A **SAR 5 per-joiner platform fee** is embedded in the player price
-(`apps/player-pwa/src/lib/pricing.ts`, pinned by tests). Venue partners are paid
+(`apps/api/src/modules/matches/match-pricing.ts`, pinned by tests — the fee is part
+of the price shown, not an itemised line before payment). Venue partners are paid
 through a settlement rail after matches complete; a settlement can be voided by
 finance (pending-only, with an audit trail). Payout to a partner bank account is
 **not yet implemented** — the partner payout shape is an open product question.
@@ -74,12 +75,18 @@ decide the partner settlement document trail before the first real payout.
 questions, rights requests and complaints. The domain currently has **no reachable
 mail infrastructure** — a rights request sent there would bounce. The underlying
 rights tooling (access, rectification, erasure, restriction, portability, objection)
-is **built and live-verified**.
+is **built and live-verified**. Two tooling facts for this answer, stated in the
+notice now: (a) the data export omits match-lobby chat, personal messages and
+venue reviews (`users.service.ts exportData`); (b) account purge clears the
+avatar reference but the stored avatar file itself remains in object storage
+(metadata-only deletion today).
 
 **Question.** Is a single shared mailbox sufficient as the contact channel, or does
 PDPL/its Implementing Regulations require a named data-protection officer or
 representative for a Saudi controller? Are there statutory response deadlines we must
-meet, and what must the notice say about them?
+meet, and what must the notice say about them? Is the export's exclusion of chat/
+messages/reviews acceptable for the portability right, and does metadata-only avatar
+deletion satisfy erasure, or must the stored file be deleted too?
 
 **What we will do with the answer.** Provision the mailbox (or a DPD) and put the
 correct channel + response time into the notice.
@@ -139,6 +146,11 @@ The earlier plan wording ("owner action NEW-10 still open") is obsolete — the 
 acceptable, and does it need its own transfer basis distinct from the processor
 transfers in Q6? Should the backup stay in the Kingdom instead? If it must stop or
 move, how quickly must the existing offsite copies be removed?
+
+**Retention fact (for the erasure answer).** The offsite push is upload-only
+(`scripts/db-offsite-push.sh` never deletes or prunes remote copies); only the
+LOCAL backups rotate on the 30-day cycle. Offsite copies therefore persist until
+affirmative action. The privacy notice now states this verbatim (retention §7).
 
 **What we will do with the answer.** If ruled unacceptable, engineering switches the
 backup target (e.g. a Kingdom-hosted object store), stops the nightly push, and removes
