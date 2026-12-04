@@ -11,7 +11,9 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Response } from 'express';
 import {
   ApiTags,
@@ -40,7 +42,14 @@ import { ParseUuidShapePipe } from '../../common/validation/id-shape';
 @UseGuards(JwtCookieAuthGuard)
 @Controller('matches')
 export class MatchesController {
-  constructor(private readonly matchesService: MatchesService) {}
+  constructor(
+    private readonly matchesService: MatchesService,
+    // D-20261204-03: the ICS URL must point at the REAL player origin
+    // (PLAYER_URL), not a hardcoded koralink.app that only becomes true at
+    // some future domain cutover. Optional keeps direct-test construction
+    // ergonomic; the fallback preserves the old behavior when unset.
+    @Optional() private readonly config?: ConfigService,
+  ) {}
 
   // ── GET /matches — Discovery feed ─────────────────────────────────────
   // NOTE: No cache interceptor here because query params (lat, lng, date)
@@ -117,7 +126,9 @@ export class MatchesController {
       `DTEND:${toICSDate(endDate)}`,
       `LOCATION:${safeLocation}`,
       `DESCRIPTION:${escapeIcsText(`${match.match_type} • ${match.gender_rule} • Hosted on KoraLink`)}`,
-      `URL:https://koralink.app/match/${match.id}`,
+      // r4: strip CR/LF from the env value — PLAYER_URL is owner-set, but a
+      // misconfigured value must not inject ICS content lines.
+      `URL:${((this.config?.get<string>('PLAYER_URL', 'https://koralink.app') ?? 'https://koralink.app').replace(/[\r\n]+/g, '').replace(/\/+$/, '') || 'https://koralink.app')}/match/${match.id}`,
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');

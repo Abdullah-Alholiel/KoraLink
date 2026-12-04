@@ -445,6 +445,7 @@
     "timeStepHint": "Start times snap to the nearest 10 minutes",
     "duration": "Duration",
     "playerShare": "Player share:",
+    "platformFee": "Includes platform fee",
     "hostPlaysFree": "HOST PLAYS FREE",
     "pitchCost": "Pitch cost:",
     "selectVenueTitle": "Select a Venue",
@@ -1050,6 +1051,7 @@
     "processing": "Processing…",
     "freeMatch": "Free Match",
     "matchPrice": "Match price",
+    "platformFee": "Includes platform fee",
     "amountDue": "Amount due"
   },
   "matchRules": {
@@ -1191,7 +1193,7 @@
     "privacyRight2": "Rectification: correct inaccurate or incomplete personal data.",
     "privacyRight3": "Erasure: request deletion of your personal data (for example by deleting your account), subject to legal retention obligations.",
     "privacyRight4": "Restriction: ask us to suspend processing while a dispute or correction is pending.",
-    "privacyRight5": "Portability: receive your data in a machine-readable format. The export covers your profile, matches, wallet, transactions, disputes, reports, activities and push-subscription metadata; match-lobby chat, personal messages and venue reviews are not included.",
+    "privacyRight5": "Portability: receive your data in a machine-readable format. The export covers your profile, matches, the match-lobby messages and personal messages you sent, your venue reviews, wallet, transactions, disputes, reports, activities and push-subscription metadata.",
     "privacyRight6": "Objection: object to processing based on legitimate interests, and withdraw consent at any time for consent-based processing.",
     "privacyRight7": "Not to be subject to decisions based solely on automated processing that produce legal effects for you.",
     "privacyRight8": "No waiver: rights under PDPL cannot be waived, and exercising them carries no fee in ordinary cases.",
@@ -1231,7 +1233,7 @@
     "termsPaymentsBody1": "Prices are in Saudi Riyal (SAR) and are shown before you confirm a booking or join.",
     "termsPaymentsBody2": "Card payments run through our licensed processor (Moyasar); KoraLink does not store full card numbers.",
     "termsPaymentsBody3": "The in-app wallet can be topped up; every transaction is recorded in the wallet ledger with a viewable receipt. Top-ups and card payments in the current beta use the Moyasar sandbox — test money only, nothing real is charged until go-live. Your wallet balance is in-app credit that can be used only for bookings inside KoraLink; it is not cash and cannot be withdrawn or transferred, and withdrawals are not available at launch.",
-    "termsPaymentsBody4": "No interest or hidden charges. The per-player price already includes the platform margin (a fixed amount per joiner); an itemised platform-fee line shown before payment is planned but not available today.",
+    "termsPaymentsBody4": "No interest or hidden charges. The per-player price includes the platform margin (a fixed amount per joiner), shown as its own line before you pay.",
     "termsRefundH": "6. Refunds and cancellation",
     "termsRefundBody1": "Agreed cancellation rule: a full refund of the match fee when a player leaves or cancels at least 12 hours before the scheduled start time.",
     "termsRefundBody2": "Inside the final 12 hours the fee may be forfeited to the organizer, as shown at confirmation, to cover the pitch and organizer commitment.",

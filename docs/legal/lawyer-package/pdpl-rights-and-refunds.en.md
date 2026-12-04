@@ -17,7 +17,7 @@ Erasure: request deletion of your personal data (for example by deleting your ac
 
 Restriction: ask us to suspend processing while a dispute or correction is pending.
 
-Portability: receive your data in a machine-readable format. The export covers your profile, matches, wallet, transactions, disputes, reports, activities and push-subscription metadata; match-lobby chat, personal messages and venue reviews are not included.
+Portability: receive your data in a machine-readable format. The export covers your profile, matches, the match-lobby messages and personal messages you sent, your venue reviews, wallet, transactions, disputes, reports, activities and push-subscription metadata.
 
 Objection: object to processing based on legitimate interests, and withdraw consent at any time for consent-based processing.
 
@@ -85,4 +85,4 @@ Card payments run through our licensed processor (Moyasar); KoraLink does not st
 
 The in-app wallet can be topped up; every transaction is recorded in the wallet ledger with a viewable receipt. Top-ups and card payments in the current beta use the Moyasar sandbox — test money only, nothing real is charged until go-live. Your wallet balance is in-app credit that can be used only for bookings inside KoraLink; it is not cash and cannot be withdrawn or transferred, and withdrawals are not available at launch.
 
-No interest or hidden charges. The per-player price already includes the platform margin (a fixed amount per joiner); an itemised platform-fee line shown before payment is planned but not available today.
+No interest or hidden charges. The per-player price includes the platform margin (a fixed amount per joiner), shown as its own line before you pay.

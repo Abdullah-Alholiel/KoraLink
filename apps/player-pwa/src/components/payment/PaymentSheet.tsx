@@ -23,6 +23,9 @@ interface PaymentSheetProps {
     matchLocation: string;
     matchId: string;
     price: number;
+    /** D-20261204-03: itemised platform fee (SAR) — rendered as its own
+     *  line before payment when provided (null/undefined hides the line). */
+    platformFee?: number | null;
     /** ISO currency code the match price is denominated in (default 'SAR'). */
     currency?: string;
     walletBalance: number;
@@ -40,6 +43,7 @@ export default function PaymentSheet({
     matchLocation,
     matchId,
     price,
+    platformFee,
     currency = 'SAR',
     walletBalance,
     isPlayerHosted,
@@ -153,6 +157,15 @@ export default function PaymentSheet({
                         <span className="text-sm text-gray-600">{t('payment.matchPrice')}</span>
                         <span className="text-sm font-bold text-brand-black">{formatMoney(price, locale, currency)}</span>
                     </div>
+                    {/* D-20261204-03: itemised platform fee as its own line
+                        BEFORE payment (truthful today — the fee is inside the
+                        price, now shown broken out; hidden when unknown). */}
+                    {typeof platformFee === 'number' && platformFee > 0 && (
+                        <div className="flex items-center justify-between">
+                            <span className="text-sm text-gray-600">{t('payment.platformFee')}</span>
+                            <span className="text-sm font-bold text-brand-black">{formatMoney(platformFee, locale, currency)}</span>
+                        </div>
+                    )}
                     <div className="flex items-center justify-between">
                         <span className="text-sm text-gray-600">{t('profile.wallet')}</span>
                         <span className="text-sm font-bold text-brand-black">{formatMoney(walletBalance, locale, currency)}</span>

@@ -4002,8 +4002,20 @@ export class MatchesService {
       }
 
       // ── 4. Update the match row (server-authoritative pricing mirror) ──
+      // D-20261204-03: the margin must come from app_settings
+      // (`platform_margin_sar`) like every other pricing path — the raw
+      // constant here ignored an admin-set margin and would re-price the
+      // match differently than create/complete do.
+      let marginSar = PLATFORM_MARGIN_SAR;
+      try {
+        marginSar = await this.settings.getNumber('platform_margin_sar', PLATFORM_MARGIN_SAR);
+      } catch (err) {
+        this.logger.warn(
+          `platform_margin_sar read failed on reschedule; using default ${PLATFORM_MARGIN_SAR}: ${(err as Error).message}`,
+        );
+      }
       const newMax = match.max_players;
-      const newPricePerPlayer = round2(newCost / (newMax - 1) + PLATFORM_MARGIN_SAR);
+      const newPricePerPlayer = round2(newCost / (newMax - 1) + marginSar);
 
       await tx
         .update(matches)

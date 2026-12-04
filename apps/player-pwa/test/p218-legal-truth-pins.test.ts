@@ -93,22 +93,27 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
     expect(en.privacyRetentionBody6).toContain('offsite backup copies may be retained longer');
     expect(ar.privacyRetentionBody6).toContain('دورة النسخ الاعتيادية (٣٠ يوماً)');
     expect(ar.privacyRetentionBody6).toContain('خارج الموقع');
-    // The old blanket claim must not reappear anywhere in the legal copy.
+    // The old blanket claims must not reappear anywhere in the legal copy
+    // (EN + AR — r3 PR-Agent tripwire gap on #346).
     expect(enRaw).not.toContain('backups are overwritten on the normal backup cycle (30 days)');
+    expect(arRaw).not.toContain('تُستبدل النسخ الاحتياطية خلال دورة النسخ الاحتياطي الاعتيادية (٣٠ يوماً)');
   });
 
-  it('portability lists the export scope AND its exclusions (export omits chat/messages/reviews)', () => {
+  it('portability lists the export scope (D-20261204-03: own chat/DMs/reviews now INCLUDED)', () => {
     expect(en.privacyRight5).toContain('machine-readable format');
-    expect(en.privacyRight5).toContain('match-lobby chat, personal messages and venue reviews are not included');
+    expect(en.privacyRight5).toContain('the match-lobby messages and personal messages you sent, your venue reviews');
     expect(ar.privacyRight5).toContain('بصيغة قابلة للقراءة آلياً');
-    expect(ar.privacyRight5).toContain('ولا يشمل محادثات المباريات أو الرسائل الشخصية أو تقييمات الملاعب');
+    expect(ar.privacyRight5).toContain('رسائل غرف المباريات والرسائل الشخصية التي أرسلتها وتقييماتك للملاعب');
+    // The PR-#346-era exclusion wording must not survive the inclusion build.
+    expect(enRaw).not.toContain('match-lobby chat, personal messages and venue reviews are not included');
+    expect(arRaw).not.toContain('ولا يشمل محادثات المباريات أو الرسائل الشخصية أو تقييمات الملاعب');
   });
 
-  it('payments states the margin is embedded in the price (no fee line before payment today)', () => {
-    expect(en.termsPaymentsBody4).toContain('already includes the platform margin');
-    expect(en.termsPaymentsBody4).toContain('not available today');
+  it('payments states the margin is embedded AND now itemised before payment (D-20261204-03)', () => {
+    expect(en.termsPaymentsBody4).toContain('includes the platform margin');
+    expect(en.termsPaymentsBody4).toContain('shown as its own line before you pay');
     expect(ar.termsPaymentsBody4).toContain('هامش المنصة');
-    expect(ar.termsPaymentsBody4).toContain('غير متاح اليوم');
+    expect(ar.termsPaymentsBody4).toContain('يُعرض كبند منفصل قبل الدفع');
     // The old pre-payment disclosure claim is false today and banned catalog-wide.
     expect(enRaw).not.toContain('any platform fee is disclosed before payment');
     expect(arRaw).not.toContain('وأي رسوم منصة تُعلن قبل الدفع');

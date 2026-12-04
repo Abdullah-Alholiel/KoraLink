@@ -8,6 +8,9 @@ export interface CostFooterProps {
     selectedPitch: boolean;          // has a pitch been selected?
     pitchCostSar: number;
     playerShare: number;
+    /** D-20261204-03: itemised platform fee (SAR) — shown as its own line
+     *  when > 0 (computed by the parent from the same pricing truth). */
+    platformFee?: number | null;
     canPublish: boolean;
     isPending: boolean;
     onPublish: () => void;
@@ -20,6 +23,7 @@ export default function CostFooter({
     selectedPitch,
     pitchCostSar,
     playerShare,
+    platformFee,
     canPublish,
     isPending,
     onPublish,
@@ -43,6 +47,16 @@ export default function CostFooter({
                     </span>
                 </div>
             </div>
+            {/* D-20261204-03: the platform fee shown as its own line before
+                publish (it is inside playerShare — broken out truthfully). */}
+            {typeof platformFee === 'number' && platformFee > 0 && (
+                <div className="flex items-center justify-between mb-1">
+                    <span className="text-xs text-gray-400">{t('host.platformFee')}</span>
+                    <span className="text-sm font-bold text-brand-black">
+                        {formatMoney(platformFee, intlLocale)}
+                    </span>
+                </div>
+            )}
             <div className="flex items-center justify-between mb-4">
                 <span className="text-xs text-gray-400">{t('host.pitchCost')}</span>
                 <span className="text-base font-extrabold text-brand-black">
