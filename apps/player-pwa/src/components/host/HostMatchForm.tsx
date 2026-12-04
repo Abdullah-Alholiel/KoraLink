@@ -218,6 +218,14 @@ export default function HostMatchForm() {
     // matches what players are actually charged.
     const playersPerSide = effectiveFormat ? parseInt(effectiveFormat.split('v')[0]) : 0;
     const maxPlayers = playersPerSide * 2;
+    // NOTE (PR-Agent #347 r4 IMPORTANT): playerShare/platformFeeSar are
+    // ESTIMATES from the bundled margin constant — the server reads
+    // `platform_margin_sar` from app_settings at create/complete, so once an
+    // admin changes that setting these pre-publish numbers drift from what is
+    // actually charged. Pre-existing for playerShare; the fee line inherits
+    // it. Follow-up: a public pricing-terms endpoint so BOTH lines show the
+    // live margin (boarded as P2-441, run #253 — needs a new API surface, out
+    // of this PR's scope).
     const playerShare = maxPlayers > 1 ? pricePerPlayer(pitchCostSar, maxPlayers) : pitchCostSar;
     // D-20261204-03: the platform margin inside playerShare, broken out for
     // the CostFooter fee line (same derivation as the server: share − cost).

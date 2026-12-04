@@ -126,7 +126,9 @@ export class MatchesController {
       `DTEND:${toICSDate(endDate)}`,
       `LOCATION:${safeLocation}`,
       `DESCRIPTION:${escapeIcsText(`${match.match_type} • ${match.gender_rule} • Hosted on KoraLink`)}`,
-      `URL:${((this.config?.get<string>('PLAYER_URL', 'https://koralink.app') ?? 'https://koralink.app').replace(/\/+$/, '') || 'https://koralink.app')}/match/${match.id}`,
+      // r4: strip CR/LF from the env value — PLAYER_URL is owner-set, but a
+      // misconfigured value must not inject ICS content lines.
+      `URL:${((this.config?.get<string>('PLAYER_URL', 'https://koralink.app') ?? 'https://koralink.app').replace(/[\r\n]+/g, '').replace(/\/+$/, '') || 'https://koralink.app')}/match/${match.id}`,
       'END:VEVENT',
       'END:VCALENDAR',
     ].join('\r\n');
