@@ -446,8 +446,11 @@
     "duration": "المدة",
     "playerShare": "حصة اللاعب:",
     "platformFee": "تشمل رسوم المنصة",
+    "platformFeeLine": "رسوم المنصة",
     "hostPlaysFree": "المضيف يلعب مجاناً",
     "pitchCost": "تكلفة الملعب:",
+    "pitchCostWeekly": "تكلفة الملعب (أسبوعياً):",
+    "totalPitchCost": "الإجمالي لـ {weeks, plural, one {أسبوع واحد} two {أسبوعين} few {# أسابيع} many {أسبوعاً} other {# أسابيع}}",
     "selectVenueTitle": "اختر الملعب",
     "searchByCity": "ابحث حسب المدينة...",
     "noVenuesFound": "لا توجد ملاعب",
@@ -1052,6 +1055,7 @@
     "freeMatch": "مباراة مجانية",
     "matchPrice": "سعر المباراة",
     "platformFee": "تشمل رسوم المنصة",
+    "platformFeeLine": "رسوم المنصة",
     "amountDue": "المبلغ المستحق"
   },
   "matchRules": {

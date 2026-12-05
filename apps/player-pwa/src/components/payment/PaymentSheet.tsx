@@ -162,7 +162,7 @@ export default function PaymentSheet({
                         price, now shown broken out; hidden when unknown). */}
                     {typeof platformFee === 'number' && platformFee > 0 && (
                         <div className="flex items-center justify-between">
-                            <span className="text-sm text-gray-600">{t('payment.platformFee')}</span>
+                            <span className="text-sm text-gray-600">{t('payment.platformFeeLine')}</span>
                             <span className="text-sm font-bold text-brand-black">{formatMoney(platformFee, locale, currency)}</span>
                         </div>
                     )}

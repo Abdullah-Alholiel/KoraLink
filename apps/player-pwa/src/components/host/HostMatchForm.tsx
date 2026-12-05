@@ -597,6 +597,8 @@ export default function HostMatchForm() {
                 pitchCostSar={pitchCostSar}
                 playerShare={playerShare}
                 platformFee={platformFeeSar}
+                repeatWeeks={repeatWeeks}
+                totalPitchCostSar={repeatWeeks > 1 ? depositSar : null}
                 canPublish={canPublish && isOnline}
                 isPending={createMatch.isPending}
                 offlineNotice={isOnline ? undefined : t('host.offlineNotice')}
