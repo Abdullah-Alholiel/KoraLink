@@ -219,12 +219,12 @@ export default function HostMatchForm() {
     // matches what players are actually charged.
     const playersPerSide = effectiveFormat ? parseInt(effectiveFormat.split('v')[0]) : 0;
     const maxPlayers = playersPerSide * 2;
-    // P2-441 (run #255): the margin now comes from the server's public
-    // settings endpoint (`platform_margin_sar` — the SAME setting the server
-    // pricing path reads at create/complete), so an admin-changed margin no
-    // longer drifts these pre-publish numbers. While the value loads (null)
-    // the bundled constant keeps today's behavior — the estimate never shows
-    // a wrong line, it just falls back until the fetch lands.
+    // P2-441 (run #255): the margin comes from the server's public settings
+    // endpoint (`platform_margin_sar` — the SAME setting the server pricing
+    // path reads at create/complete), so an admin-changed margin no longer
+    // drifts these pre-publish numbers. While the value loads (null) the
+    // bundled constant keeps today's behavior — accepted brief-stale window
+    // (PR-Agent #350 MINOR 2), see estimatePricing's doc comment.
     const { data: publicSettings } = usePublicSettings();
     const liveMarginSar =
         typeof publicSettings?.platform_margin_sar === 'number'

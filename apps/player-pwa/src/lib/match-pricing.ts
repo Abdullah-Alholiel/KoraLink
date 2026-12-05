@@ -38,12 +38,20 @@ export function pricePerPlayer(
 }
 
 /** P2-441 (run #255): host pre-publish estimate with the LIVE margin.
- *  Mirrors the server pair (calculatePricePerPlayer + the CostFooter fee
- *  derivation: share − raw per-player pitch share). The fee is the exact
- *  live margin, so a margin of 0 drops out of both the share and the fee
- *  line — the numbers the host sees are what players are actually charged.
+ *  The fee is the EXACT live margin — this is the product requirement
+ *  (D-20261205-02): margin 0 must drop the fee line entirely and leave the
+ *  share margin-free, which a share-minus-raw derivation cannot do (the
+ *  ceil-rounding artifact would show a phantom SAR 0.01 fee). Known ≤1-halala
+ *  display residue (PR-Agent #350 MINOR, accepted): the match-detail fee line
+ *  (api-adapter) attributes the ceil artifact to the fee instead (5.01 vs
+ *  5.00 at cost 200 / 14 players / margin 5) — aligning that derivation is
+ *  the documented P2-441 residual for the next pricing touch.
  *  `marginSar: null` = the live margin is not loaded yet → fall back to the
- *  bundled constant (same behavior as today, never renders a wrong line). */
+ *  bundled constant (today's behavior). This IS a brief stale estimate when
+ *  an admin changed the margin (PR-Agent #350 MINOR 2, accepted): the fetch
+ *  is one cached query (staleTime 10 min), so the window is the first host
+ *  visit in that window only; suppressing the money rows until it lands was
+ *  declined — a flashing footer is the worse tradeoff. */
 export function estimatePricing(
   pitchCostSar: number,
   maxPlayers: number,
