@@ -24,10 +24,38 @@ export function pitchCostForDuration(hourlyRate: number, durationMins: number): 
   return round2(hourlyRate * durationMins / 60);
 }
 
-/** Per-player price mirroring MatchesService.calculatePricePerPlayer. */
-export function pricePerPlayer(pitchCostSar: number, maxPlayers: number): number {
+/** Per-player price mirroring MatchesService.calculatePricePerPlayer. When
+ *  `marginSar` is omitted the bundled PLATFORM_MARGIN_SAR default is used.
+ *  P2-441: callers that have the LIVE margin (public settings endpoint)
+ *  must pass it so pre-publish estimates match what the server charges. */
+export function pricePerPlayer(
+  pitchCostSar: number,
+  maxPlayers: number,
+  marginSar: number = PLATFORM_MARGIN_SAR,
+): number {
   if (maxPlayers < 2) return pitchCostSar;
-  return round2(pitchCostSar / (maxPlayers - 1) + PLATFORM_MARGIN_SAR);
+  return round2(pitchCostSar / (maxPlayers - 1) + marginSar);
+}
+
+/** P2-441 (run #255): host pre-publish estimate with the LIVE margin.
+ *  Mirrors the server pair (calculatePricePerPlayer + the CostFooter fee
+ *  derivation: share − raw per-player pitch share). The fee is the exact
+ *  live margin, so a margin of 0 drops out of both the share and the fee
+ *  line — the numbers the host sees are what players are actually charged.
+ *  `marginSar: null` = the live margin is not loaded yet → fall back to the
+ *  bundled constant (same behavior as today, never renders a wrong line). */
+export function estimatePricing(
+  pitchCostSar: number,
+  maxPlayers: number,
+  marginSar: number | null,
+): { playerShare: number; platformFeeSar: number | null } {
+  const margin = marginSar ?? PLATFORM_MARGIN_SAR;
+  const playerShare = maxPlayers > 1 ? pricePerPlayer(pitchCostSar, maxPlayers, margin) : pitchCostSar;
+  const platformFeeSar =
+    maxPlayers > 1 && pitchCostSar > 0 && margin !== 0
+      ? round2(margin)
+      : null;
+  return { playerShare, platformFeeSar };
 }
 
 /** True while the POTM voting window (match end + 24h) is open. When `now`
