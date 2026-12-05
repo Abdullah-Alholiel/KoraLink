@@ -446,8 +446,11 @@
     "duration": "Duration",
     "playerShare": "Player share:",
     "platformFee": "Includes platform fee",
+    "platformFeeLine": "Platform fee",
     "hostPlaysFree": "HOST PLAYS FREE",
     "pitchCost": "Pitch cost:",
+    "pitchCostWeekly": "Pitch cost (per week):",
+    "totalPitchCost": "Total for {weeks, plural, one {# week} other {# weeks}}",
     "selectVenueTitle": "Select a Venue",
     "searchByCity": "Search by city...",
     "noVenuesFound": "No venues found",
@@ -1052,6 +1055,7 @@
     "freeMatch": "Free Match",
     "matchPrice": "Match price",
     "platformFee": "Includes platform fee",
+    "platformFeeLine": "Platform fee",
     "amountDue": "Amount due"
   },
   "matchRules": {
