@@ -97,5 +97,11 @@ describe('CostFooter — run #254 truth pins', () => {
         // AR line label = رسوم المنصة (never the bundling prose تشمل رسوم المنصة)
         expect(arMessages.host.platformFeeLine).toBe('رسوم المنصة');
         expect(enMessages.host.platformFeeLine).not.toContain('Includes');
+        // PR-Agent r1: Arabic cardinal plurals are six-category — the series-total
+        // key must carry one/two/few/many/other (zero unreachable: row renders only
+        // when repeatWeeks > 1, UI offers 2/4/6/8).
+        for (const cat of ['one', 'two', 'few', 'many', 'other'] as const) {
+            expect(arMessages.host.totalPitchCost).toContain(`${cat} {`);
+        }
     });
 });

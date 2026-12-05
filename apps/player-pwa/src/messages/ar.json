@@ -450,7 +450,7 @@
     "hostPlaysFree": "المضيف يلعب مجاناً",
     "pitchCost": "تكلفة الملعب:",
     "pitchCostWeekly": "تكلفة الملعب (أسبوعياً):",
-    "totalPitchCost": "الإجمالي لـ {weeks, plural, one {أسبوع واحد} other {# أسابيع}}",
+    "totalPitchCost": "الإجمالي لـ {weeks, plural, one {أسبوع واحد} two {أسبوعين} few {# أسابيع} many {أسبوعاً} other {# أسابيع}}",
     "selectVenueTitle": "اختر الملعب",
     "searchByCity": "ابحث حسب المدينة...",
     "noVenuesFound": "لا توجد ملاعب",
