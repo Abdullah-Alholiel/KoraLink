@@ -53,9 +53,14 @@ disclaimer, a safeguarding arrangement, or a different product shape.
 
 ## Q3 — Platform fee and venue settlement
 
-**Facts.** A **SAR 5 per-joiner platform fee** is embedded in the player price
-(`apps/api/src/modules/matches/match-pricing.ts`, pinned by tests — the fee is part
-of the price shown, not an itemised line before payment). Venue partners are paid
+**Facts.** A **SAR 5 per-joiner platform fee** is part of the player price
+(`apps/api/src/modules/matches/matches.service.ts` `calculatePricePerPlayer`,
+~line 1538 — the margin comes from the `platform_margin_sar` app setting, pinned
+by tests). Since December 2026 the fee is also shown to players **as its own
+itemised line before payment** — "Platform fee" / "رسوم المنصة" on the host's
+pre-publish cost summary and on the payment sheet (staging app; the line reaches
+production with the next production release, not the deployed build today).
+Venue partners are paid
 through a settlement rail after matches complete; a settlement can be voided by
 finance (pending-only, with an audit trail). Payout to a partner bank account is
 **not yet implemented** — the partner payout shape is an open product question.

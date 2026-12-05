@@ -52,8 +52,11 @@ before registration vs after.
   (`apps/api/src/modules/auth/auth.controller.ts`, `email-auth.controller.ts`).
 - Money: player wallet topped up by card via **Moyasar** (switched off in production
   today — see the payments bullet below); join fees are debited from the
-  wallet; a **SAR 5 per-joiner platform fee** is embedded in pricing
-  (`apps/player-pwa/src/lib/pricing.ts`, pinned by tests); refunds per a **12-hour rule**
+  wallet; a **SAR 5 per-joiner platform fee** is part of the price
+  (`apps/player-pwa/src/lib/match-pricing.ts`, pinned by tests) and is shown to
+  players as its own itemised "Platform fee" / "رسوم المنصة" line on the cost
+  summary and payment sheet before they pay (staging app; the line reaches
+  production with the next production release); refunds per a **12-hour rule**
   (full refund ≥12h before start, forfeit inside it — owner decision D-20261110-06,
   enforced in `apps/api/src/modules/matches/matches.service.ts`).
 - Payments are switched OFF in production today: `WALLET_TOPUP_ENABLED=false` and no
