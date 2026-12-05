@@ -9,7 +9,8 @@ import { useWalletBalance } from '@/hooks/useWallet';
 import { useVenue, type VenueApi, type PitchApi } from '@/hooks/useVenues';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import OfflineBanner from '@/components/layout/OfflineBanner';
-import { pitchCostForDuration, pricePerPlayer } from '@/lib/match-pricing';
+import { pitchCostForDuration, estimatePricing } from '@/lib/match-pricing';
+import { usePublicSettings } from '@/hooks/useDisputes';
 import { riyadhISO, parseHostDateParam } from '@/lib/riyadh-time';
 import { classifyPublishError, PUBLISH_ERROR_KEYS, parseWalletShortfall, computeShortfall } from '@/lib/publish-error';
 import {
@@ -214,25 +215,26 @@ export default function HostMatchForm() {
     const pitchCostSar = pitchRate > 0 ? pitchCostForDuration(pitchRate, duration) : 0;
 
     // Calculate per-player share (host plays free) — mirrors the backend's
-    // calculatePricePerPlayer, INCLUDING the platform margin, so the footer
+    // calculatePricePerPlayer INCLUDING the platform margin, so the footer
     // matches what players are actually charged.
     const playersPerSide = effectiveFormat ? parseInt(effectiveFormat.split('v')[0]) : 0;
     const maxPlayers = playersPerSide * 2;
-    // NOTE (PR-Agent #347 r4 IMPORTANT): playerShare/platformFeeSar are
-    // ESTIMATES from the bundled margin constant — the server reads
-    // `platform_margin_sar` from app_settings at create/complete, so once an
-    // admin changes that setting these pre-publish numbers drift from what is
-    // actually charged. Pre-existing for playerShare; the fee line inherits
-    // it. Follow-up: a public pricing-terms endpoint so BOTH lines show the
-    // live margin (boarded as P2-441, run #253 — needs a new API surface, out
-    // of this PR's scope).
-    const playerShare = maxPlayers > 1 ? pricePerPlayer(pitchCostSar, maxPlayers) : pitchCostSar;
-    // D-20261204-03: the platform margin inside playerShare, broken out for
-    // the CostFooter fee line (same derivation as the server: share − cost).
-    const platformFeeSar =
-        maxPlayers > 1 && pitchCostSar > 0
-            ? Math.round((playerShare - pitchCostSar / (maxPlayers - 1)) * 100) / 100
+    // P2-441 (run #255): the margin comes from the server's public settings
+    // endpoint (`platform_margin_sar` — the SAME setting the server pricing
+    // path reads at create/complete), so an admin-changed margin no longer
+    // drifts these pre-publish numbers. While the value loads (null) the
+    // bundled constant keeps today's behavior — accepted brief-stale window
+    // (PR-Agent #350 MINOR 2), see estimatePricing's doc comment.
+    const { data: publicSettings } = usePublicSettings();
+    const liveMarginSar =
+        typeof publicSettings?.platform_margin_sar === 'number'
+            ? publicSettings.platform_margin_sar
             : null;
+    const { playerShare, platformFeeSar } = estimatePricing(
+        pitchCostSar,
+        maxPlayers,
+        liveMarginSar,
+    );
 
     /* ── Wallet deposit pre-check (koralink mode) ───────────────────
      * The API debits the FULL pitch cost from the host's wallet at publish

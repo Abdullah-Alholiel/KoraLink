@@ -212,7 +212,10 @@ export function riyadhLocal(d: Date): string {
 }
 
 /** Margin added on top of the raw pitch cost per player (SAR). */
-const PLATFORM_MARGIN_SAR = 5;
+// P2-441 (run #255): exported so the public-settings endpoint exposes the
+// SAME default the pricing path uses (single source of truth; value-only
+// import — no DI or module cycle).
+export const PLATFORM_MARGIN_SAR = 5;
 
 /** Round a SAR amount up to 2 decimal places (money-safe, never rounds down). */
 const round2 = (n: number): number => Math.ceil(n * 100) / 100;
