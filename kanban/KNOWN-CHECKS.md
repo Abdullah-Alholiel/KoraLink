@@ -1,0 +1,11 @@
+# KoraLink Known Checks — post-merge/deploy verification ledger (D-20261204-13 C1)
+
+Rule (factory-loop skill, Phase 0 step 8 + Phase 5 step 0): every merge+deploy appends a row;
+at run start the factory dispositions every overdue `open` row BEFORE picking build work.
+Statuses: `open` (due not reached or not yet checked) · `ok` (checked, healthy — put evidence in result) ·
+`problem` (checked, broken — becomes a board row same-run) · `owner` (owner-only check; counted, not actionable).
+
+| id | added | shipped what (PR/commit) | what to look at | due (UTC) | status | result |
+|---|---|---|---|---|---|---|
+| KC-1 | 2026-12-03 | Oracle bucket canary (ledger capture C-088cb2f6) | owner-only check: bucket probe per the capture | 2026-11-30 | owner | overdue as of 12-03 intake; owner-only — awaiting Abdullah |
+| KC-2 | 2026-12-05 | PR #348 squash `5eaa10d0` (P2-442/443 fee/series truth) | staging PWA serves the new footer: `:3000/ar/host` carries رسوم المنصة + Arabic plural forms; `:3000/en/host` carries "Platform fee"/"per week"; PWA restart healthy | 2026-12-06 | ok | run #254 live probe 02:0xZ: both locales 200 with the new strings; PWA Ready 221ms post-restart; merged-tree suite 5/5 |

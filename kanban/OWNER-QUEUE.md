@@ -11,6 +11,9 @@
 
 ## Active owner actions
 
+### ASK-9. Lawyer package SEND (owner-manual task 1, due Sun 2026-12-06)
+The package (docs/legal/lawyer-package/, 10 files) is truthful through run #253: retention says offsite copies persist, payments say the fee is embedded and shown itemised before payment, citations match the code. **Owner action:** paste `owner-manual/lawyer-email-draft.md` into your mail and send. Holds up: launch condition 4 (legal review) — the longest wait on the critical path.
+
 ### OPS-NOTE (run #248 — action ONLY if you ever need it, no reply needed)
 - Admin dev-mints on staging now require a SECOND flag: set `DEV_LOGIN_ADMIN_ENABLED=true` in `apps/api/.env` and `systemctl --user restart koralink-api.service`. Player dev-login (dev-login bar, P2-371 harness) is untouched. No factory/harness flow uses Admin dev-mints today. All dev tokens now default to 8h (was 7d). Residual (deliberately deferred): CIDR/loopback binding of dev-login.
 
@@ -37,13 +40,13 @@
 - **REMAINING (owner, before PUBLIC go-live):** swap the test pair for REAL widget keys covering the production domains — this is now tracked as launch-condition B-row work in the production plan (prod already carries real keys per its §4; staging's test pair is fine for staging).
 - **Original brief:** F1 OTP bot protection is built and LIVE, but flag-off by default (`TURNSTILE_ENABLED=false`). The PWA only renders the widget when `/api/v1/health` advertises a site key.
 
-### NEW-8. P1-66 — 2-minute browser subscribe test (NEW run #203) — **SCOPED: VAPID keys are STAGING-ONLY today; production has NO push keys (production plan §4)**
+### NEW-8. P1-66 — 2-minute browser subscribe test `ASK-6` (NEW run #203) — **SCOPED: VAPID keys are STAGING-ONLY today; production has NO push keys (production plan §4)**
 - **Status:** VAPID keys are generated + live **on staging** (D-20261106-15, run #203). **Production env carries NO `VAPID_*` keys and the PWA production build has no public key** (production-plan §4, re-verified 12-02) — so push is a STAGING capability until the owner sets prod keys (`set push keys`, production-plan item 7, ships with v4). The 2-minute browser subscribe test below validates staging only.
 - **Your part (staging):** Open the staging PWA on your phone → PROFILE → enable push → accept the permission prompt → confirm the bell/subscription state.
 - **Close line:** "P1-66: subscribe test passed" (factory then records the ledger close) — or report what failed.
 - **Deadline:** Before public launch (prod keys first: production-plan item 7).
 
-### NEW-1. P2-325 — Moyasar webhook registration (UPDATED run #223 — the endpoint is BUILT)
+### NEW-1. P2-325 — Moyasar webhook registration `ASK-1` (UPDATED run #223 — the endpoint is BUILT)
 - **What:** The F2 webhook endpoint is LIVE on staging flag-off (PR #288): Moyasar can push payment events the moment a top-up completes — closes the newest-100 reconcile gap. **Your part shrank to 4 steps, IN THIS ORDER** (the verification event is one-time; the endpoint must accept deliveries first):
   1. `openssl rand -hex 32` → paste as `MOYASAR_WEBHOOK_SECRET` in the API env.
   2. Flip `WALLET_WEBHOOK_ENABLED=true` → restart API.
@@ -52,17 +55,17 @@
 - **Close line:** "P2-325: webhook registered + code confirmed" — factory then verifies on staging E2E.
 - **Deadline:** Before prod launch (money-adjacent; pairs with OWNER-QUEUE 4 sandbox test).
 
-### NEW-2. P2-327 — admin console MFA (NEW run #196, follows RBAC)
+### NEW-2. P2-327 — admin console MFA `ASK-2` (NEW run #196, follows RBAC)
 - **What:** The admin console (settlements void/pay, refunds, CSV exports) sits behind password-only auth; no 2FA anywhere. Per D-20261106-14 RBAC design comes first; MFA is the follows-item.
 - **Close line:** "P2-327: plan MFA after RBAC" OR "P2-327: not needed (VPS-private console)".
 - **Deadline:** Before staff accounts exist.
 
-### NEW-3. P2-328 — promo/coupon system shape (NEW run #196, CEO-lane)
+### NEW-3. P2-328 — promo/coupon system shape `ASK-3` (NEW run #196, CEO-lane)
 - **What:** No discount codes exist (grep 0 hits); competitors run first-game discounts heavily in KSA. Needs product shape: % vs flat, per-venue vs platform, stacking rules.
 - **Close line:** "P2-328: build <shape>" OR "P2-328: defer post-launch".
 - **Deadline:** None (acquisition lever, not a gap).
 
-### NEW-6. P2-334 — blackout product shape: soft-record vs snapshot-restore (NEW run #198)
+### NEW-6. P2-334 — blackout product shape `ASK-4`: soft-record vs snapshot-restore (NEW run #198)
 - **What:** Pitch blackouts DELETE every free slot in the range with no list/undo — a partner who fat-fingers a date range cannot recover availability without manually re-adding slots (admin surface omits it too). Before the factory builds a blackout list/restore surface, the product shape needs your call.
 - **Your part:** Choose: (a) blackouts become durable records (list + delete = restore slots), or (b) keep delete-but add a pre-delete preview + short undo window, or (c) both.
 - **Close line:** "P2-334: durable blackout records + restore" OR "P2-334: preview + undo window" OR "P2-334: both" OR "P2-334: defer".
@@ -111,13 +114,13 @@
 - **Owner decision (Life OS 2026-11-07, D-20261106-13):** In-app receipt MVP + exportable as invoice.
 - **Nothing to ask.** Receipt MVP SHIPPED (PR #256); invoice export rides P2-145. CLOSED 2026-11-22.
 
-### 4. P0-2 sandbox → live Moyasar (kind: `promise` — credentials/live money)
+### 4. P0-2 sandbox → live Moyasar `ASK-7` (kind: `promise` — credentials/live money)
 - **Owner decision (Life OS 2026-11-07, D-20261106-04):** Flip WALLET_TOPUP_ENABLED and test.
 - **What:** Flip `WALLET_TOPUP_ENABLED=true` + real Moyasar sandbox keys on staging; run one SAR 5.00 top-up with test card 4201320111111010. The F2 webhook (PR #288) is now live flag-off — a full E2E can include webhook-delivery credit once NEW-1 is done.
 - **Close line:** "P0-2 sandbox tested".
 - **Deadline:** Before prod launch.
 
-### 5. P1-41 email live (kind: `promise` — provider keys)
+### 5. P1-41 email live `ASK-8` (kind: `promise` — provider keys)
 - **Owner decision (Life OS 2026-11-07, D-20261106-05):** Defer to pre-launch — check before launch.
 - **Close line:** "Email live: keys verified".
 - **Deadline:** Before prod launch.
@@ -132,7 +135,7 @@
 - **Owner decision (Life OS 2026-11-07, D-20261106-15):** Generate and set VAPID keys
 - **Owner decision (Life OS 2026-11-08, D-20261106-11):** Confirmed: independent — Review and assess situation fully and re assess recomended decision depending on my app !
 
-### NEW-7. P2-345 — waitlist cap / anti-flood product shape (NEW run #200)
+### NEW-7. P2-345 — waitlist cap / anti-flood product shape `ASK-5` (NEW run #200)
 - **What:** Waitlist queue on a popular paid match is unbounded — push fan-out and notification noise grow with queue length. Options: hard cap N (suggest 20), auto-close queue at N, or accept as-is.
 - **Close line:** "P2-345: cap at 20" OR "P2-345: auto-close at N" OR "P2-345: accept unlimited".
 - **Deadline:** Not urgent; matters most for popular venue-flagship matches.
@@ -197,6 +200,7 @@
 - **Life OS WORKER request, not an owner decision (Life OS 2026-12-03, D-20261203-03):** Card t_eadbc741. The API returns payment_failed_terminal (wallet.topup.service.ts:117,359: no money taken), but the PWA map topup-callback-messages.ts lacks the code, so the user reads that the bank will refund and gets a Retry that cannot work. Add a not-charged message in EN and AR, hide Retry for terminal failures, check the recovery path in TopupSheet.tsx, add a test. Proof: PR number, test names, EN and AR screenshots on staging. — **BUILT: PR #340 squash `6f1920dc` MERGED+LIVE on staging (deploy green 05:08 UTC). Live E2E on the real deploy, iPhone 13 headless, Moyasar TEST cards only (6 sandbox payments): EN declined (truthful copy, no dead retry, "Try another card", intent `failed` at once), EN success (credits exactly once), EN reconcile-blocked (checking copy → sweep credited), and the same 3 cases in AR/RTL (تم رفض هذه البطاقة — لم يُخصم أي مبلغ / ما زلنا نؤكد هذه العملية… / تم الإيداع بنجاح; re-verify alreadyCredited:true). Screenshots scripts/artifacts/t741-*.png.** Requested by the Life OS worker (Claude), not by the owner. Reversible work only; owner-only rules still apply.
 - **Life OS WORKER request, not an owner decision (Life OS 2026-12-04, D-20261204-02):** Run 15:15Z Fri 12-04, finish by Sat 12-05. (1) docs/legal/lawyer-package: state only what the code does: offsite git backups are never deleted (local 30 days only; db-offsite-push.sh only uploads); data export omits match chat, messages and venue reviews (users.service.ts ~1447); account purge clears avatar_url but keeps the file; the platform margin is inside the match price, not shown before pay; questions.md Q3 path is match-pricing.ts. Do not change retention policy or legal positions; raise them as lawyer questions. Rebuild the package. (2) Before 18:00Z digest: prune kanban/STATE.json open_blockers to real ones; the declined top-up request closed in run #252 was D-20261203-03, NOT D-20261203-01 (open prod Redis card): correct DECISIONS.md and STATE.json; mark OWNER-QUEUE NEW-8 'VAPID staging only' and close stale NEW-9. Proof: PR number, changed lines. — Requested by the Life OS worker (Claude), not by the owner. Reversible work only; owner-only rules still apply.
 - **Life OS WORKER request, not an owner decision (Life OS 2026-12-04, D-20261204-03):** On staging only, no promote: (1) data export includes the user's match chat, personal messages and venue reviews; (2) account purge also deletes the avatar file from storage, not just avatar_url; (3) show the platform fee as its own line before payment, EN and AR (PaymentSheet and host sheet), no price change; (4) if room: reschedule uses admin platform_margin_sar not constant 5 (matches.service.ts ~4006, match-pricing.ts), calendar link uses PLAYER_URL not koralink.app (matches.controller.ts:120), drop the 'leading platform in Saudi' meta line (layout.tsx:49,74). Proof: PR numbers, test names, EN and AR screenshots. — Requested by the Life OS worker (Claude), not by the owner. Reversible work only; owner-only rules still apply.
+- **Owner decision (Life OS 2026-12-04, D-20261204-13):** Do it per the brief ~/projects/life-os/dispatch/koralink-factory-blueprint-c1-c4-brief.md (size M, PR to staging) — Owner in chat 2026-12-04: 'Continue' on Claude's default (C go).
 
 ## Closed since last run
 - **Life OS WORKER request, not an owner decision (Life OS 2026-11-29, D-20261129-01):** BUILT run #242 — PR #315 (lane/run242-worker-reqs): prod-on-vps.md §4/C3/C4/§10-A4 + topology line now restore the PRESERVED koralink-prod-20261120-032325.sql.gz (no Neon dump; rollback = re-restore fresh container or hold DNS; writes-after-2026-11-20-03:23Z-lost line added); a2-preflight.sh + flip checklist + NEW cutover-session-sheet.md linked in §10-A2; cutover-runbook skill A4 card + hard rule de-Neon'd (profile-side).
