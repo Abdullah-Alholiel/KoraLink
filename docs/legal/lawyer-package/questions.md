@@ -54,9 +54,8 @@ disclaimer, a safeguarding arrangement, or a different product shape.
 ## Q3 — Platform fee and venue settlement
 
 **Facts.** A **SAR 5 per-joiner platform fee** is part of the player price
-(`apps/api/src/modules/matches/matches.service.ts` `calculatePricePerPlayer`,
-~line 1538 — the margin comes from the `platform_margin_sar` app setting, pinned
-by tests). Since December 2026 the fee is also shown to players **as its own
+(`apps/api/src/modules/matches/matches.service.ts` `calculatePricePerPlayer`
+— the margin comes from the `platform_margin_sar` app setting, pinned by tests). Since December 2026 the fee is also shown to players **as its own
 itemised line before payment** — "Platform fee" / "رسوم المنصة" on the host's
 pre-publish cost summary and on the payment sheet (staging app; the line reaches
 production with the next production release, not the deployed build today).
