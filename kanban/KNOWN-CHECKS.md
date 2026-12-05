@@ -9,3 +9,4 @@ Statuses: `open` (due not reached or not yet checked) · `ok` (checked, healthy 
 |---|---|---|---|---|---|---|
 | KC-1 | 2026-12-03 | Oracle bucket canary (ledger capture C-088cb2f6) | owner-only check: bucket probe per the capture | 2026-11-30 | owner | overdue as of 12-03 intake; owner-only — awaiting Abdullah |
 | KC-2 | 2026-12-05 | PR #348 squash `5eaa10d0` (P2-442/443 fee/series truth) | staging PWA serves the new footer: `:3000/ar/host` carries رسوم المنصة + Arabic plural forms; `:3000/en/host` carries "Platform fee"/"per week"; PWA restart healthy | 2026-12-06 | ok | run #254 live probe 02:0xZ: both locales 200 with the new strings; PWA Ready 221ms post-restart; merged-tree suite 5/5 |
+| KC-3 | 2026-12-05 | PR #350 squash `1164584e` (P2-441 live-margin) | staging serves the live-margin wiring: `/api/v1/settings/public` carries `platform_margin_sar`; PWA host chunk references it; API health 200 | 2026-12-06 | open | |
