@@ -13,6 +13,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { fetcher, setAuthToken, clearAuthToken } from '@/lib/fetcher';
 import { serverLogout, disarmLogoutRetryOnLogin } from '@/lib/sign-out';
 import { classifyError } from '@/lib/error-classify';
+import { TERMS_VERSION } from '@/lib/terms-version';
 import { clearAuthFlow, getAuthChannel, getAuthEmailDraft, getAuthPhoneDraft, setAuthChannel, setAuthEmailDraft, setAuthPhoneDraft } from '@/lib/auth-flow';
 import BlockedCard, { extractSuspendedUntil } from '@/components/auth/BlockedCard';
 import type { BlockedReason } from '@/components/auth/BlockedCard';
@@ -268,7 +269,7 @@ function VerifyContent() {
 
         if (channel === 'email') {
             verifyEmailOtp.mutate(
-                { email, otp: otp.join('') },
+                { email, otp: otp.join(''), termsVersion: TERMS_VERSION },
                 {
                     onSuccess,
                     onError: (err) => {
@@ -295,7 +296,7 @@ function VerifyContent() {
             return;
         }
         verifyOtp.mutate(
-            { phone, otp: otp.join('') },
+            { phone, otp: otp.join(''), termsVersion: TERMS_VERSION },
             {
                 onSuccess,
                 onError: (err) => {

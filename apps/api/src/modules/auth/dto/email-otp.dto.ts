@@ -1,4 +1,4 @@
-import { IsEmail, IsString, Length, IsIn, IsOptional, IsBoolean, MaxLength } from 'class-validator';
+import { IsEmail, IsString, Length, IsIn, IsOptional, IsBoolean, MaxLength, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class EmailSendOtpDto {
@@ -43,4 +43,15 @@ export class EmailVerifyOtpDto {
   @IsOptional()
   @IsBoolean()
   responseToken?: boolean;
+
+  /** D-20261206-01 (run #257): terms version shown on the login accept line
+   *  — stamps terms_accepted_at + terms_version on success (same contract
+   *  as the phone flow). Omitted = no stamp. */
+  @ApiPropertyOptional({ description: 'Terms version shown on the login accept line' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  // PR-Agent r1 (PR #354): reject whitespace-only versions at the door.
+  @Matches(/^\S+$/, { message: 'termsVersion must be visible characters (e.g. 2026-12).' })
+  termsVersion?: string;
 }

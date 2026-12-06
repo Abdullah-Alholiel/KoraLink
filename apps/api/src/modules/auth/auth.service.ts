@@ -201,6 +201,7 @@ export class AuthService {
     phone: string,
     code: string,
     surface?: 'player' | 'ops',
+    termsVersion?: string,
   ): Promise<{ token: string; isNewUser: boolean }> {
     // Run-#53: the ENTIRE check-and-consume sequence runs under the per-phone
     // verify lock. Compare + delete are now atomic w.r.t. concurrent verifies
@@ -283,6 +284,24 @@ export class AuthService {
     // Surface separation — the PWA never issues sessions for staff roles and
     // vice versa (hard product rule).
     assertSurfaceRole(surface, user.role);
+
+    // D-20261206-01 (run #257): signup consent record. The PWA shows the
+    // terms/privacy accept line on the login screen and passes the version it
+    // displayed; first sign-in stamps it, later sign-ins refresh it (latest
+    // acceptance wins). Absent/empty version = no stamp (never fabricate a
+    // legal record). PDPL pair: terms_accepted_at + terms_version (0063).
+    // PR-Agent r2 (PR #354) ACCEPTED residual: termsVersion is client-attested
+    // (the PWA bundle carries the displayed version). A server-side allowlist
+    // would drop stamps during the sequential app-deploy window on version
+    // bumps — the stamp self-heals on the user's next login, and abusing the
+    // field requires a valid OTP (an existing session) anyway, so the audit
+    // trail records what the client claimed, by design.
+    if (termsVersion && termsVersion.trim()) {
+      await this.db
+        .update(users)
+        .set(withTimestamp({ terms_accepted_at: new Date(), terms_version: termsVersion }))
+        .where(eq(users.id, user.id));
+    }
 
     const isNewUser = !user.full_name;
 
