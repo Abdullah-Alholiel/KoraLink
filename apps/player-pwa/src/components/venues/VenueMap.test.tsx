@@ -24,7 +24,8 @@ let tileErrorCb: (() => void) | null = null;
 
 function makeMarker(index: number) {
     return {
-        bindTooltip: vi.fn((name: string) => {
+        bindTooltip: vi.fn((content: string | { textContent?: string }) => {
+            const name = typeof content === 'string' ? content : (content.textContent ?? '');
             calls.push(`tooltip:${name}`);
         }),
         on: vi.fn((ev: string, cb: () => void) => {

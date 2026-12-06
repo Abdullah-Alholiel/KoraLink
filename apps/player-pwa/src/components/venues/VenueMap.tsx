@@ -112,7 +112,15 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
                         // (CircleMarkerOptions has no `keyboard` key in
                         // @types/leaflet; the default IS the behavior).
                     });
-                    marker.bindTooltip(venue.name, { direction: 'top', offset: [0, -10] });
+                    // PR-Agent r6 (PR #352): bindTooltip renders STRING
+                    // content via innerHTML — pass an HTMLElement whose
+                    // textContent carries the name (textContent assignment
+                    // NEVER parses markup, so a venue name can't smuggle
+                    // HTML into the tooltip; defense-in-depth — names are
+                    // admin-managed today).
+                    const tip = document.createElement('span');
+                    tip.textContent = venue.name;
+                    marker.bindTooltip(tip, { direction: 'top', offset: [0, -10] });
                     marker.on('click', () => onOpenVenueRef.current(venue.id));
                     marker.addTo(map);
                     markers.push(marker);
