@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState, Suspense } from 'react';
+import { useEffect, useMemo, useState, Suspense } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { classifyError, errorKey } from '@/lib/error-classify';
 import { Search, MapPin, Users, X, Heart, Loader2, Star } from 'lucide-react';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import dynamic from 'next/dynamic';
 import OfflineBanner from '@/components/layout/OfflineBanner';
 import SuggestionChips from '@/components/search/SuggestionChips';
 import { useSearchSuggestions } from '@/hooks/useSearchSuggestions';
@@ -22,7 +23,23 @@ import { isVenueOpenNow, venueTodayHours, formatVenueHoursWindow } from '@/lib/v
 import { useAppStore } from '@/store/useAppStore';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
+import VenueMapBoundary from '@/components/venues/VenueMapBoundary';
 import { firstVenueImage } from '@/lib/media-url';
+// P2-445 (run #256): venue-map browse. Leaflet touches window at import time
+// in ways SSR cannot satisfy — load client-only, rendered only on Map view.
+// PR-Agent r7 (PR #352): the chunk-load placeholder must not be blank — the
+// skeleton mirrors the list's loading language until Leaflet resolves.
+function VenueMapLoading() {
+    return (
+        <div className="mx-5 mb-6 h-[420px] rounded-2xl bg-gray-100 border border-gray-200 flex items-center justify-center animate-pulse">
+            <Loader2 className="w-6 h-6 text-gray-400 animate-spin" strokeWidth={1.5} />
+        </div>
+    );
+}
+const VenueMap = dynamic(
+    () => import('@/components/venues/VenueMap'),
+    { ssr: false, loading: () => <VenueMapLoading /> },
+);
 
 // Run #68 (P2-13 residual) removed the dead "Top Rated" pill when venues.rating
 // was all-zero with no write path. P1-55 (run #117) shipped booking-verified
@@ -56,7 +73,12 @@ function ClubsContent() {
     const [searchQuery, setSearchQuery] = useState('');
     const t = useTranslations();
     const isOnline = useOnlineStatus();
+    // P2-445 (run #256): List is the DEFAULT view — zero regression for the
+    // existing feed; Map is an opt-in toggle. Filter pills stay authoritative
+    // in BOTH views (pins pre-filter through the same filteredVenues pipe).
+    const [view, setView] = useState<'list' | 'map'>('list');
     const pathname = usePathname();
+    const router = useRouter();
     const locale = (pathname ?? '').split('/')[1] || 'en';
     // Search suggestions (2026-09-18): picking a city/neighborhood chip pins
     // `suggestedFilter` — the club list then shows ONLY venues in that
@@ -170,6 +192,35 @@ function ClubsContent() {
         });
     }
 
+    // P2-445 (run #256): map pins = the SAME filtered set, narrowed to
+    // coordinate-complete rows (lat/lng ride the venues SELECT since this
+    // run; older/foreign rows without a stored point are list-only).
+    // PR-Agent r1 IMPORTANT (PR #352): memoize on the PRIMITIVES that affect
+    // the filter — a fresh array identity per render tore the Leaflet map
+    // down on EVERY parent state change (search keystroke in Map view).
+    const mapPins = useMemo(
+        () =>
+            filteredVenues
+                .filter((v) => typeof v.lat === 'number' && typeof v.lng === 'number')
+                .map((v) => ({ id: v.id, name: v.name, lat: v.lat as number, lng: v.lng as number })),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- every input of the filter pipe is listed (PR-Agent r3: incl. the server-search term so pins provably track the list)
+        [venues, favIds, favIdsLoading, favIdsError, isHydrated, activeFilter, suggestedFilter, debouncedSearch],
+    );
+
+    // PR-Agent r1 MINOR (PR #352): pin taps use client-side routing — a full
+    // document reload discarded app state on every tap.
+    const openVenue = (id: string) => {
+        router.push(`/${locale}/clubs/${id}`);
+    };
+
+    // PR-Agent r8 (PR #352): the toggle must never lie — if the active
+    // filters leave zero coordinate-complete pins, Map cannot render
+    // anything, so the view resolves to List (button state then matches
+    // the grid actually on screen).
+    useEffect(() => {
+        if (view === 'map' && mapPins.length === 0) setView('list');
+    }, [view, mapPins.length]);
+
     const visibleSuggestions = filterSuggestions(suggestions, searchQuery);
 
     return (
@@ -183,6 +234,42 @@ function ClubsContent() {
                             {formatCount(filteredVenues.length, locale === 'ar' ? 'ar' : 'en')} {t('clubs.venues')}
                         </p>
                     )}
+                </div>
+                {/* P2-445 (run #256): List/Map view toggle. List is default;
+                    aria-pressed per the a11y lens (toggle semantics); PR-Agent
+                    r1 (PR #352): min-h-[44px] carries the real 44px target.
+                    Replaces the run-#17 dead MapPin button's INTENT with a
+                    working surface. */}
+                <div
+                    className="flex rounded-full border border-gray-200 bg-white p-1 flex-shrink-0"
+                    role="group"
+                    aria-label={t('clubs.viewToggle')}
+                >
+                    <button
+                        type="button"
+                        onClick={() => setView('list')}
+                        aria-pressed={view === 'list'}
+                        className={`px-4 py-1.5 min-h-[44px] rounded-full text-sm font-medium transition-all active:scale-95 ${
+                            view === 'list'
+                                ? 'bg-brand-black text-white'
+                                : 'text-gray-500'
+                        }`}
+                    >
+                        {t('clubs.list')}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setView('map')}
+                        aria-pressed={view === 'map'}
+                        className={`px-4 py-1.5 min-h-[44px] rounded-full text-sm font-medium transition-all active:scale-95 flex items-center gap-1.5 ${
+                            view === 'map'
+                                ? 'bg-brand-black text-white'
+                                : 'text-gray-500'
+                        }`}
+                    >
+                        <MapPin className="w-3.5 h-3.5" strokeWidth={2} />
+                        {t('clubs.map')}
+                    </button>
                 </div>
                 {/* P2-13 (run #17): decorative MapPin button removed — it had no
                     onClick/href (dead UI); the page already uses device coords
@@ -368,7 +455,20 @@ function ClubsContent() {
             )}
 
             {/* ── Populated ── */}
-            {!isLoading && !error && filteredVenues.length > 0 && (
+            {/* P2-445 (run #256): Map view renders the Leaflet canvas (client-
+                only dynamic import); zero coordinate-complete pins fall back
+                to the grid — never a blank map. Filter pills stay
+                authoritative in both views (pins = same filteredVenues pipe). */}
+            {!isLoading && !error && filteredVenues.length > 0 && view === 'map' && mapPins.length > 0 && (
+                // PR-Agent r5 (PR #352): a rejected Leaflet chunk load (flaky
+                // connection on first Map toggle) throws during render — the
+                // boundary degrades to the grid (view flips back to List so
+                // the toggle stays truthful) instead of crashing the route.
+                <VenueMapBoundary onChunkFail={() => setView('list')}>
+                    <VenueMap venues={mapPins} onOpenVenue={openVenue} />
+                </VenueMapBoundary>
+            )}
+            {!isLoading && !error && filteredVenues.length > 0 && !(view === 'map' && mapPins.length > 0) && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 px-5">
                     {filteredVenues.map((venue) => {
                         // P2-269: per-card photo URL (managed path → API
