@@ -80,7 +80,15 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
                     attribution:
                         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
                     maxZoom: 19,
-                }).addTo(map);
+                })
+                    // PR-Agent r3 (PR #352): offline / blocked tiles must never
+                    // leave a silent blank canvas — the first tile failure
+                    // surfaces the same hint overlay (offline = "what
+                    // happened + what to do next").
+                    .on('tileerror', () => {
+                        if (!cancelled) setFailed(true);
+                    })
+                    .addTo(map);
 
                 const markers: CircleMarker[] = [];
                 for (const venue of pins) {
@@ -90,6 +98,12 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
                         weight: 2,
                         fillColor: '#2d5c3e', // brand-green-light
                         fillOpacity: 0.9,
+                        // PR-Agent r3 (PR #352) keyboard-operability note:
+                        // Leaflet Paths DEFAULT to keyboard:true — pins are
+                        // tabbable and Enter/Space fires click (Leaflet
+                        // Keyboard handler), so no explicit option is needed
+                        // (CircleMarkerOptions has no `keyboard` key in
+                        // @types/leaflet; the default IS the behavior).
                     });
                     marker.bindTooltip(venue.name, { direction: 'top', offset: [0, -10] });
                     marker.on('click', () => onOpenVenueRef.current(venue.id));

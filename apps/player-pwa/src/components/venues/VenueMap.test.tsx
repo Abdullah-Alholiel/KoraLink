@@ -19,6 +19,8 @@ const calls: string[] = [];
 const markerClicks: Array<() => void> = [];
 let markers: Array<ReturnType<typeof makeMarker>> = [];
 let failMapInit = false;
+// r3 pin: capture the tile layer's 'tileerror' handler so tests can fire it.
+let tileErrorCb: (() => void) | null = null;
 
 function makeMarker(index: number) {
     return {
@@ -54,7 +56,13 @@ vi.mock('leaflet', () => ({
         }),
         tileLayer: vi.fn((url: string, opts: { attribution?: string }) => {
             calls.push(`tiles:${url}|attribution-osm:${String(opts?.attribution ?? '').includes('OpenStreetMap')}`);
-            return { addTo: vi.fn() };
+            return {
+                on: vi.fn((ev: string, cb: () => void) => {
+                    if (ev === 'tileerror') tileErrorCb = cb;
+                    return { addTo: vi.fn() };
+                }),
+                addTo: vi.fn(),
+            };
         }),
         circleMarker: vi.fn((latlng: number[]) => {
             const m = makeMarker(markers.length);
@@ -83,6 +91,7 @@ describe('VenueMap (P2-445)', () => {
         markers = [];
         markerClicks.length = 0;
         failMapInit = false;
+        tileErrorCb = null;
         vi.clearAllMocks();
     });
 
@@ -137,5 +146,13 @@ describe('VenueMap (P2-445)', () => {
         await waitFor(() =>
             expect(screen.getByText(/map could not load/i)).toBeInTheDocument(),
         );
+    });
+
+    it('tile failure (offline/blocked OSM) surfaces the same hint overlay', async () => {
+        renderMap([{ id: 'v1', name: 'A', lat: 24.7, lng: 46.6 }]);
+        await waitFor(() => expect(calls.some((c) => c === 'map-created')).toBe(true));
+        expect(tileErrorCb).toBeTruthy();
+        tileErrorCb!();
+        expect(await screen.findByText(/map could not load/i)).toBeInTheDocument();
     });
 });

@@ -193,8 +193,8 @@ function ClubsContent() {
             filteredVenues
                 .filter((v) => typeof v.lat === 'number' && typeof v.lng === 'number')
                 .map((v) => ({ id: v.id, name: v.name, lat: v.lat as number, lng: v.lng as number })),
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- filteredVenues derives from these exact inputs
-        [venues, favIds, favIdsLoading, favIdsError, isHydrated, activeFilter, suggestedFilter],
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- every input of the filter pipe is listed (PR-Agent r3: incl. the server-search term so pins provably track the list)
+        [venues, favIds, favIdsLoading, favIdsError, isHydrated, activeFilter, suggestedFilter, debouncedSearch],
     );
 
     // PR-Agent r1 MINOR (PR #352): pin taps use client-side routing — a full
