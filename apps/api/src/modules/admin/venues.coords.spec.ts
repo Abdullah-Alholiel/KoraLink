@@ -59,6 +59,11 @@ describe('P2-448: admin venue coords (run #257)', () => {
     expect(setArg!.location).toBeDefined();
     expect(setArg!.location).not.toBeNull();
     expect((setArg!.location as { constructor?: { name?: string } }).constructor?.name).toBe('SQL');
+    // PR-Agent r1 (PR #353) insurance pin: the coords fields must NEVER leak
+    // into .set() as column keys (venues has no lat/lng columns — a leak
+    // would 500 with 42703). The update loop only ever copies closed_day_*.
+    expect(setArg!.lat).toBeUndefined();
+    expect(setArg!.lng).toBeUndefined();
     // withTimestamp still stamps the row.
     expect(setArg!.updated_at).toBeInstanceOf(Date);
     expect(audit.log).toHaveBeenCalledTimes(1);

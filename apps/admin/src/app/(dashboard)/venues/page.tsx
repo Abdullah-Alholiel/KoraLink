@@ -172,12 +172,12 @@ export default function VenuesPage() {
           { key: 'city', header: t('thCity'), value: (v: AdminVenue) => v.city },
           {
             key: 'lat',
-            header: t('thCoords'),
+            header: t('csvLat'),
             value: (v: AdminVenue) => (v.lat != null ? String(v.lat) : ''),
           },
           {
             key: 'lng',
-            header: t('thCoords'),
+            header: t('csvLng'),
             value: (v: AdminVenue) => (v.lng != null ? String(v.lng) : ''),
           },
           { key: 'owner', header: t('thOwner'), value: (v: AdminVenue) => v.owner_name ?? '' },

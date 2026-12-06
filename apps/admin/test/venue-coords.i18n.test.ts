@@ -32,6 +32,8 @@ describe('P2-448 venue coords i18n parity (EN+AR)', () => {
     ['hq', 'coordsMissing'],
     ['hq', 'filterByCoords'],
     ['hq', 'coordsAll'],
+    ['hq', 'csvLat'],
+    ['hq', 'csvLng'],
     ['venueDetail', 'coords'],
     ['venueDetail', 'coordsMissingBadge'],
   ];

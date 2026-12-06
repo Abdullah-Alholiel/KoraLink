@@ -898,7 +898,9 @@
     "thCoords": "Coordinates",
     "coordsMissing": "No pin set",
     "filterByCoords": "Filter by map pin",
-    "coordsAll": "All pins"
+    "coordsAll": "All pins",
+    "csvLat": "Latitude",
+    "csvLng": "Longitude"
   },
   "list": {
     "sortLabel": "Sort",

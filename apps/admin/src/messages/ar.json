@@ -898,7 +898,9 @@
     "thCoords": "الإحداثيات",
     "coordsMissing": "بدون دبوس",
     "filterByCoords": "تصفية حسب دبوس الخريطة",
-    "coordsAll": "كل الدبابيس"
+    "coordsAll": "كل الدبابيس",
+    "csvLat": "خط العرض",
+    "csvLng": "خط الطول"
   },
   "list": {
     "sortLabel": "الترتيب",
