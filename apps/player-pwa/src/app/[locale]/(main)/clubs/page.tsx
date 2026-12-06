@@ -23,6 +23,7 @@ import { isVenueOpenNow, venueTodayHours, formatVenueHoursWindow } from '@/lib/v
 import { useAppStore } from '@/store/useAppStore';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
+import VenueMapBoundary from '@/components/venues/VenueMapBoundary';
 import { firstVenueImage } from '@/lib/media-url';
 // P2-445 (run #256): venue-map browse. Leaflet touches window at import time
 // in ways SSR cannot satisfy — load client-only, rendered only on Map view.
@@ -442,7 +443,13 @@ function ClubsContent() {
                 to the grid — never a blank map. Filter pills stay
                 authoritative in both views (pins = same filteredVenues pipe). */}
             {!isLoading && !error && filteredVenues.length > 0 && view === 'map' && mapPins.length > 0 && (
-                <VenueMap venues={mapPins} onOpenVenue={openVenue} />
+                // PR-Agent r5 (PR #352): a rejected Leaflet chunk load (flaky
+                // connection on first Map toggle) throws during render — the
+                // boundary degrades to the grid (view flips back to List so
+                // the toggle stays truthful) instead of crashing the route.
+                <VenueMapBoundary onChunkFail={() => setView('list')}>
+                    <VenueMap venues={mapPins} onOpenVenue={openVenue} />
+                </VenueMapBoundary>
             )}
             {!isLoading && !error && filteredVenues.length > 0 && !(view === 'map' && mapPins.length > 0) && (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 px-5">
