@@ -105,6 +105,7 @@ export class AuthController {
       dto.phone,
       dto.code,
       dto.surface,
+      dto.termsVersion,
     );
 
     // P1-72 (run #188) + sameSite independence (PR #216 r2): the `secure`

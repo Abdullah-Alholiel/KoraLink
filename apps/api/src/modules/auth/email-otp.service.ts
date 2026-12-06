@@ -150,6 +150,7 @@ export class EmailOtpService {
     email: string,
     code: string,
     surface?: 'player' | 'ops',
+    termsVersion?: string,
   ): Promise<{ token: string; isNewUser: boolean }> {
     const key = OTP_KEY(email);
 
@@ -263,6 +264,17 @@ export class EmailOtpService {
       await this.db
         .update(users)
         .set(withTimestamp({ email_verified_at: new Date() }))
+        .where(eq(users.id, user.id));
+    }
+
+    // D-20261206-01 (run #257): consent record — same contract as the phone
+    // flow (stamp only when the PWA passed the displayed version; refresh on
+    // every later login). Sits with the email_verified_at write, outside the
+    // verify lock.
+    if (termsVersion) {
+      await this.db
+        .update(users)
+        .set(withTimestamp({ terms_accepted_at: new Date(), terms_version: termsVersion }))
         .where(eq(users.id, user.id));
     }
 

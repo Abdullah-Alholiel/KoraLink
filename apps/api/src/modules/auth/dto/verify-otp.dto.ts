@@ -1,4 +1,4 @@
-import { IsPhoneNumber, IsString, Length, IsIn, IsOptional, IsBoolean } from 'class-validator';
+import { IsPhoneNumber, IsString, Length, IsIn, IsOptional, IsBoolean, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class VerifyOtpDto {
@@ -28,4 +28,14 @@ export class VerifyOtpDto {
   @IsOptional()
   @IsBoolean()
   responseToken?: boolean;
+
+  /** D-20261206-01 (run #257): the terms version the login screen displayed
+   *  (e.g. "2026-12"). Sent ONLY when the user saw the accept line; the API
+   *  stamps terms_accepted_at + terms_version on success. Omitted = no
+   *  stamp (dev-login and non-PWA clients never fabricate consent). */
+  @ApiPropertyOptional({ description: 'Terms version shown on the login accept line' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  termsVersion?: string;
 }

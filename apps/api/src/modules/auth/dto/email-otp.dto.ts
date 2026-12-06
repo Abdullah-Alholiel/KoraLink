@@ -43,4 +43,13 @@ export class EmailVerifyOtpDto {
   @IsOptional()
   @IsBoolean()
   responseToken?: boolean;
+
+  /** D-20261206-01 (run #257): terms version shown on the login accept line
+   *  — stamps terms_accepted_at + terms_version on success (same contract
+   *  as the phone flow). Omitted = no stamp. */
+  @ApiPropertyOptional({ description: 'Terms version shown on the login accept line' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  termsVersion?: string;
 }

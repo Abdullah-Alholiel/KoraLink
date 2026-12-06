@@ -271,6 +271,13 @@ export const users = pgTable('users', {
   // PDPL: the 30-day purge anonymizer nulls email + email_verified_at.
   email: varchar('email', { length: 255 }),
   email_verified_at: timestamp('email_verified_at', { withTimezone: true }),
+  // D-20261206-01 (run #257): signup consent record — set on first sign-in
+  // after the login page's terms/privacy accept line; migration 0063.
+  // NULL = not yet recorded (backfill deliberately omitted: a fabricated
+  // consent timestamp would be a false legal record). Updated on every
+  // subsequent login (latest acceptance wins).
+  terms_accepted_at: timestamp('terms_accepted_at', { withTimezone: true }),
+  terms_version: varchar('terms_version', { length: 20 }),
   email_muted: boolean('email_muted').notNull().default(false),
   verification_status: verificationStatusEnum('verification_status')
     .notNull()

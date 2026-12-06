@@ -102,6 +102,7 @@ export class EmailAuthController {
       email,
       dto.code,
       dto.surface,
+      dto.termsVersion,
     );
 
     // P1-72 (run #188) + PR #216 r2 — shared derivation (cookie-options.ts):
