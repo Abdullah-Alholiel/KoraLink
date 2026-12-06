@@ -59,6 +59,10 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
     useEffect(() => {
         let cancelled = false;
         const pins = venuesRef.current;
+        // PR-Agent r2 (PR #352): reset each run — a transient failure must not
+        // wedge the map forever; the container below stays MOUNTED (the notice
+        // overlays it), so a later pin-set change can retry the init.
+        setFailed(false);
 
         (async () => {
             try {
@@ -115,26 +119,28 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
         };
     }, [venueKey]);
 
-    if (failed) {
-        return (
-            <div
-                role="status"
-                className="mx-5 mb-6 rounded-2xl bg-gray-50 border border-gray-200 px-4 py-6 flex flex-col items-center gap-2"
-            >
-                <MapPin className="w-6 h-6 text-gray-400" strokeWidth={1.5} />
-                <p className="text-sm text-gray-500 text-center max-w-[240px]">
-                    {t('mapUnavailable')}
-                </p>
-            </div>
-        );
-    }
-
+    // The container NEVER unmounts (PR-Agent r2, PR #352): the failure notice
+    // overlays it, so a later venueKey change can re-run init against a
+    // full-size container (Leaflet must never init into a display:none box).
     return (
-        <div
-            ref={containerRef}
-            data-testid="venue-map"
-            className="mx-5 mb-6 h-[420px] rounded-2xl overflow-hidden border border-gray-200 bg-gray-100 z-0"
-            aria-label={t('mapView')}
-        />
+        <div className="relative mx-5 mb-6">
+            {failed && (
+                <div
+                    role="status"
+                    className="absolute inset-0 z-[10] rounded-2xl bg-gray-50 border border-gray-200 px-4 py-6 flex flex-col items-center justify-center gap-2"
+                >
+                    <MapPin className="w-6 h-6 text-gray-400" strokeWidth={1.5} />
+                    <p className="text-sm text-gray-500 text-center max-w-[240px]">
+                        {t('mapUnavailable')}
+                    </p>
+                </div>
+            )}
+            <div
+                ref={containerRef}
+                data-testid="venue-map"
+                className="h-[420px] rounded-2xl overflow-hidden border border-gray-200 bg-gray-100 z-0"
+                aria-label={t('mapView')}
+            />
+        </div>
     );
 }
