@@ -148,10 +148,15 @@ describe('VenueMap (P2-445)', () => {
         );
     });
 
-    it('tile failure (offline/blocked OSM) surfaces the same hint overlay', async () => {
+    it('tile failure (offline/blocked OSM) surfaces the hint after a tile CLUSTER, not one blip', async () => {
         renderMap([{ id: 'v1', name: 'A', lat: 24.7, lng: 46.6 }]);
         await waitFor(() => expect(calls.some((c) => c === 'map-created')).toBe(true));
         expect(tileErrorCb).toBeTruthy();
+        // r4: one or two transient tile 404s must NOT mask a working map.
+        tileErrorCb!();
+        tileErrorCb!();
+        expect(screen.queryByText(/map could not load/i)).not.toBeInTheDocument();
+        // Three failures = the layer is effectively down → hint appears.
         tileErrorCb!();
         expect(await screen.findByText(/map could not load/i)).toBeInTheDocument();
     });

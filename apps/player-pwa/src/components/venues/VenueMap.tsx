@@ -63,6 +63,11 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
         // wedge the map forever; the container below stays MOUNTED (the notice
         // overlays it), so a later pin-set change can retry the init.
         setFailed(false);
+        // PR-Agent r4 (PR #352): tileerror fires PER TILE — a single transient
+        // 404 must not mask a healthy map. Only a cluster (≥3 failed tile
+        // requests = the layer is effectively down at this viewport) shows
+        // the hint overlay.
+        let tileErrors = 0;
 
         (async () => {
             try {
@@ -86,7 +91,9 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
                     // surfaces the same hint overlay (offline = "what
                     // happened + what to do next").
                     .on('tileerror', () => {
-                        if (!cancelled) setFailed(true);
+                        if (cancelled) return;
+                        tileErrors += 1;
+                        if (tileErrors >= 3) setFailed(true);
                     })
                     .addTo(map);
 
