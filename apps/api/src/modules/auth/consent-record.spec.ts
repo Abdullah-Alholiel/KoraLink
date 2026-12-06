@@ -14,26 +14,6 @@ import { validate } from 'class-validator';
  *  - the email path mirrors the contract (same DTO shape).
  */
 
-function makeDb() {
-  const set = jest.fn((arg: Record<string, unknown>) => ({
-    where: () => ({ returning: () => Promise.resolve([{ id: 'u-1' }]) }),
-    captured: arg,
-  }));
-  let captured: Record<string, unknown> | undefined;
-  const svc = {
-    db: {
-      update: () => ({
-        set: (arg: Record<string, unknown>) => {
-          captured = arg;
-          return { where: () => Promise.resolve() };
-        },
-      }),
-    } as never,
-    getCaptured: () => captured,
-  };
-  return svc;
-}
-
 describe('D-20261206-01: consent record (run #257)', () => {
   it('VerifyOtpDto accepts a bounded termsVersion', async () => {
     const dto = plainToInstance(VerifyOtpDto, {

@@ -271,6 +271,12 @@ export class EmailOtpService {
     // flow (stamp only when the PWA passed the displayed version; refresh on
     // every later login). Sits with the email_verified_at write, outside the
     // verify lock.
+    // PR-Agent r2 (PR #354) ACCEPTED residual: termsVersion is client-attested
+    // (the PWA bundle carries the displayed version). A server-side allowlist
+    // would drop stamps during the sequential app-deploy window on version
+    // bumps — the stamp self-heals on the user's next login, and abusing the
+    // field requires a valid OTP (an existing session) anyway, so the audit
+    // trail records what the client claimed, by design.
     if (termsVersion && termsVersion.trim()) {
       await this.db
         .update(users)
