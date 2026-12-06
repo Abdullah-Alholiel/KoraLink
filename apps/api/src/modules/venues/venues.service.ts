@@ -129,6 +129,10 @@ export interface NearbyVenueRow {
   // — migration 0057 jsonb NOT NULL DEFAULT '[]'; consumed by the PWA as
   // card/hero cover images with letter-avatar/stadium fallbacks.
   images: unknown;
+  // P2-445 (run #256): venue-map browse — real coords per row (ST_Y/ST_X of
+  // venues.location). NULL when the venue has no stored point.
+  lat: number | null;
+  lng: number | null;
 }
 
 type DB = PostgresJsDatabase<typeof schema>;
@@ -202,6 +206,12 @@ export class VenuesService {
         : sql`${hasCoords ? sql`distance_m ASC,` : sql``}
         v.name ASC`;
 
+    // P2-445 (run #256): venue-map browse — every list row carries its real
+    // coords (ST_Y/ST_X of venues.location) so the PWA map pins render from
+    // the list payload without a second fetch. Additive keys; NULL when the
+    // venue has no stored point (venues.location is nullable geography).
+    // NOTE: no // comments INSIDE the sql`` text — postgres.js fragment
+    // gluing mangles them (probed live, syntax error at "(").
     const rows = await this.db.execute(sql`
       SELECT
         v.id,
@@ -221,7 +231,9 @@ export class VenuesService {
         v.closed_day_4, v.closed_day_5, v.closed_day_6,
         v.rating_avg::float8 AS rating_avg,
         v.rating_count::int AS rating_count,
-        v.images
+        v.images,
+        ST_Y(v.location::geometry) AS lat,
+        ST_X(v.location::geometry) AS lng
       FROM venues v
       LEFT JOIN users u ON u.id = v.owner_id
       LEFT JOIN pitches p ON p.venue_id = v.id
