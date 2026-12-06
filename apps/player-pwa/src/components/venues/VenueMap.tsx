@@ -46,10 +46,19 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
     // map-creating effect stays dependent on the pin DATA only.
     const onOpenVenueRef = useRef(onOpenVenue);
     onOpenVenueRef.current = onOpenVenue;
+    // PR-Agent r1 IMPORTANT (PR #352): the parent memoizes the pins array on
+    // its filter inputs, but a background refetch can still hand us a NEW
+    // array with IDENTICAL content — an identity-keyed effect would tear the
+    // map down and reset zoom/pan for nothing. Key the lifecycle on the pin
+    // CONTENT (ids+coords) instead; the effect reads the latest array via ref.
+    const venuesRef = useRef(venues);
+    venuesRef.current = venues;
+    const venueKey = venues.map((v) => `${v.id}:${v.lat},${v.lng}`).join('|');
     const [failed, setFailed] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
+        const pins = venuesRef.current;
 
         (async () => {
             try {
@@ -70,7 +79,7 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
                 }).addTo(map);
 
                 const markers: CircleMarker[] = [];
-                for (const venue of venues) {
+                for (const venue of pins) {
                     const marker = L.circleMarker([venue.lat, venue.lng], {
                         radius: 9,
                         color: '#254132', // brand-green
@@ -104,7 +113,7 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
             mapRef.current?.remove();
             mapRef.current = null;
         };
-    }, [venues]);
+    }, [venueKey]);
 
     if (failed) {
         return (

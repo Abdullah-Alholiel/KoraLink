@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, Suspense } from 'react';
+import { useEffect, useMemo, useState, Suspense } from 'react';
 import Link from 'next/link';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { classifyError, errorKey } from '@/lib/error-classify';
 import { Search, MapPin, Users, X, Heart, Loader2, Star } from 'lucide-react';
@@ -68,6 +68,7 @@ function ClubsContent() {
     // in BOTH views (pins pre-filter through the same filteredVenues pipe).
     const [view, setView] = useState<'list' | 'map'>('list');
     const pathname = usePathname();
+    const router = useRouter();
     const locale = (pathname ?? '').split('/')[1] || 'en';
     // Search suggestions (2026-09-18): picking a city/neighborhood chip pins
     // `suggestedFilter` — the club list then shows ONLY venues in that
@@ -184,12 +185,22 @@ function ClubsContent() {
     // P2-445 (run #256): map pins = the SAME filtered set, narrowed to
     // coordinate-complete rows (lat/lng ride the venues SELECT since this
     // run; older/foreign rows without a stored point are list-only).
-    const mapPins = filteredVenues
-        .filter((v) => typeof v.lat === 'number' && typeof v.lng === 'number')
-        .map((v) => ({ id: v.id, name: v.name, lat: v.lat as number, lng: v.lng as number }));
+    // PR-Agent r1 IMPORTANT (PR #352): memoize on the PRIMITIVES that affect
+    // the filter — a fresh array identity per render tore the Leaflet map
+    // down on EVERY parent state change (search keystroke in Map view).
+    const mapPins = useMemo(
+        () =>
+            filteredVenues
+                .filter((v) => typeof v.lat === 'number' && typeof v.lng === 'number')
+                .map((v) => ({ id: v.id, name: v.name, lat: v.lat as number, lng: v.lng as number })),
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- filteredVenues derives from these exact inputs
+        [venues, favIds, favIdsLoading, favIdsError, isHydrated, activeFilter, suggestedFilter],
+    );
 
+    // PR-Agent r1 MINOR (PR #352): pin taps use client-side routing — a full
+    // document reload discarded app state on every tap.
     const openVenue = (id: string) => {
-        window.location.assign(`/${locale}/clubs/${id}`);
+        router.push(`/${locale}/clubs/${id}`);
     };
 
     const visibleSuggestions = filterSuggestions(suggestions, searchQuery);
@@ -207,9 +218,10 @@ function ClubsContent() {
                     )}
                 </div>
                 {/* P2-445 (run #256): List/Map view toggle. List is default;
-                    aria-pressed per the a11y lens (toggle semantics), 44px
-                    targets via py-2.5 + min-h. Replaces the run-#17 dead
-                    MapPin button's INTENT with a working surface. */}
+                    aria-pressed per the a11y lens (toggle semantics); PR-Agent
+                    r1 (PR #352): min-h-[44px] carries the real 44px target.
+                    Replaces the run-#17 dead MapPin button's INTENT with a
+                    working surface. */}
                 <div
                     className="flex rounded-full border border-gray-200 bg-white p-1 flex-shrink-0"
                     role="group"
@@ -219,7 +231,7 @@ function ClubsContent() {
                         type="button"
                         onClick={() => setView('list')}
                         aria-pressed={view === 'list'}
-                        className={`px-4 py-1.5 min-h-[36px] rounded-full text-sm font-medium transition-all active:scale-95 ${
+                        className={`px-4 py-1.5 min-h-[44px] rounded-full text-sm font-medium transition-all active:scale-95 ${
                             view === 'list'
                                 ? 'bg-brand-black text-white'
                                 : 'text-gray-500'
@@ -231,7 +243,7 @@ function ClubsContent() {
                         type="button"
                         onClick={() => setView('map')}
                         aria-pressed={view === 'map'}
-                        className={`px-4 py-1.5 min-h-[36px] rounded-full text-sm font-medium transition-all active:scale-95 flex items-center gap-1.5 ${
+                        className={`px-4 py-1.5 min-h-[44px] rounded-full text-sm font-medium transition-all active:scale-95 flex items-center gap-1.5 ${
                             view === 'map'
                                 ? 'bg-brand-black text-white'
                                 : 'text-gray-500'
