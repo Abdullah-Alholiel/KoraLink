@@ -379,7 +379,12 @@ export class VenuesService {
     return rows.map((r) => r.venue_id);
   }
 
-  /** Full venue rows for the user's favorites, newest-first, findNearby shape. */
+  /**
+ * Full venue rows for the user's favorites, newest-first. Column contract:
+ * mirrors the findNearby row (P2-173 rating aggregates + P2-445 lat/lng
+ * included) so favorite cards reuse the same adapter path — keep this list
+ * in sync when findNearby's SELECT grows.
+ */
   async listFavoriteVenues(userId: string) {
     const res = await this.db.execute(sql`
       SELECT
@@ -398,7 +403,11 @@ export class VenuesService {
         v.close_hour::int,
         v.closed_day_0, v.closed_day_1, v.closed_day_2, v.closed_day_3,
         v.closed_day_4, v.closed_day_5, v.closed_day_6,
-        v.images
+        v.images,
+        v.rating_avg::float8 AS rating_avg,
+        v.rating_count::int AS rating_count,
+        ST_Y(v.location::geometry) AS lat,
+        ST_X(v.location::geometry) AS lng
       FROM venue_favorites vf
       INNER JOIN venues v ON v.id = vf.venue_id
       LEFT JOIN users u ON u.id = v.owner_id

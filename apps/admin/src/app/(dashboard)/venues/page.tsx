@@ -44,6 +44,8 @@ export default function VenuesPage() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('all');
+  // P2-448: 'missing' lists venues with no map pin (invisible to geo queries).
+  const [coords, setCoords] = useState<'all' | 'missing'>('all');
   const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [transferring, setTransferring] = useState<AdminVenue | null>(null);
@@ -55,6 +57,7 @@ export default function VenuesPage() {
   const qs = new URLSearchParams({ page: String(page), perPage: '20' });
   if (search) qs.set('search', search);
   if (status !== 'all') qs.set('status', status);
+  if (coords !== 'all') qs.set('coords', coords);
 
   const { data, loading, error, reload, live, stale } = useLiveAdminData<VenuesResponse>(`/admin/venues?${qs.toString()}`);
 
@@ -135,6 +138,21 @@ export default function VenuesPage() {
       role: 'detail',
       render: (v) => v.owner_name ?? '—',
     },
+    {
+      key: 'coords',
+      header: t('thCoords'),
+      role: 'detail',
+      render: (v) =>
+        v.lat != null && v.lng != null ? (
+          <span dir="ltr" className="tabular-nums">
+            {Number(v.lat).toFixed(4)}, {Number(v.lng).toFixed(4)}
+          </span>
+        ) : (
+          <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+            {t('coordsMissing')}
+          </span>
+        ),
+    },
   ];
 
   // P2-147 semantics on this page too (run #243): export the FULL filtered set
@@ -152,6 +170,16 @@ export default function VenuesPage() {
           { key: 'venue', header: t('thVenue'), value: (v: AdminVenue) => v.name },
           { key: 'address', header: t('thAddress'), value: (v: AdminVenue) => v.address },
           { key: 'city', header: t('thCity'), value: (v: AdminVenue) => v.city },
+          {
+            key: 'lat',
+            header: t('thCoords'),
+            value: (v: AdminVenue) => (v.lat != null ? String(v.lat) : ''),
+          },
+          {
+            key: 'lng',
+            header: t('thCoords'),
+            value: (v: AdminVenue) => (v.lng != null ? String(v.lng) : ''),
+          },
           { key: 'owner', header: t('thOwner'), value: (v: AdminVenue) => v.owner_name ?? '' },
           {
             key: 'pitches',
@@ -218,6 +246,19 @@ export default function VenuesPage() {
           <option value="approved">{ts('approved')}</option>
           <option value="pending">{ts('pending')}</option>
           <option value="rejected">{ts('rejected')}</option>
+        </select>
+
+        <select
+          aria-label={t('filterByCoords')}
+          value={coords}
+          onChange={(e) => {
+            setCoords(e.target.value === 'missing' ? 'missing' : 'all');
+            setPage(1);
+          }}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        >
+          <option value="all">{t('coordsAll')}</option>
+          <option value="missing">{t('coordsMissing')}</option>
         </select>
 
         <button
