@@ -37,6 +37,12 @@ export interface VenueApi {
   // NULL DEFAULT '[]' (migration 0057); render via lib/media-url helpers
   // with letter-avatar fallback. Optional keeps stub VenueApi objects valid.
   images?: string[];
+  // P2-445 (run #256): venue-map browse — real coords from the venues SELECT
+  // (ST_Y/ST_X of venues.location; ADDITIVE API keys since run #256). Optional
+  // keeps stub VenueApi objects valid; NULL = venue has no stored point
+  // (list-only — filtered out of map pins).
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface PitchApi {

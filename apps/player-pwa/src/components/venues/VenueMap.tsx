@@ -1,0 +1,131 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { MapPin } from 'lucide-react';
+import type { Map as LeafletMap, CircleMarker } from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+
+export interface VenueMapPin {
+    id: string;
+    name: string;
+    lat: number;
+    lng: number;
+}
+
+interface VenueMapProps {
+    venues: VenueMapPin[];
+    onOpenVenue: (id: string) => void;
+}
+
+/**
+ * P2-445 (run #256): venue-map browse — the Clubs screen "Map" view.
+ *
+ * Imperative Leaflet (no react-leaflet): one canvas, one effect, no reconciler
+ * layer. The page dynamic-imports this component with `ssr: false`, so
+ * `window` is guaranteed at mount. Design-lens notes:
+ * - OSM raster tiles + the mandatory attribution (OSM license requirement;
+ *   CSP img-src pins the exact tile host — see next.config.mjs / tripwire).
+ * - Brand-green circle markers (no custom icon assets to ship); tooltip
+ *   carries the venue name (RTL-safe — Leaflet tooltips are direction-aware
+ *   via CSS, and our labels are plain text).
+ * - Marker tap navigates to the venue page — the SAME destination contract as
+ *   the list cards (onOpenVenue comes from the page so locale handling stays
+ *   in one place).
+ * - fitBounds frames the whole result set (Riyadh cluster + a Jeddah outlier
+ *   both land in frame); empty pin list falls back to Riyadh city view.
+ * - Tile/init failure renders an inline notice (what happened + what to do
+ *   next) and deliberately does NOT fire Sentry — the map is an enhancement
+ *   over the list, not the critical path (documented in 00-retro-gates.md).
+ */
+export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
+    const t = useTranslations('clubs');
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const mapRef = useRef<LeafletMap | null>(null);
+    // Callback identity changes every parent render — keep it in a ref so the
+    // map-creating effect stays dependent on the pin DATA only.
+    const onOpenVenueRef = useRef(onOpenVenue);
+    onOpenVenueRef.current = onOpenVenue;
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+
+        (async () => {
+            try {
+                const L = (await import('leaflet')).default;
+                if (cancelled || !containerRef.current || mapRef.current) return;
+
+                const map = L.map(containerRef.current, {
+                    attributionControl: true,
+                    zoomControl: true,
+                });
+                mapRef.current = map;
+
+                L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    // OSM license: visible attribution is REQUIRED — never drop.
+                    attribution:
+                        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                    maxZoom: 19,
+                }).addTo(map);
+
+                const markers: CircleMarker[] = [];
+                for (const venue of venues) {
+                    const marker = L.circleMarker([venue.lat, venue.lng], {
+                        radius: 9,
+                        color: '#254132', // brand-green
+                        weight: 2,
+                        fillColor: '#2d5c3e', // brand-green-light
+                        fillOpacity: 0.9,
+                    });
+                    marker.bindTooltip(venue.name, { direction: 'top', offset: [0, -10] });
+                    marker.on('click', () => onOpenVenueRef.current(venue.id));
+                    marker.addTo(map);
+                    markers.push(marker);
+                }
+
+                if (markers.length > 0) {
+                    map.fitBounds(
+                        L.latLngBounds(markers.map((m) => m.getLatLng())),
+                        { padding: [32, 32], maxZoom: 14 },
+                    );
+                } else {
+                    // No pins in this result set: frame Riyadh (the seeded
+                    // cluster) so the user sees a usable canvas either way.
+                    map.setView([24.7136, 46.6753], 11);
+                }
+            } catch {
+                if (!cancelled) setFailed(true);
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+            mapRef.current?.remove();
+            mapRef.current = null;
+        };
+    }, [venues]);
+
+    if (failed) {
+        return (
+            <div
+                role="status"
+                className="mx-5 mb-6 rounded-2xl bg-gray-50 border border-gray-200 px-4 py-6 flex flex-col items-center gap-2"
+            >
+                <MapPin className="w-6 h-6 text-gray-400" strokeWidth={1.5} />
+                <p className="text-sm text-gray-500 text-center max-w-[240px]">
+                    {t('mapUnavailable')}
+                </p>
+            </div>
+        );
+    }
+
+    return (
+        <div
+            ref={containerRef}
+            data-testid="venue-map"
+            className="mx-5 mb-6 h-[420px] rounded-2xl overflow-hidden border border-gray-200 bg-gray-100 z-0"
+            aria-label={t('mapView')}
+        />
+    );
+}
