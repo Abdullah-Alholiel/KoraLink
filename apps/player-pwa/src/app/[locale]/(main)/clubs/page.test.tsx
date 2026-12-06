@@ -13,7 +13,7 @@
  * copy carrying only (2); flagged by PR-Agent on PR #31 and re-united here.)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '@/messages/en.json';
@@ -399,12 +399,17 @@ describe('Clubs page — venue map toggle (P2-445, run #256)', () => {
         expect(screen.queryByRole('heading', { level: 3, name: 'Geo Club' })).not.toBeInTheDocument();
     });
 
-    it('zero coordinate-complete pins: Map falls back to the grid (never a blank canvas)', () => {
+    it('zero coordinate-complete pins: Map falls back to the grid (never a blank canvas)', async () => {
         venueFixture = [venue({ id: 'v-only', name: 'No Geo Only', lat: null, lng: null })];
         renderClubs();
         fireEvent.click(screen.getByRole('button', { name: /Map/ }));
         expect(screen.queryByTestId('venue-map-stub')).not.toBeInTheDocument();
         expect(screen.getByRole('heading', { level: 3, name: 'No Geo Only' })).toBeInTheDocument();
+        // r8: the toggle resolves honestly — Map cannot render anything, so
+        // the pressed state returns to List (no "Map selected, list shown" lie).
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: /Map/ })).toHaveAttribute('aria-pressed', 'false'),
+        );
     });
 
     it('view state persists across a non-filtering pill change (map stays map)', async () => {

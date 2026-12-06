@@ -213,6 +213,14 @@ function ClubsContent() {
         router.push(`/${locale}/clubs/${id}`);
     };
 
+    // PR-Agent r8 (PR #352): the toggle must never lie — if the active
+    // filters leave zero coordinate-complete pins, Map cannot render
+    // anything, so the view resolves to List (button state then matches
+    // the grid actually on screen).
+    useEffect(() => {
+        if (view === 'map' && mapPins.length === 0) setView('list');
+    }, [view, mapPins.length]);
+
     const visibleSuggestions = filterSuggestions(suggestions, searchQuery);
 
     return (
