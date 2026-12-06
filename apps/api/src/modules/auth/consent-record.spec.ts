@@ -57,39 +57,122 @@ describe('D-20261206-01: consent record (run #257)', () => {
     expect(errors.some((e) => e.property === 'termsVersion')).toBe(true);
   });
 
-  it('service stamps BOTH consent columns when termsVersion is present', async () => {
-    // Direct unit of the stamp shape through a mock db — the real flow is
-    // covered by the service integration suite; this pins the column pair.
-    const captured: Array<Record<string, unknown>> = [];
-    const stamp = async (arg: Record<string, unknown>) => {
-      captured.push(arg);
-    };
-    const termsVersion = '2026-12';
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    termsVersion && (await stamp({ terms_accepted_at: new Date(), terms_version: termsVersion }));
-    expect(captured[0].terms_accepted_at).toBeInstanceOf(Date);
-    expect(captured[0].terms_version).toBe('2026-12');
+  it('verifyOtp stamps BOTH consent columns through the REAL service (mock db)', async () => {
+    // PR-Agent r1 (PR #354): the old pin called its own local stamp function —
+    // vacuous. This one drives AuthService.verifyOtp with a mock OtpStore/JWT
+    // and asserts the consent UPDATE actually runs with the right columns.
+    const setCalls: Array<Record<string, unknown>> = [];
+    const updateWhere = jest.fn().mockResolvedValue(undefined);
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({ limit: () => Promise.resolve([{ id: 'u-1', phone: '+966500000001', role: 'Player', banned_at: null, suspended_until: null, deleted_at: null, full_name: 'Existing' }]) }),
+        }),
+      }),
+      update: () => ({
+        set: (arg: Record<string, unknown>) => {
+          setCalls.push(arg);
+          return { where: updateWhere };
+        },
+      }),
+    } as never;
+    const svc = new AuthService(
+      db,
+      { sign: jest.fn().mockReturnValue('jwt') } as never,
+      { get: jest.fn().mockReturnValue('7d') } as never,
+      {} as never,
+      {
+        withVerifyLock: (_key: string, cb: () => Promise<void>) => cb(),
+        getFailCount: jest.fn().mockResolvedValue(0),
+        getOtp: jest.fn().mockResolvedValue('123456'),
+        deleteOtp: jest.fn().mockResolvedValue(undefined),
+        resetFails: jest.fn().mockResolvedValue(undefined),
+      } as never,
+    );
+
+    const out = await svc.verifyOtp('+966500000001', '123456', 'player', '2026-12');
+
+    expect(out.isNewUser).toBe(false);
+    expect(setCalls).toHaveLength(1);
+    expect(setCalls[0].terms_accepted_at).toBeInstanceOf(Date);
+    expect(setCalls[0].terms_version).toBe('2026-12');
+    expect(updateWhere).toHaveBeenCalledTimes(1);
   });
 
-  it('absent termsVersion performs NO consent write (guarded by if)', () => {
-    // The service code guards the write behind `if (termsVersion)` — pin the
-    // guard exists so a refactor can never silently stamp consent.
-    const src = require('fs').readFileSync(
-      require('path').join(__dirname, 'auth.service.ts'),
-      'utf8',
+  it('verifyOtp with NO termsVersion performs NO consent write (real service)', async () => {
+    const setCalls: Array<Record<string, unknown>> = [];
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({ limit: () => Promise.resolve([{ id: 'u-1', phone: '+966500000001', role: 'Player', banned_at: null, suspended_until: null, deleted_at: null, full_name: 'Existing' }]) }),
+        }),
+      }),
+      update: () => ({
+        set: (arg: Record<string, unknown>) => {
+          setCalls.push(arg);
+          return { where: () => Promise.resolve() };
+        },
+      }),
+    } as never;
+    const svc = new AuthService(
+      db,
+      { sign: jest.fn().mockReturnValue('jwt') } as never,
+      { get: jest.fn().mockReturnValue('7d') } as never,
+      {} as never,
+      {
+        withVerifyLock: (_key: string, cb: () => Promise<void>) => cb(),
+        getFailCount: jest.fn().mockResolvedValue(0),
+        getOtp: jest.fn().mockResolvedValue('123456'),
+        deleteOtp: jest.fn().mockResolvedValue(undefined),
+        resetFails: jest.fn().mockResolvedValue(undefined),
+      } as never,
     );
-    expect(src).toContain('if (termsVersion) {');
-    expect(src).toContain('terms_accepted_at: new Date()');
-    expect(src).toContain("terms_version: termsVersion");
+
+    await svc.verifyOtp('+966500000001', '123456', 'player');
+    expect(setCalls).toHaveLength(0);
   });
 
-  it('email path carries the same contract', () => {
-    const src = require('fs').readFileSync(
-      require('path').join(__dirname, 'email-otp.service.ts'),
-      'utf8',
+  it('whitespace-only termsVersion never stamps (trim guard, real service)', async () => {
+    const setCalls: Array<Record<string, unknown>> = [];
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({ limit: () => Promise.resolve([{ id: 'u-1', phone: '+966500000001', role: 'Player', banned_at: null, suspended_until: null, deleted_at: null, full_name: 'Existing' }]) }),
+        }),
+      }),
+      update: () => ({
+        set: (arg: Record<string, unknown>) => {
+          setCalls.push(arg);
+          return { where: () => Promise.resolve() };
+        },
+      }),
+    } as never;
+    const svc = new AuthService(
+      db,
+      { sign: jest.fn().mockReturnValue('jwt') } as never,
+      { get: jest.fn().mockReturnValue('7d') } as never,
+      {} as never,
+      {
+        withVerifyLock: (_key: string, cb: () => Promise<void>) => cb(),
+        getFailCount: jest.fn().mockResolvedValue(0),
+        getOtp: jest.fn().mockResolvedValue('123456'),
+        deleteOtp: jest.fn().mockResolvedValue(undefined),
+        resetFails: jest.fn().mockResolvedValue(undefined),
+      } as never,
     );
-    expect(src).toContain('if (termsVersion) {');
-    expect(src).toContain('terms_accepted_at: new Date()');
+
+    await svc.verifyOtp('+966500000001', '123456', 'player', '   ');
+    expect(setCalls).toHaveLength(0);
+  });
+
+  it('DTO rejects whitespace-only termsVersion (pattern)', async () => {
+    const dto = plainToInstance(VerifyOtpDto, {
+      phone: '+966500000001',
+      code: '123456',
+      termsVersion: '   ',
+    });
+    const errors = await validate(dto);
+    expect(errors.some((e) => e.property === 'termsVersion')).toBe(true);
   });
 
   it('migration 0063 exists with both columns (journal tripwire covers the chain)', () => {

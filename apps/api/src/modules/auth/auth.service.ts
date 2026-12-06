@@ -290,7 +290,7 @@ export class AuthService {
     // displayed; first sign-in stamps it, later sign-ins refresh it (latest
     // acceptance wins). Absent/empty version = no stamp (never fabricate a
     // legal record). PDPL pair: terms_accepted_at + terms_version (0063).
-    if (termsVersion) {
+    if (termsVersion && termsVersion.trim()) {
       await this.db
         .update(users)
         .set(withTimestamp({ terms_accepted_at: new Date(), terms_version: termsVersion }))

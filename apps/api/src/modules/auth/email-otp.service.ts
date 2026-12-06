@@ -271,7 +271,7 @@ export class EmailOtpService {
     // flow (stamp only when the PWA passed the displayed version; refresh on
     // every later login). Sits with the email_verified_at write, outside the
     // verify lock.
-    if (termsVersion) {
+    if (termsVersion && termsVersion.trim()) {
       await this.db
         .update(users)
         .set(withTimestamp({ terms_accepted_at: new Date(), terms_version: termsVersion }))

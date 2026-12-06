@@ -1,4 +1,4 @@
-import { IsPhoneNumber, IsString, Length, IsIn, IsOptional, IsBoolean, MaxLength } from 'class-validator';
+import { IsPhoneNumber, IsString, Length, IsIn, IsOptional, IsBoolean, MaxLength, Matches } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class VerifyOtpDto {
@@ -37,5 +37,7 @@ export class VerifyOtpDto {
   @IsOptional()
   @IsString()
   @MaxLength(20)
+  // PR-Agent r1 (PR #354): reject whitespace-only versions at the door.
+  @Matches(/^\S+$/, { message: 'termsVersion must be visible characters (e.g. 2026-12).' })
   termsVersion?: string;
 }
