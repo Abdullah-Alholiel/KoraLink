@@ -41,6 +41,13 @@ export class AdminVenuesService {
     } else if (dto.status === 'rejected') {
       conds.push(sql`COALESCE(vv.status::text, 'pending') = 'rejected'`);
     }
+    // P2-448 (run #257): missing-coordinates filter — venues whose pin was
+    // never set (admin/partner create paths pre-date coords) are invisible to
+    // every geo query; this surfaces them. Additive AND — never short-circuits
+    // the status predicate.
+    if (dto.coords === 'missing') {
+      conds.push(sql`v.location IS NULL`);
+    }
 
     return conds.length ? sql`WHERE ${and(...conds)}` : sql``;
   }
@@ -56,7 +63,9 @@ export class AdminVenuesService {
         v.rating_avg, v.rating_count, v.created_at, v.images,
         u.id AS owner_id, COALESCE(u.full_name, '') AS owner_name,
         COUNT(p.id)::int AS pitch_count,
-        COALESCE(vv.status::text, 'pending') AS verification_status
+        COALESCE(vv.status::text, 'pending') AS verification_status,
+        ST_Y(v.location::geometry) AS lat,
+        ST_X(v.location::geometry) AS lng
       FROM venues v
       LEFT JOIN users u ON u.id = v.owner_id
       LEFT JOIN pitches p ON p.venue_id = v.id
@@ -95,7 +104,20 @@ export class AdminVenuesService {
       where: eq(venue_verifications.venue_id, id),
     });
 
-    return { ...venue, verification: verification ?? null };
+    // P2-448 (run #257): derived map pin for the console. The raw geography
+    // column round-trips as driver data (not lat/lng numbers), so the pin is
+    // read through the same ST_Y/ST_X projection the list uses. NULL when
+    // never set.
+    const coords = (await this.db.execute(
+      sql`SELECT ST_Y(v.location::geometry) AS lat, ST_X(v.location::geometry) AS lng FROM venues v WHERE v.id = ${id}`,
+    )) as unknown as Array<{ lat: number | null; lng: number | null }>;
+
+    return {
+      ...venue,
+      lat: coords[0]?.lat ?? null,
+      lng: coords[0]?.lng ?? null,
+      verification: verification ?? null,
+    };
   }
 
   async getVerification(id: string) {
@@ -193,6 +215,39 @@ export class AdminVenuesService {
     for (const day of [0, 1, 2, 3, 4, 5, 6]) {
       const key = `closed_day_${day}` as keyof UpdateVenueAdminDto;
       if (dto[key] !== undefined) updates[key] = dto[key];
+    }
+
+    // P2-448 (run #257): venue map pin — both-or-neither contract. Numbers
+    // set venues.location through a PostGIS WKT point; null+null clears it;
+    // a half pair is a 400. The DTO decorators (IsLatitude/IsLongitude) gate
+    // the numeric ranges; this branch arbitrates the pairing semantics only.
+    if (dto.lat !== undefined || dto.lng !== undefined) {
+      if (dto.lat === undefined || dto.lng === undefined) {
+        throw new BadRequestException(
+          'Provide both lat and lng together (or send both as null to clear the pin).',
+        );
+      }
+      if (dto.lat === null && dto.lng === null) {
+        updates.location = null;
+      } else if (dto.lat === null || dto.lng === null) {
+        throw new BadRequestException(
+          'lat and lng must be numbers together, or null together to clear the pin.',
+        );
+      } else {
+        const lat = dto.lat;
+        const lng = dto.lng;
+        if (
+          typeof lat !== 'number' ||
+          typeof lng !== 'number' ||
+          lat < -90 ||
+          lat > 90 ||
+          lng < -180 ||
+          lng > 180
+        ) {
+          throw new BadRequestException('lat must be -90..90 and lng must be -180..180.');
+        }
+        updates.location = sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`;
+      }
     }
 
     if (!Object.keys(updates).length) {
