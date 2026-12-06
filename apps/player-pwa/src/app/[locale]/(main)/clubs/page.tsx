@@ -27,9 +27,18 @@ import VenueMapBoundary from '@/components/venues/VenueMapBoundary';
 import { firstVenueImage } from '@/lib/media-url';
 // P2-445 (run #256): venue-map browse. Leaflet touches window at import time
 // in ways SSR cannot satisfy — load client-only, rendered only on Map view.
+// PR-Agent r7 (PR #352): the chunk-load placeholder must not be blank — the
+// skeleton mirrors the list's loading language until Leaflet resolves.
+function VenueMapLoading() {
+    return (
+        <div className="mx-5 mb-6 h-[420px] rounded-2xl bg-gray-100 border border-gray-200 flex items-center justify-center animate-pulse">
+            <Loader2 className="w-6 h-6 text-gray-400 animate-spin" strokeWidth={1.5} />
+        </div>
+    );
+}
 const VenueMap = dynamic(
     () => import('@/components/venues/VenueMap'),
-    { ssr: false, loading: () => null },
+    { ssr: false, loading: () => <VenueMapLoading /> },
 );
 
 // Run #68 (P2-13 residual) removed the dead "Top Rated" pill when venues.rating
