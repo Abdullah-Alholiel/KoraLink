@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AdminAuthGuard } from '../../common/guards/admin-auth.guard';
 import { JwtCookieAuthGuard } from '../../common/guards/jwt-cookie-auth.guard';
@@ -52,6 +52,26 @@ export class BroadcastsController {
   @UseGuards(AdminAuthGuard)
   listAdmin(@CurrentUser() user: { sub: string }) {
     return this.broadcasts.listBroadcasts(user.sub, 'Admin');
+  }
+
+  /**
+   * Admin: per-delivery drill-down for one broadcast (P2-433, run #259).
+   * Optional ?status=delivered|failed|skipped filter for the ops view.
+   */
+  @Get('admin/broadcasts/:activityId/deliveries')
+  @UseGuards(AdminAuthGuard)
+  listDeliveries(
+    @Param('activityId') activityId: string,
+    @Query('status') status?: string,
+  ) {
+    if (status && status !== 'delivered' && status !== 'failed' && status !== 'skipped') {
+      throw new NotFoundException('Unknown delivery status filter.');
+    }
+    const f =
+      status === 'delivered' || status === 'failed' || status === 'skipped'
+        ? (status as 'delivered' | 'failed' | 'skipped')
+        : undefined;
+    return this.broadcasts.listBroadcastDeliveries(activityId, f);
   }
 
   /** Venue owner: history of THEIR broadcasts. */

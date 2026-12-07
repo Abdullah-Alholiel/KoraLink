@@ -119,7 +119,19 @@
     "stats": "{usersReached}/{recipients} reached",
     "audienceAllTag": "Audience: all players",
     "audienceVenueTag": "Audience: {venue} roster",
-    "failedTag": "{failed} failed to reach"
+    "failedTag": "{failed} failed to reach",
+    "deliveriesTitle": "Delivery drill-down",
+    "deliveriesFor": "Recipients: {title}",
+    "deliveriesEmpty": "No delivery records were stored for this broadcast.",
+    "statusDelivered": "Delivered",
+    "statusFailed": "Failed",
+    "statusSkipped": "Skipped",
+    "filterAll": "All",
+    "filterDelivered": "Delivered",
+    "filterFailed": "Failed",
+    "filterSkipped": "Skipped",
+    "viewDeliveries": "View deliveries",
+    "close": "Close"
   },
   "language": {
     "label": "Language",

@@ -18,7 +18,7 @@ import {
 import { SUPPORT_CONTACT_EMAIL } from '../../common/constants';
 import { SubscribeDto } from './dto/notifications.dto';
 import * as schema from '../../database/schema';
-import { push_subscriptions, match_players, users, user_notification_prefs, venue_reviews, type NotificationCategory } from '../../database/schema';
+import { broadcast_deliveries, push_subscriptions, match_players, users, user_notification_prefs, venue_reviews, type NotificationCategory } from '../../database/schema';
 
 /**
  * P0-5 (run #28): the canonical mapping from a `PushKey` (semantic catalog) to
@@ -299,8 +299,22 @@ export class NotificationsService {
   async sendPushDetailed(
     userIds: string[],
     payload: PushPayload,
+    ledger?: { activityId: string },
   ): Promise<PushFanOutResult> {
     if (!this.vapidConfigured || userIds.length === 0) {
+      // P2-433: a ledgered broadcast still records WHY nobody got a push
+      // (push disabled / empty audience) — the bell row already exists.
+      if (ledger && userIds.length > 0) {
+        await this.writeDeliveryLedger(
+          ledger.activityId,
+          userIds.map((uid) => ({
+            activity_id: ledger.activityId,
+            user_id: uid,
+            status: 'skipped',
+            detail: this.vapidConfigured ? 'empty audience' : 'push not configured',
+          })),
+        );
+      }
       return { usersReached: 0, deliveredDevices: 0, usersSkipped: userIds.length, usersFailed: 0 };
     }
 
@@ -364,15 +378,29 @@ export class NotificationsService {
       g.subs.push(sub);
     }
 
+    // P2-433 (run #259): per-delivery ledger. Skip reasons accumulate here
+    // during the fan-out; delivered/failed are DERIVED from byUser after the
+    // loop (a multi-device user is delivered if ANY device got it). Flushed
+    // as ONE batched insert at the end — no per-send DB writes in the hot
+    // path, and the broadcast bell row exists before sendPushDetailed is
+    // called (bell-first ordering, run #250), so the FK is always satisfiable.
+    const skipReasons = new Map<string, string>();
+    const firstErrorByUser = new Map<string, string>();
+    const ledgerActivityId = ledger?.activityId ?? null;
+
     let sent = 0;
 
     const sendOne = async (sub: (typeof subs)[number]): Promise<void> => {
       // P1-20 delivery preferences.
-      if (sub.push_muted) return;
+      if (sub.push_muted) {
+        skipReasons.set(sub.user_id, 'push muted');
+        return;
+      }
       if (
         sub.quiet_enabled &&
         NotificationsService.isInQuietHours(now, sub.quiet_start, sub.quiet_end)
       ) {
+        skipReasons.set(sub.user_id, 'quiet hours');
         return;
       }
       // P0-5 (run #28): per-category mute gate. Resolve from the
@@ -380,6 +408,7 @@ export class NotificationsService {
       // user's muted set in O(1). Drops the sub BEFORE the SSRF + render
       // work (saves a cache miss + a useless payload build).
       if (pushCategory && mutedByUser.get(sub.user_id)?.has(pushCategory)) {
+        skipReasons.set(sub.user_id, `category muted: ${pushCategory}`);
         return;
       }
       // P0-8 (run #26): defense-in-depth re-validation at send time. A DB
@@ -401,6 +430,7 @@ export class NotificationsService {
             endpoint_prefix: sub.endpoint.slice(0, 24),
           },
         });
+        skipReasons.set(sub.user_id, 'invalid stored endpoint');
         return;
       }
       // P1-5: per-subscription locale (deep-link +, since P2-8, push TEXT).
@@ -423,6 +453,12 @@ export class NotificationsService {
         byUser.get(sub.user_id)!.delivered += 1;
       } catch (err) {
         byUser.get(sub.user_id)!.errored += 1;
+        if (!firstErrorByUser.has(sub.user_id)) {
+          firstErrorByUser.set(
+            sub.user_id,
+            String((err as Error)?.message ?? err).slice(0, 500),
+          );
+        }
         const statusCode = (err as { statusCode?: number }).statusCode;
         if (statusCode === 404 || statusCode === 410) {
           // Subscription no longer valid — prune it.
@@ -513,7 +549,87 @@ export class NotificationsService {
         },
       });
     }
+    // P2-433: flush the per-delivery ledger (one batched write per 2000
+    // recipients). delivered/failed derive from byUser; skipped rows carry
+    // the reason captured during the fan-out. onConflictDoNothing makes a
+    // replayed send idempotent (first outcome wins). A ledger failure is
+    // logged, never thrown — the pushes already went out.
+    if (ledgerActivityId) {
+      const rows = userIds.map((uid) => {
+        const g = byUser.get(uid);
+        if (!g) {
+          return {
+            activity_id: ledgerActivityId,
+            user_id: uid,
+            status: 'skipped',
+            detail: 'no subscription',
+          };
+        }
+        if (g.delivered > 0) {
+          return { activity_id: ledgerActivityId, user_id: uid, status: 'delivered', detail: null };
+        }
+        if (g.errored > 0) {
+          return {
+            activity_id: ledgerActivityId,
+            user_id: uid,
+            status: 'failed',
+            detail: firstErrorByUser.get(uid) ?? 'web-push error',
+          };
+        }
+        return {
+          activity_id: ledgerActivityId,
+          user_id: uid,
+          status: 'skipped',
+          detail: skipReasons.get(uid) ?? 'skipped',
+        };
+      });
+      await this.writeDeliveryLedger(ledgerActivityId, rows);
+    }
+
     return { usersReached, deliveredDevices: sent, usersSkipped, usersFailed };
+  }
+
+  /**
+   * P2-433 (run #259): persist broadcast per-delivery rows. Batched
+   * (2000-row chunks vs the 65535-bind ceiling), conflict-tolerant
+   * (unique activity+user index; first outcome wins on replay), and
+   * best-effort — a ledger write failure is logged, never thrown, so the
+   * notification path keeps its fire-and-forget safety.
+   */
+  private async writeDeliveryLedger(
+    activityId: string,
+    rows: Array<{
+      activity_id: string;
+      user_id: string;
+      status: string;
+      detail: string | null;
+    }>,
+  ): Promise<void> {
+    if (rows.length === 0) return;
+    // Per-chunk resilience (PR-Agent #358 r1): a failure in one chunk must
+    // not abort the remaining chunks — later recipients would lose their
+    // rows entirely. Each chunk is independent (unique-key conflict-tolerant
+    // inserts); failures are counted and reported once with the totals.
+    let written = 0;
+    let failed = 0;
+    let firstError: string | null = null;
+    for (let i = 0; i < rows.length; i += 2000) {
+      try {
+        await this.db
+          .insert(broadcast_deliveries)
+          .values(rows.slice(i, i + 2000))
+          .onConflictDoNothing();
+        written += Math.min(2000, rows.length - i);
+      } catch (err) {
+        failed += Math.min(2000, rows.length - i);
+        firstError ??= (err as Error).message;
+      }
+    }
+    if (failed > 0) {
+      this.logger.error(
+        `broadcast delivery ledger partially written (activity ${activityId}): written=${written} failed=${failed}: ${firstError}`,
+      );
+    }
   }
 
 

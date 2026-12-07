@@ -119,7 +119,19 @@
     "stats": "وصل إلى {usersReached}/{recipients}",
     "audienceAllTag": "الجمهور: جميع اللاعبين",
     "audienceVenueTag": "الجمهور: قائمة {venue}",
-    "failedTag": "لم يصل إلى {failed}"
+    "failedTag": "لم يصل إلى {failed}",
+    "deliveriesTitle": "تفاصيل التسليم",
+    "deliveriesFor": "المستلمون: {title}",
+    "deliveriesEmpty": "لا توجد سجلات تسليم محفوظة لهذا الإذاعة.",
+    "statusDelivered": "تم التسليم",
+    "statusFailed": "فشل",
+    "statusSkipped": "تم التخطي",
+    "filterAll": "الكل",
+    "filterDelivered": "تم التسليم",
+    "filterFailed": "فشل",
+    "filterSkipped": "تم التخطي",
+    "viewDeliveries": "عرض التسليمات",
+    "close": "إغلاق"
   },
   "language": {
     "label": "اللغة",
