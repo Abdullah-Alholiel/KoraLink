@@ -84,6 +84,11 @@ export default function VenuesPage() {
       const detail = await api.get<PartnerVenueRow>(`/admin/venues/${v.id}`);
       setEditing(detail);
       setSelected(null);
+    } catch (e) {
+      // Reviewer A run #258 (P2-451): same class as the P2-412 r1 fix above —
+      // a bare try/finally leaked unhandled rejections when the detail fetch
+      // fails (offline / 404 / 500): no user-visible error, console noise.
+      setDecisionError(apiErrorToMessage(e, tr, 'errors.failed'));
     } finally {
       setBusyId(null);
     }
