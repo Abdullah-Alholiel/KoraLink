@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Megaphone, Send, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
@@ -69,8 +69,12 @@ export default function BroadcastsPage() {
   const [drillTotal, setDrillTotal] = useState(0);
   const [drillLoading, setDrillLoading] = useState(false);
   const [drillError, setDrillError] = useState('');
+  // PR-Agent #358 r1: a slow fetch for filter A must never overwrite the
+  // rows of filter B chosen later — only the LATEST request may land.
+  const drillSeq = useRef(0);
 
   async function loadDeliveries(id: string, status: 'all' | 'delivered' | 'failed' | 'skipped') {
+    const seq = ++drillSeq.current;
     setDrillLoading(true);
     setDrillError('');
     try {
@@ -78,14 +82,16 @@ export default function BroadcastsPage() {
       const res = await api.get<{ items: BroadcastDeliveryRow[]; total: number }>(
         `/admin/broadcasts/${id}/deliveries${q}`,
       );
+      if (seq !== drillSeq.current) return; // a newer filter request superseded this one
       setDrillRows(res.items);
       setDrillTotal(res.total);
     } catch (e) {
+      if (seq !== drillSeq.current) return;
       setDrillError(apiErrorToMessage(e, terr, 'errors.failed'));
       setDrillRows(null);
       setDrillTotal(0);
     } finally {
-      setDrillLoading(false);
+      if (seq === drillSeq.current) setDrillLoading(false);
     }
   }
 
@@ -97,6 +103,7 @@ export default function BroadcastsPage() {
   }
 
   function closeDrill() {
+    drillSeq.current += 1; // invalidate any in-flight drill fetch
     setDrill(null);
     setDrillRows(null);
     setDrillError('');

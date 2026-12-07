@@ -606,16 +606,28 @@ export class NotificationsService {
     }>,
   ): Promise<void> {
     if (rows.length === 0) return;
-    try {
-      for (let i = 0; i < rows.length; i += 2000) {
+    // Per-chunk resilience (PR-Agent #358 r1): a failure in one chunk must
+    // not abort the remaining chunks — later recipients would lose their
+    // rows entirely. Each chunk is independent (unique-key conflict-tolerant
+    // inserts); failures are counted and reported once with the totals.
+    let written = 0;
+    let failed = 0;
+    let firstError: string | null = null;
+    for (let i = 0; i < rows.length; i += 2000) {
+      try {
         await this.db
           .insert(broadcast_deliveries)
           .values(rows.slice(i, i + 2000))
           .onConflictDoNothing();
+        written += Math.min(2000, rows.length - i);
+      } catch (err) {
+        failed += Math.min(2000, rows.length - i);
+        firstError ??= (err as Error).message;
       }
-    } catch (err) {
+    }
+    if (failed > 0) {
       this.logger.error(
-        `broadcast delivery ledger write failed (activity ${activityId}, ${rows.length} rows): ${(err as Error).message}`,
+        `broadcast delivery ledger partially written (activity ${activityId}): written=${written} failed=${failed}: ${firstError}`,
       );
     }
   }

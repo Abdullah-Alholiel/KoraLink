@@ -123,7 +123,6 @@
     "deliveriesTitle": "Delivery drill-down",
     "deliveriesFor": "Recipients: {title}",
     "deliveriesEmpty": "No delivery records were stored for this broadcast.",
-    "deliveriesLoadError": "Could not load the delivery records.",
     "statusDelivered": "Delivered",
     "statusFailed": "Failed",
     "statusSkipped": "Skipped",

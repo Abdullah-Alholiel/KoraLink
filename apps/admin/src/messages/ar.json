@@ -123,7 +123,6 @@
     "deliveriesTitle": "تفاصيل التسليم",
     "deliveriesFor": "المستلمون: {title}",
     "deliveriesEmpty": "لا توجد سجلات تسليم محفوظة لهذا الإذاعة.",
-    "deliveriesLoadError": "تعذّر تحميل سجلات التسليم.",
     "statusDelivered": "تم التسليم",
     "statusFailed": "فشل",
     "statusSkipped": "تم التخطي",
