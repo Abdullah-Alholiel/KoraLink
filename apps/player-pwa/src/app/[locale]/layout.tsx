@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from 'next';
-import { Outfit, Tajawal } from 'next/font/google';
+import localFont from 'next/font/local';
 import IntlClientProvider from '@/providers/IntlClientProvider';
 import QueryProvider from '@/providers/QueryProvider';
 import { ObservabilityProvider } from '@/providers/ObservabilityProvider';
@@ -14,18 +14,29 @@ import InstallLandingGuard from '@/components/pwa/InstallLandingGuard';
 import ViewportHeightSync from '@/components/layout/ViewportHeightSync';
 import '@/styles/globals.css';
 
-const outfit = Outfit({
-  subsets: ['latin'],
+// D-20261207-02 (run #259): self-hosted fonts (next/font/local) — the build
+// must never fetch fonts.googleapis.com (two run-#258 CI flakes were exactly
+// this fetch; the same fetch inside a Coolify build would block `go v4`).
+// Sources: google/fonts OFL masters, subset to latin (Outfit) and
+// arabic+latin (Tajawal) with all shaping features kept (init/medi/fina/rlig).
+// License: OFL.txt committed alongside.
+const outfit = localFont({
+  src: '../../fonts/outfit-latin-var.woff2',
   variable: '--font-outfit',
   display: 'swap',
-  weight: ['300', '400', '500', '600', '700', '800'],
+  weight: '300 800', // variable wght axis range
 });
 
-const tajawal = Tajawal({
-  subsets: ['arabic', 'latin'],
+const tajawal = localFont({
+  src: [
+    { path: '../../fonts/tajawal-300.woff2', weight: '300', style: 'normal' },
+    { path: '../../fonts/tajawal-400.woff2', weight: '400', style: 'normal' },
+    { path: '../../fonts/tajawal-500.woff2', weight: '500', style: 'normal' },
+    { path: '../../fonts/tajawal-700.woff2', weight: '700', style: 'normal' },
+    { path: '../../fonts/tajawal-800.woff2', weight: '800', style: 'normal' },
+  ],
   variable: '--font-tajawal',
   display: 'swap',
-  weight: ['300', '400', '500', '700', '800'],
 });
 
 export async function generateMetadata({
