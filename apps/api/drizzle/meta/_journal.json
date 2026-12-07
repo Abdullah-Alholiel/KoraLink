@@ -456,6 +456,13 @@
       "when": 1796576400000,
       "tag": "0063_signup_consent_record",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796751600000,
+      "tag": "0064_broadcast_deliveries",
+      "breakpoints": true
     }
   ]
 }

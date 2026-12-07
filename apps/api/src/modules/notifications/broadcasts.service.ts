@@ -28,6 +28,14 @@ export interface BroadcastHistoryItem {
   createdAt: string;
 }
 
+/** One drill-down row of `GET /admin/broadcasts/:activityId/deliveries` (P2-433). */
+export interface BroadcastDeliveryRow {
+  userId: string;
+  fullName: string;
+  status: 'delivered' | 'failed' | 'skipped';
+  detail: string | null;
+}
+
 export interface BroadcastResult {
   id: string | null;
   audience: 'all' | 'venue';
@@ -257,12 +265,19 @@ export class BroadcastsService {
     // not a catalog key. Category `system` so per-category mutes apply.
     // Per-USER stats (run #250): deliveredDevices counts DEVICES and would
     // double-count multi-device users; usersReached counts people.
-    const pushStats = await this.notifications.sendPushDetailed(userIds, {
-      title: dto.title,
-      body: dto.body,
-      data: { type: 'broadcast', venueId: opts.venueId },
-      category: 'system',
-    });
+    // P2-433 (run #259): ledger the per-user outcomes onto this bell row —
+    // the drill-down behind the aggregate stats above ("which users failed,
+    // why"). The bell row exists (bell-first ordering), so the FK holds.
+    const pushStats = await this.notifications.sendPushDetailed(
+      userIds,
+      {
+        title: dto.title,
+        body: dto.body,
+        data: { type: 'broadcast', venueId: opts.venueId },
+        category: 'system',
+      },
+      { activityId: bell.activityId },
+    );
     content.usersReached = pushStats.usersReached;
     content.usersFailed = pushStats.usersFailed;
     content.usersSkipped = pushStats.usersSkipped;
@@ -361,5 +376,52 @@ export class BroadcastsService {
     // bounded history view (PR-Agent r1 on PR #331: page length lied once
     // history exceeded the limit).
     return { items, total };
+  }
+
+  /**
+   * P2-433 (run #259): per-delivery drill-down for ONE broadcast. Admin-only
+   * (the route guards it). Uniform 404 when the activity is not a broadcast
+   * bell row — never an existence leak for arbitrary activity ids. Optional
+   * status filter (delivered|failed|skipped) for the ops view.
+   */
+  async listBroadcastDeliveries(
+    activityId: string,
+    statusFilter?: 'delivered' | 'failed' | 'skipped',
+  ): Promise<{ items: BroadcastDeliveryRow[]; total: number }> {
+    // Must be a broadcast_sent bell row (is-a check, not just existence).
+    const [bell] = (await this.db.execute(sql`
+      SELECT id FROM activities
+      WHERE id = ${activityId}::text AND verb = 'broadcast_sent'
+      LIMIT 1
+    `)) as unknown as Array<{ id: string }>;
+    if (!bell?.id) {
+      throw new NotFoundException('Broadcast not found.');
+    }
+
+    const filterClause = statusFilter
+      ? sql` AND bd.status = ${statusFilter}`
+      : sql``;
+    const rows = await this.db.execute(sql`
+      SELECT bd.user_id, bd.status, bd.detail, u.full_name
+      FROM broadcast_deliveries bd
+      INNER JOIN users u ON u.id = bd.user_id
+      WHERE bd.activity_id = ${activityId}::text${filterClause}
+      ORDER BY CASE bd.status WHEN 'failed' THEN 0 WHEN 'delivered' THEN 1 ELSE 2 END,
+               u.full_name
+      LIMIT 2000
+    `);
+
+    const [countRow] = (await this.db.execute(sql`
+      SELECT COUNT(*)::int AS total FROM broadcast_deliveries
+      WHERE activity_id = ${activityId}::text${filterClause}
+    `)) as unknown as Array<{ total: number }>;
+
+    const items = (rows as unknown as Array<Record<string, unknown>>).map((r) => ({
+      userId: r.user_id as string,
+      fullName: (r.full_name as string) ?? '',
+      status: r.status as BroadcastDeliveryRow['status'],
+      detail: (r.detail as string | null) ?? null,
+    }));
+    return { items, total: countRow?.total ?? 0 };
   }
 }

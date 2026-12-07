@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Megaphone, Send } from 'lucide-react';
+import { Megaphone, Send, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import PageHeader from '@/components/PageHeader';
@@ -25,6 +25,13 @@ interface BroadcastResult {
   usersFailed: number;
   usersSkipped: number;
   createdAt: string;
+}
+
+interface BroadcastDeliveryRow {
+  userId: string;
+  fullName: string;
+  status: 'delivered' | 'failed' | 'skipped';
+  detail: string | null;
 }
 
 interface BroadcastHistoryItem {
@@ -55,6 +62,46 @@ export default function BroadcastsPage() {
   const [history, setHistory] = useState<BroadcastHistoryItem[] | null>(null);
   const [historyError, setHistoryError] = useState('');
   const [historyLoading, setHistoryLoading] = useState(true);
+  // P2-433 (run #259): per-delivery drill-down for one broadcast.
+  const [drill, setDrill] = useState<{ id: string; title: string } | null>(null);
+  const [drillStatus, setDrillStatus] = useState<'all' | 'delivered' | 'failed' | 'skipped'>('all');
+  const [drillRows, setDrillRows] = useState<BroadcastDeliveryRow[] | null>(null);
+  const [drillTotal, setDrillTotal] = useState(0);
+  const [drillLoading, setDrillLoading] = useState(false);
+  const [drillError, setDrillError] = useState('');
+
+  async function loadDeliveries(id: string, status: 'all' | 'delivered' | 'failed' | 'skipped') {
+    setDrillLoading(true);
+    setDrillError('');
+    try {
+      const q = status === 'all' ? '' : `?status=${status}`;
+      const res = await api.get<{ items: BroadcastDeliveryRow[]; total: number }>(
+        `/admin/broadcasts/${id}/deliveries${q}`,
+      );
+      setDrillRows(res.items);
+      setDrillTotal(res.total);
+    } catch (e) {
+      setDrillError(apiErrorToMessage(e, terr, 'errors.failed'));
+      setDrillRows(null);
+      setDrillTotal(0);
+    } finally {
+      setDrillLoading(false);
+    }
+  }
+
+  function openDrill(b: BroadcastHistoryItem) {
+    if (!b.id) return;
+    setDrill({ id: b.id, title: b.title });
+    setDrillStatus('all');
+    void loadDeliveries(b.id, 'all');
+  }
+
+  function closeDrill() {
+    setDrill(null);
+    setDrillRows(null);
+    setDrillError('');
+    setDrillStatus('all');
+  }
 
   async function loadHistory() {
     setHistoryLoading(true);
@@ -182,11 +229,95 @@ export default function BroadcastsPage() {
                     {b.audience === 'venue' && b.venueName ? t('audienceVenueTag', { venue: b.venueName }) : t('audienceAllTag')}
                     {b.usersFailed > 0 ? ` · ${t('failedTag', { failed: b.usersFailed })}` : ''}
                   </p>
+                  {b.id ? (
+                    <button
+                      type="button"
+                      onClick={() => openDrill(b)}
+                      className="mt-1 text-[11px] font-semibold text-brand-green hover:underline"
+                    >
+                      {t('viewDeliveries')}
+                    </button>
+                  ) : null}
                 </li>
               ))}
             </ul>
           )}
         </div>
+
+        {/* P2-433: per-delivery drill-down panel */}
+        {drill ? (
+          <div className="bg-white rounded-xl border border-gray-200 p-6" role="region" aria-label={t('deliveriesTitle')}>
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h2 className="text-sm font-bold text-gray-900 truncate">
+                {t('deliveriesFor', { title: drill.title })}
+              </h2>
+              <button
+                type="button"
+                onClick={closeDrill}
+                aria-label={t('close')}
+                className="text-gray-400 hover:text-gray-600"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex gap-2 mb-3">
+              {(['all', 'delivered', 'failed', 'skipped'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={drillStatus === f}
+                  onClick={() => {
+                    setDrillStatus(f);
+                    void loadDeliveries(drill.id, f);
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    drillStatus === f
+                      ? 'bg-brand-green text-white'
+                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}
+                >
+                  {f === 'all' ? t('filterAll') : t(`filter${f.charAt(0).toUpperCase()}${f.slice(1)}`)}
+                </button>
+              ))}
+            </div>
+            {drillLoading ? (
+              <LoadingState message="" />
+            ) : drillError ? (
+              <div role="alert" className="text-sm text-brand-red">{drillError}</div>
+            ) : !drillRows || drillRows.length === 0 ? (
+              <p className="text-sm text-gray-500">{t('deliveriesEmpty')}</p>
+            ) : (
+              <>
+                <ul className="divide-y divide-gray-100 max-h-96 overflow-y-auto">
+                  {drillRows.map((r) => (
+                    <li key={r.userId} className="py-2 flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm text-gray-900 truncate">{r.fullName}</p>
+                        {r.detail ? <p className="text-[11px] text-gray-400 truncate">{r.detail}</p> : null}
+                      </div>
+                      <span
+                        className={`text-[11px] font-semibold flex-shrink-0 ${
+                          r.status === 'delivered'
+                            ? 'text-brand-green'
+                            : r.status === 'failed'
+                              ? 'text-brand-red'
+                              : 'text-gray-400'
+                        }`}
+                      >
+                        {t(`status${r.status.charAt(0).toUpperCase()}${r.status.slice(1)}`)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-[11px] text-gray-400">
+                  {drillTotal > drillRows.length
+                    ? `${drillRows.length} / ${drillTotal}`
+                    : `${drillRows.length}`}
+                </p>
+              </>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );

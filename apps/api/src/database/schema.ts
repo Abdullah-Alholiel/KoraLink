@@ -831,6 +831,33 @@ export const pushSubscriptionsRelations = relations(push_subscriptions, ({ one }
   }),
 }));
 
+// Broadcast per-delivery ledger (P2-433, run #259): one row per (broadcast,
+// recipient user). The bell row's jsonb snapshot stays the fast AGGREGATE
+// history; this table is the drill-down ("which users failed, why"). Written
+// by BroadcastsService after sendPushDetailed; activity cascade-delete cleans
+// up with the bell row (feed pruning).
+export const broadcast_deliveries = pgTable(
+  'broadcast_deliveries',
+  {
+    id: varchar('id', { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    activity_id: varchar('activity_id', { length: 36 })
+      .notNull()
+      .references(() => activities.id, { onDelete: 'cascade' }),
+    user_id: varchar('user_id', { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: varchar('status', { length: 20 }).notNull().default('pending'),
+    detail: text('detail'),
+  },
+  (t) => [
+    index('broadcast_deliveries_activity_idx').on(t.activity_id),
+    index('broadcast_deliveries_user_idx').on(t.user_id),
+    uniqueIndex('broadcast_deliveries_activity_user_uidx').on(t.activity_id, t.user_id),
+  ],
+);
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Personal Messages (foundation for future direct-message feature)
 // ─────────────────────────────────────────────────────────────────────────────
