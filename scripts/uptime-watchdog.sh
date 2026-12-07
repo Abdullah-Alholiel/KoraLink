@@ -128,6 +128,27 @@ else
   say "OK offsite check disabled (GH_BACKUP_REPO not set — owner step NEW-10)"
 fi
 
+# 4c-bis. UPLOADS-offsite freshness (D-20261206-02, run #258): the venue-photo
+# and avatar buckets now have their own encrypted offsite push
+# (uploads-offsite-push.sh, daily 04:47 UTC timer). Same gate shape as §4c:
+# a state file that only lands after remote verification, RED/AMBER by age.
+# The DB-offsite §4c gate stays independent — a DB-push failure must not mask
+# an uploads failure (or vice versa).
+UPLOADS_FRESH="/home/ubuntu/projects/koralink/scripts/uploads-offsite-freshness.sh"
+if [ -x "$UPLOADS_FRESH" ]; then
+  UPLOADS_OUT="$(bash "$UPLOADS_FRESH" 2>/dev/null || true)"
+  if printf '%s' "$UPLOADS_OUT" | grep -q "UPLOADS OFFSITE RED"; then
+    say "FAIL $UPLOADS_OUT"
+    FAIL=1
+  elif [ -n "$UPLOADS_OUT" ]; then
+    say "WARN $UPLOADS_OUT"
+  else
+    say "OK uploads-offsite fresh"
+  fi
+else
+  say "WARN uploads-offsite-freshness.sh missing: $UPLOADS_FRESH"
+fi
+
 # 6. PRODUCTION health + identity probes (Life-OS worker D-20261203-02, run #251):
 # nothing watched production before this section — a dead prod app only showed
 # up when someone happened to open it. Public probes only (no tokens, names
