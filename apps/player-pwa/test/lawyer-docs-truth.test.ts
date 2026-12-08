@@ -85,5 +85,18 @@ describe('lawyer docs D-20261208-03 truth (run #261)', () => {
     // The authored docs must not carry an unflagged co-location claim.
     expect(PROCESSORS).not.toContain('Object storage (avatars, venue photos, dispute evidence) | **Riyadh, KSA** — same VPS |');
     expect(QUESTIONS).toContain('staging-only today');
+    // PR-Agent #362 r1: the exact-string ban above could be evaded by a
+    // REWORDED unqualified co-location row. Assert positively, row-scoped:
+    // whichever table row mentions object storage MUST carry the flag.
+    const storageRow = PROCESSORS
+      .split('\n')
+      .find((l) => l.includes('| Object storage ('));
+    expect(storageRow, 'processors table must keep an Object storage row').toBeDefined();
+    expect(storageRow).toContain('UNVERIFIED');
+    const qRow = QUESTIONS
+      .split('\n')
+      .find((l) => l.includes('| Object storage location |'));
+    expect(qRow, 'questions appendix must keep the storage row').toBeDefined();
+    expect(qRow).toContain('UNVERIFIED');
   });
 });
