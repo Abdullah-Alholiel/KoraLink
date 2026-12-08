@@ -224,7 +224,7 @@ export default function BroadcastsPage() {
           ) : (
             <ul className="divide-y divide-gray-100">
               {history.map((b) => (
-                <li key={b.id ?? b.createdAt} className="py-3">
+                <li key={`${b.id ?? ''}:${b.createdAt}`} className="py-3">
                   <div className="flex items-center justify-between gap-3">
                     <p className="text-sm font-semibold text-gray-900 truncate">{b.title}</p>
                     <span className="text-[11px] text-gray-400 flex-shrink-0">
@@ -288,7 +288,7 @@ export default function BroadcastsPage() {
               ))}
             </div>
             {drillLoading ? (
-              <LoadingState message="" />
+              <LoadingState message={t('loadingDeliveries')} />
             ) : drillError ? (
               <div role="alert" className="text-sm text-brand-red">{drillError}</div>
             ) : !drillRows || drillRows.length === 0 ? (

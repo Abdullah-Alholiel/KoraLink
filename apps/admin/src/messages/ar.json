@@ -115,6 +115,7 @@
     "sent": "تم الإرسال — وصل إلى {usersReached} من {recipients} لاعبين.",
     "historyTitle": "الإعلانات الأخيرة",
     "historyEmpty": "لم يُرسل أي إعلان بعد.",
+    "loadingDeliveries": "جارٍ تحميل التسليمات…",
     "loadingHistory": "جارٍ تحميل السجل…",
     "stats": "وصل إلى {usersReached}/{recipients}",
     "audienceAllTag": "الجمهور: جميع اللاعبين",
