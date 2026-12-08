@@ -123,13 +123,7 @@ describe('UsersService calendar feed (P2-446)', () => {
     expect(updateSetCols).toEqual([null]);
   });
 
-  it('getCalendarFeed returns [] for an unknown token (no throw)', async () => {
-    const { db } = makeDb({ ownerFound: false });
-    const svc = makeSvc(db);
-    await expect(svc.getCalendarFeed('x'.repeat(43))).resolves.toEqual([]);
-  });
-
-  it('getCalendarFeed maps roster rows for a known token', async () => {
+  it('getCalendarFeedRows maps roster rows for the resolved owner (no token re-lookup — PR-Agent #360 r3)', async () => {
     const { db } = makeDb({
       ownerFound: true,
       feedRows: [
@@ -146,7 +140,7 @@ describe('UsersService calendar feed (P2-446)', () => {
       ],
     });
     const svc = makeSvc(db);
-    const rows = await svc.getCalendarFeed('y'.repeat(43));
+    const rows = await svc.getCalendarFeedRows('owner-1');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       id: 'm1',
@@ -160,7 +154,7 @@ describe('UsersService calendar feed (P2-446)', () => {
 describe('CalendarFeedController (P2-446)', () => {
   function makeController(events: Array<Record<string, unknown>> | 'EMPTY') {
     const svc = {
-      getCalendarFeed: jest.fn().mockResolvedValue(events === 'EMPTY' ? [] : events),
+      getCalendarFeedRows: jest.fn().mockResolvedValue(events === 'EMPTY' ? [] : events),
       getCalendarFeedOwner: jest.fn().mockResolvedValue({ id: 'owner-1' }),
     };
     const config = { get: (k: string, d?: unknown) => (k === 'PLAYER_URL' ? 'https://pwa.example' : d) };
@@ -195,7 +189,7 @@ describe('CalendarFeedController (P2-446)', () => {
     for (const bad of ['a'.repeat(44), 'x'.repeat(43) + '.', '../etc/passwd'.padEnd(43, 'a')]) {
       await expect(ctrl.getCalendarFeed(bad, {} as never)).rejects.toMatchObject({ status: 404 });
     }
-    expect(svc.getCalendarFeed).not.toHaveBeenCalled();
+    expect(svc.getCalendarFeedRows).not.toHaveBeenCalled();
   });
 
   it('empty/revoked token renders a uniform 404 (no existence leak)', async () => {
@@ -207,7 +201,7 @@ describe('CalendarFeedController (P2-446)', () => {
     await expect(ctrl.getCalendarFeed('y'.repeat(43), {} as never)).rejects.toMatchObject({
       status: 404,
     });
-    expect(svc.getCalendarFeed).not.toHaveBeenCalled();
+    expect(svc.getCalendarFeedRows).not.toHaveBeenCalled();
   });
 
   it('valid token with an empty roster renders an empty VCALENDAR (200) — PR-Agent #360 r1 pin', async () => {

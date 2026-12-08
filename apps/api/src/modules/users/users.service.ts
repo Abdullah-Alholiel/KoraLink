@@ -408,7 +408,7 @@ export class UsersService {
    * finished games stay visible for 24h so post-match calendar entries do not
    * vanish at the final whistle. Cancelled matches are excluded.
    */
-  async getCalendarFeed(token: string): Promise<
+  async getCalendarFeedRows(ownerId: string): Promise<
     Array<{
       id: string;
       title: string;
@@ -420,13 +420,9 @@ export class UsersService {
       venue_address: string | null;
     }>
   > {
-    const [owner] = await this.db
-      .select({ id: schema.users.id })
-      .from(schema.users)
-      .where(eq(schema.users.calendar_token, token))
-      .limit(1);
-    // Uniform 404 semantics live in the controller; service just signals empty.
-    if (!owner) return [];
+    // Caller (CalendarFeedController) already resolved the capability token
+    // to this owner id (PR-Agent #360 r3: ONE token lookup per feed poll,
+    // not two). Owner-scoped roster query only.
     const rows = await this.db.execute(sql`
       SELECT
         m.id,
@@ -441,7 +437,7 @@ export class UsersService {
       INNER JOIN matches m ON m.id = mp.match_id
       LEFT JOIN pitches p ON p.id = m.pitch_id
       LEFT JOIN venues v ON v.id = p.venue_id
-      WHERE mp.user_id = ${owner.id}::text
+      WHERE mp.user_id = ${ownerId}::text
         AND m.status <> 'Cancelled'
         AND m.scheduled_at >= now() - interval '24 hours'
       ORDER BY m.scheduled_at

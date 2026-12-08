@@ -54,7 +54,7 @@ export class CalendarFeedController {
     if (!owner) {
       throw new NotFoundException('Calendar feed not found.');
     }
-    const events = await this.usersService.getCalendarFeed(token);
+    const events = await this.usersService.getCalendarFeedRows(owner.id);
 
     // Player URL for the event page link (P1-17d: strip CR/LF from env — a
     // misconfigured value must not inject ICS content lines).
