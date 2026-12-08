@@ -1101,7 +1101,16 @@
     "loading": "جارٍ تحميل مبارياتك...",
     "statsPlayed": "لُعبت",
     "statsHosted": "استضافتها",
-    "historyCancelled": "{count} ملغاة"
+    "historyCancelled": "{count} ملغاة",
+    "calendarFeed": "تقويم المباريات",
+    "calendarFeedHint": "اشترك من تطبيق التقويم في جهازك",
+    "calendarSubscribe": "نسخ الرابط",
+    "calendarCopied": "تم نسخ الرابط — أضفه في تطبيق التقويم",
+    "calendarEnabledNoCopy": "تم تفعيل التقويم. انسخ الرابط من «تقويم المباريات» في زيارتك القادمة.",
+    "calendarEnableFail": "تعذر إنشاء تقويم المباريات. تحقق من الاتصال وحاول مجدداً.",
+    "calendarRevoke": "إلغاء",
+    "calendarRevoked": "تم إلغاء تقويم المباريات — الرابط القديم لم يعمل بعد الآن",
+    "calendarRevokeFail": "تعذر إلغاء التقويم. تحقق من الاتصال وحاول مجدداً."
   },
   "chatSheet": {
     "title": "محادثة المباراة",

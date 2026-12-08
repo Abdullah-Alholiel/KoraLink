@@ -214,6 +214,60 @@ export class UsersController {
     return this.usersService.verifyPhoneChange(user.sub, dto.phone, dto.code);
   }
 
+  // ── P2-446 (run #260): ICS subscribe-feed token management ─────────────
+
+  /**
+   * Enable (idempotent) the user's calendar subscribe feed and return the
+   * URLs to hand to a phone calendar app. The feed URL carries a capability
+   * token — it grants READ of the user's upcoming roster to whoever holds
+   * it, so it is returned ONLY here (auth-gated, throttled) and never
+   * logged.
+   */
+  @Post('me/calendar-token')
+  @Throttle({ default: { ttl: 60_000, limit: 3 } })
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Enable (idempotent) the calendar subscribe feed' })
+  @ApiCreatedResponse({
+    schema: {
+      type: 'object',
+      properties: {
+        feedUrl: { type: 'string' },
+        webcalUrl: { type: 'string' },
+      },
+      required: ['feedUrl', 'webcalUrl'],
+    },
+  })
+  async ensureCalendarToken(@CurrentUser() user: { sub: string }) {
+    const { token } = await this.usersService.ensureCalendarToken(user.sub);
+    // House pattern (mailer-users.service.ts:46): API_PUBLIC_URL first — it
+    // is the single externally-reachable origin — falling back to PLAYER_URL
+    // (dev). CR/LF stripped (P1-17d discipline), trailing slash stripped.
+    const base = (
+      this.configService.get<string>('API_PUBLIC_URL', '') ||
+      this.configService.get<string>('PLAYER_URL', 'http://localhost:3000') ||
+      'http://localhost:3000'
+    )
+      .replace(/[\r\n]+/g, '')
+      .replace(/\/+$/, '');
+    const feedUrl = `${base}/api/v1/users/calendar/${token}`;
+    return { feedUrl, webcalUrl: feedUrl.replace(/^https?:\/\//, 'webcal://') };
+  }
+
+  /**
+   * Revoke the calendar feed — every copy of the subscribed URL starts 404ing
+   * on the calendar app's next refresh. 404 when no feed is active (idempotent
+   * delete semantics are deliberately NOT offered: revoking something that
+   * does not exist is a client bug worth surfacing).
+   */
+  @Delete('me/calendar-token')
+  @Throttle({ default: { ttl: 60_000, limit: 3 } })
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Revoke the calendar subscribe feed' })
+  async revokeCalendarToken(@CurrentUser() user: { sub: string }) {
+    await this.usersService.revokeCalendarToken(user.sub);
+    return { revoked: true };
+  }
+
   // ── GET /users/:id — Public profile ──────────────────────
   @Get(':id')
   @ApiOperation({ summary: 'Get public user profile by ID' })

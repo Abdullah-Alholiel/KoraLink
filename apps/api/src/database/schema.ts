@@ -278,6 +278,11 @@ export const users = pgTable('users', {
   // subsequent login (latest acceptance wins).
   terms_accepted_at: timestamp('terms_accepted_at', { withTimezone: true }),
   terms_version: varchar('terms_version', { length: 20 }),
+  // P2-446 (run #260): opt-in ICS subscribe-feed capability token (43 chars =
+  // 32 random bytes base64url). NULL until the user enables the feed from My
+  // Games; DELETE nulls it, instantly invalidating every copy of the URL.
+  // Partial unique index lives in migration 0065 (hand-written — see 0065 SQL).
+  calendar_token: varchar('calendar_token', { length: 43 }),
   email_muted: boolean('email_muted').notNull().default(false),
   verification_status: verificationStatusEnum('verification_status')
     .notNull()

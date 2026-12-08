@@ -13,7 +13,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { eq, sql, and, inArray, isNull, isNotNull, lt } from 'drizzle-orm';
-import { randomInt } from 'node:crypto';
+import { randomInt, randomBytes } from 'node:crypto';
 import * as Sentry from '@sentry/node';
 import { escapeLikePattern } from '../../common/utils/escape-like';
 import { isValidManagedAvatarUrl } from '../../common/utils/managed-avatar';
@@ -332,6 +332,127 @@ export class UsersService {
       waitlist_count: number;
       your_waitlist_position: number | null;
     }>;
+  }
+
+  // ── P2-446 (run #260): ICS subscribe-feed capability token ──────────────
+
+  /**
+   * Idempotently ensure the user's calendar-feed token: returns the existing
+   * one, mints a fresh 32-byte base64url capability (43 chars) when absent.
+   * The token NEVER leaves the owner's session except inside the feed URL
+   * they copy themselves; it is never logged.
+   */
+  async ensureCalendarToken(userId: string): Promise<{ token: string }> {
+    const [row] = await this.db
+      .select({ calendar_token: schema.users.calendar_token })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    if (!row) throw new NotFoundException('User not found.');
+    if (row.calendar_token) return { token: row.calendar_token };
+
+    const token = randomBytes(32).toString('base64url'); // 43 chars, url-safe
+    const [updated] = await this.db
+      .update(schema.users)
+      .set({ calendar_token: token })
+      .where(and(eq(schema.users.id, userId), isNull(schema.users.calendar_token)))
+      .returning({ calendar_token: schema.users.calendar_token });
+    // Two concurrent ensures: the partial unique index lets exactly one
+    // UPDATE through — the loser re-reads the winner's token (never 500s).
+    if (updated?.calendar_token) return { token: updated.calendar_token };
+    const [again] = await this.db
+      .select({ calendar_token: schema.users.calendar_token })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    if (!again?.calendar_token) {
+      throw new InternalServerErrorException('Could not create the calendar feed token.');
+    }
+    return { token: again.calendar_token };
+  }
+
+  /**
+   * Revoke the feed: nulls the token so every copy of the subscribed URL
+   * starts returning 404 on the calendar app's next refresh.
+   */
+  async revokeCalendarToken(userId: string): Promise<void> {
+    const [updated] = await this.db
+      .update(schema.users)
+      .set({ calendar_token: null })
+      .where(and(eq(schema.users.id, userId), isNotNull(schema.users.calendar_token)))
+      .returning({ id: schema.users.id });
+    if (!updated) throw new NotFoundException('No calendar feed is active for this account.');
+  }
+
+  /**
+   * Owner lookup for the feed controller: does this capability token belong
+   * to a live account? Separate from getCalendarFeed so the controller can
+   * distinguish "valid token, empty roster" (render an empty VCALENDAR —
+   * PR-Agent #360 r1: a 404 on the first post-subscribe fetch makes some
+   * calendar clients drop the subscription) from "unknown/revoked token"
+   * (uniform 404, no enumeration).
+   */
+  async getCalendarFeedOwner(token: string): Promise<{ id: string } | null> {
+    const [owner] = await this.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.calendar_token, token))
+      .limit(1);
+    return owner ?? null;
+  }
+
+  /**
+   * Resolve a capability token to its feed rows: the user's UPCOMING roster
+   * matches (member-scope IS the access control — a subscriber can only ever
+   * see their own roster; private matches stay private per P2-22). Recently
+   * finished games stay visible for 24h so post-match calendar entries do not
+   * vanish at the final whistle. Cancelled matches are excluded.
+   */
+  async getCalendarFeedRows(ownerId: string): Promise<
+    Array<{
+      id: string;
+      title: string;
+      match_type: string;
+      gender_rule: string;
+      scheduled_at: Date;
+      duration_mins: number | null;
+      venue_name: string | null;
+      venue_address: string | null;
+    }>
+  > {
+    // Caller (CalendarFeedController) already resolved the capability token
+    // to this owner id (PR-Agent #360 r3: ONE token lookup per feed poll,
+    // not two). Owner-scoped roster query only.
+    const rows = await this.db.execute(sql`
+      SELECT
+        m.id,
+        m.title,
+        m.match_type,
+        m.gender_rule,
+        m.scheduled_at,
+        m.duration_mins,
+        v.name AS venue_name,
+        v.address AS venue_address
+      FROM match_players mp
+      INNER JOIN matches m ON m.id = mp.match_id
+      LEFT JOIN pitches p ON p.id = m.pitch_id
+      LEFT JOIN venues v ON v.id = p.venue_id
+      WHERE mp.user_id = ${ownerId}::text
+        AND m.status <> 'Cancelled'
+        AND m.scheduled_at >= now() - interval '24 hours'
+      ORDER BY m.scheduled_at
+      LIMIT 200
+    `);
+    return (rows as unknown as Array<Record<string, unknown>>).map((r) => ({
+      id: r.id as string,
+      title: r.title as string,
+      match_type: r.match_type as string,
+      gender_rule: r.gender_rule as string,
+      scheduled_at: new Date(r.scheduled_at as string),
+      duration_mins: (r.duration_mins as number | null) ?? 60,
+      venue_name: (r.venue_name as string | null) ?? null,
+      venue_address: (r.venue_address as string | null) ?? null,
+    }));
   }
 
   /**

@@ -1101,7 +1101,16 @@
     "loading": "Loading your matches...",
     "statsPlayed": "Played",
     "statsHosted": "Hosted",
-    "historyCancelled": "{count} cancelled"
+    "historyCancelled": "{count} cancelled",
+    "calendarFeed": "Calendar feed",
+    "calendarFeedHint": "Subscribe from your phone's calendar app",
+    "calendarSubscribe": "Copy link",
+    "calendarCopied": "Link copied — add it in your calendar app",
+    "calendarEnabledNoCopy": "Feed enabled. Copy the link from Calendar feed next time you're here.",
+    "calendarEnableFail": "Couldn't create the calendar feed. Check your connection and try again.",
+    "calendarRevoke": "Revoke",
+    "calendarRevoked": "Calendar feed revoked — the old link no longer works",
+    "calendarRevokeFail": "Couldn't revoke the feed. Check your connection and try again."
   },
   "chatSheet": {
     "title": "Match Chat",

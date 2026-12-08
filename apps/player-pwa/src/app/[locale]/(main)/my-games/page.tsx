@@ -10,6 +10,7 @@ import MatchCard from '@/components/matches/MatchCard';
 import EmptyState from '@/components/ui/EmptyState';
 import ErrorState from '@/components/ui/ErrorState';
 import OfflineBanner from '@/components/layout/OfflineBanner';
+import { CalendarSubscribeRow } from '@/components/mygames/CalendarSubscribeRow';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useNow } from '@/hooks/useNow';
 import { useMyMatches, useUserStats } from '@/hooks/useUser';
@@ -82,6 +83,9 @@ export default function MyGamesPage() {
 
       {/* P2-31(4) (run #22): offline banner — same idiom as the feed */}
       <OfflineBanner isOffline={!isOnline} className="mx-4" />
+
+      {/* P2-446 (run #260): subscribe-able calendar feed (capability token) */}
+      {storeUser && <CalendarSubscribeRow />}
 
       {/* STANDARD (single-scroller): plain content block — <main class="scroll-container">
           (ScrollableMain) is the ONLY scroller. A nested overflow-y-auto wrapper here
