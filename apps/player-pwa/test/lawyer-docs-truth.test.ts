@@ -59,3 +59,44 @@ describe('lawyer docs fee truth (run #255, D-20261205-01)', () => {
     }
   });
 });
+
+// Run #261 (D-20261208-03, Life OS WORKER request): the package now carries the
+// calendar feed + consent record facts, and the object-storage location is
+// flagged UNVERIFIED (storage is staging-only; prod has no S3 keys). These pins
+// keep those facts truthful — a prose revert cannot silently reintroduce an
+// unqualified storage claim or drop the new engineering facts.
+describe('lawyer docs D-20261208-03 truth (run #261)', () => {
+  const PACKAGE_README = read('docs/legal/lawyer-package/README.md');
+  const PROCESSORS = read('docs/legal/lawyer-package/processors-and-transfers.md');
+
+  it('README carries the calendar-feed + consent-record engineering facts', () => {
+    expect(PACKAGE_README).toContain('Opt-in calendar feed');
+    expect(PACKAGE_README).toContain('Signup consent record');
+    expect(PACKAGE_README).toContain('migration 0065');
+    expect(PACKAGE_README).toContain('migration 0063');
+    // The feed dies with the account (PR #361 privacy guards).
+    expect(PACKAGE_README).toContain('dies with the account');
+  });
+
+  it('object-storage location is flagged UNVERIFIED, never stated as settled fact', () => {
+    expect(PROCESSORS).toContain('UNVERIFIED');
+    expect(PACKAGE_README).toContain('UNVERIFIED');
+    expect(QUESTIONS).toContain('UNVERIFIED');
+    // The authored docs must not carry an unflagged co-location claim.
+    expect(PROCESSORS).not.toContain('Object storage (avatars, venue photos, dispute evidence) | **Riyadh, KSA** — same VPS |');
+    expect(QUESTIONS).toContain('staging-only today');
+    // PR-Agent #362 r1: the exact-string ban above could be evaded by a
+    // REWORDED unqualified co-location row. Assert positively, row-scoped:
+    // whichever table row mentions object storage MUST carry the flag.
+    const storageRow = PROCESSORS
+      .split('\n')
+      .find((l) => l.includes('| Object storage ('));
+    expect(storageRow, 'processors table must keep an Object storage row').toBeDefined();
+    expect(storageRow).toContain('UNVERIFIED');
+    const qRow = QUESTIONS
+      .split('\n')
+      .find((l) => l.includes('| Object storage location |'));
+    expect(qRow, 'questions appendix must keep the storage row').toBeDefined();
+    expect(qRow).toContain('UNVERIFIED');
+  });
+});

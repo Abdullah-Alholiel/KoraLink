@@ -2,7 +2,7 @@
 
 The terms of use as they see them in the app (EN+AR).
 
-*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-05.*
+*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-08.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
 
 تحكم هذه الشروط استخدامك لتطبيق وموقع كورا لينك («الخدمة») التي تمكّن اللاعبين من العثور على ملاعب البادل وكرة القدم وحجزها والانضمام إلى المباريات، وتمكّن الملاعب والمنظمين من نشر الملاعب والمباريات في المملكة العربية السعودية. بإنشائك حساباً أو استخدامك الخدمة فإنك توافق على هذه الشروط. هذه نسخة مسودة أُعدت للمراجعة القانونية.
