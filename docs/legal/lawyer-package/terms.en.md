@@ -2,7 +2,7 @@
 
 The terms of use as they see them in the app (EN+AR).
 
-*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-05.*
+*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-08.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
 
 These Terms govern your use of the KoraLink app and website (the “Service”), which lets players find, book and join padel and football matches, and lets venues and hosts publish pitches and matches in the Kingdom of Saudi Arabia. By creating an account or using the Service you agree to these Terms. This is a draft prepared for legal review.

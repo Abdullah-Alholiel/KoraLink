@@ -3,7 +3,31 @@
 *Prepared by the engineering team for legal review. **Facts only — no legal
 conclusions.** Prepared 2026-11-30 (factory run #245, Life OS worker request
 D-20261130-02); refreshed 2026-12-03 (kanban card t_1d638d90) — offsite backup now
-live, `release/v3` in production, live-payments wording draft added.*
+live, `release/v3` in production, live-payments wording draft added; refreshed
+2026-12-08 (D-20261208-03) — opt-in calendar feed + signup consent record added
+below, object-storage location flagged UNVERIFIED pending an owner decision.*
+
+## Engineering facts added 2026-12-08 (recent product changes the lawyer should know about)
+
+1. **Opt-in calendar feed.** A player can subscribe their phone calendar app to
+   their own upcoming matches (`users.calendar_token`, additive migration 0065,
+   PR #360). What it shares: match date/time and the venue name/address for the
+   user's own roster only. It is opt-in (no token exists until the user taps
+   Subscribe), revocable in-app (every copy of the link starts failing with 404),
+   and it dies with the account — deleted, banned and purged accounts return the
+   same 404 (PR #361, run #261).
+2. **Signup consent record.** Each login records WHICH version of the terms the
+   user accepted and WHEN (`users.terms_accepted_at` + `users.terms_version`,
+   migration 0063, PR #354). No backfill by design — a fabricated consent stamp
+   would be a false legal record; each account self-stamps on its next login.
+3. **Object storage location — UNVERIFIED, needs an owner decision.** The
+   privacy copy says hosting/database/storage run "inside the Kingdom (Riyadh)".
+   Hosting + database are verified (production probes + instance metadata).
+   Object storage (venue photos, avatars, dispute evidence) is **staging-only
+   today** (`apps/api/.env.example` documents it as such; production carries no
+   S3 keys) — production uploads degrade typed and no user files are stored on
+   prod. The owner must decide the production storage posture before the
+   storage sentence is relied on (see `processors-and-transfers.md` §2).
 
 ## What to send, and in what order
 
