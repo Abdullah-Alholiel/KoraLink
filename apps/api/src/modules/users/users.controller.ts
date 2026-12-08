@@ -242,11 +242,15 @@ export class UsersController {
     // House pattern (mailer-users.service.ts:46): API_PUBLIC_URL first — it
     // is the single externally-reachable origin — falling back to PLAYER_URL
     // (dev). CR/LF stripped (P1-17d discipline), trailing slash stripped.
+    // PLAYER_URL may be a COMMA LIST (CORS allowlist) — like the feed
+    // controller, only the first entry is the canonical public origin; the
+    // raw comma list would corrupt the URL (caught live, run #260 E2E).
     const base = (
       this.configService.get<string>('API_PUBLIC_URL', '') ||
       this.configService.get<string>('PLAYER_URL', 'http://localhost:3000') ||
       'http://localhost:3000'
     )
+      .split(',')[0]
       .replace(/[\r\n]+/g, '')
       .replace(/\/+$/, '');
     const feedUrl = `${base}/api/v1/users/calendar/${token}`;
