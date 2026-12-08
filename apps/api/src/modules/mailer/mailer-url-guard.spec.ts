@@ -30,23 +30,11 @@ describe('mailer URL builders — comma-list PLAYER_URL guard (run #261)', () =>
       { signAsync: async () => 'tok' } as never,
       config as never,
     );
-    // The verification email embeds `${apiPublicUrl}/api/v1/email/verify?...`.
-    // Trigger a render and inspect the recorded mail body via the port seam.
-    const bodies: string[] = [];
-    const mailer = {
-      sendVerificationEmail: async (input: { verifyUrl?: string }) => {
-        bodies.push(input?.verifyUrl ?? '');
-        return { userId: 'u1', status: 'sent' as const };
-      },
-    };
-    void mailer;
-    // Direct behavior proof: the private field is exercised through the email
-    // render path — call setEmail flow is heavy; instead assert via a rendered
-    // verification URL the service builds (public method, no DB needed).
-    const url = (
-      svc as unknown as { apiPublicUrl: string }
-    ).apiPublicUrl;
-    expect(url).toBe('http://localhost:3000');
+    // The constructor derives apiPublicUrl from the config at build time;
+    // asserting the derived value pins the guard exactly where it lives.
+    expect((svc as unknown as { apiPublicUrl: string }).apiPublicUrl).toBe(
+      'http://localhost:3000',
+    );
   });
 
   it('MailerUsersService.apiPublicUrl strips CR/LF and trailing slashes', () => {
