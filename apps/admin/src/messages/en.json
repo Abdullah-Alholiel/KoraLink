@@ -115,6 +115,7 @@
     "sent": "Sent — reached {usersReached} of {recipients} players.",
     "historyTitle": "Recent broadcasts",
     "historyEmpty": "No broadcasts sent yet.",
+    "loadingDeliveries": "Loading deliveries…",
     "loadingHistory": "Loading history…",
     "stats": "{usersReached}/{recipients} reached",
     "audienceAllTag": "Audience: all players",

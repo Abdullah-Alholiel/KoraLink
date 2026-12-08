@@ -1,4 +1,4 @@
-import { Body, Controller, Get, NotFoundException, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, NotFoundException, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AdminAuthGuard } from '../../common/guards/admin-auth.guard';
 import { JwtCookieAuthGuard } from '../../common/guards/jwt-cookie-auth.guard';
@@ -65,7 +65,7 @@ export class BroadcastsController {
     @Query('status') status?: string,
   ) {
     if (status && status !== 'delivered' && status !== 'failed' && status !== 'skipped') {
-      throw new NotFoundException('Unknown delivery status filter.');
+      throw new BadRequestException('Unknown delivery status filter.');
     }
     const f =
       status === 'delivered' || status === 'failed' || status === 'skipped'

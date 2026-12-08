@@ -412,8 +412,8 @@ export class BroadcastsService {
     `);
 
     const [countRow] = (await this.db.execute(sql`
-      SELECT COUNT(*)::int AS total FROM broadcast_deliveries
-      WHERE activity_id = ${activityId}::text${filterClause}
+      SELECT COUNT(*)::int AS total FROM broadcast_deliveries bd
+      WHERE bd.activity_id = ${activityId}::text${filterClause}
     `)) as unknown as Array<{ total: number }>;
 
     const items = (rows as unknown as Array<Record<string, unknown>>).map((r) => ({

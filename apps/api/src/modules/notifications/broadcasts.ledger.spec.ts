@@ -3,6 +3,7 @@ import { NotificationsService } from './notifications.service';
 import { ConfigService } from '@nestjs/config';
 import { ActivitiesService } from '../activities/activities.service';
 import { AuditService } from '../admin/audit.service';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 jest.mock('web-push', () => ({
   setVapidDetails: jest.fn(),
@@ -35,6 +36,8 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
       quiet_end_hour: number | null;
     }>;
     ledgerInsertShouldFail?: boolean;
+    /** Return a broadcast bell row for the drill-down is-a check (run #260 pin). */
+    isBroadcast?: boolean;
   }) {
     const insertCalls: InsertCall[] = [];
     const selectCalls: unknown[] = [];
@@ -58,9 +61,25 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
           }),
         };
       },
-      execute: (query: { sql: unknown }) => {
-        const q = String(query.sql ?? '');
-        // Venue lookup in the venue path: treat any execute as roster/all-ids.
+      execute: (query: unknown) => {
+        // Render the REAL SQL text (house pattern: audit-list.actor.spec.ts).
+        // `query.sql` does not exist on drizzle sql`` objects — String() of it
+        // was always '[object Object]', so guards below key on actual text.
+        const q = new PgDialect().sqlToQuery(query as never).sql;
+        // Gate-0 contract (run #260, live-500 regression tripwire): BOTH
+        // drill-down queries alias the table `bd` — the COUNT query shares the
+        // `filterClause` fragment (`AND bd.status = $n`), so an unaliased
+        // `FROM broadcast_deliveries` 500s the ?status= filter (missing
+        // FROM-clause entry). Any execute SQL containing `bd.` must declare
+        // the alias.
+        if (q.includes('bd.') && !q.includes('broadcast_deliveries bd')) {
+          return Promise.reject(
+            new Error('missing FROM-clause entry for table "bd" (unaliased drill-down query)'),
+          );
+        }
+        if (opts.isBroadcast && q.includes("verb = 'broadcast_sent'")) {
+          return Promise.resolve([{ id: 'bell-1' }]);
+        }
         return Promise.resolve(opts.allUserIds);
       },
       insert: (table: unknown) => ({
@@ -200,6 +219,26 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
     // execute returns [] for the is-a check → NotFoundException
     await expect(svc.listBroadcastDeliveries('nope')).rejects.toMatchObject({
       status: 404,
+    });
+  });
+
+  it('the ?status= filter resolves — the COUNT query aliases broadcast_deliveries (run #260 live-500 pin)', async () => {
+    // Regression: the COUNT query shares `filterClause` (`AND bd.status = $n`)
+    // with the rows query. Pre-fix it read `FROM broadcast_deliveries` with NO
+    // `bd` alias → PG "missing FROM-clause entry for table bd" → the admin
+    // drill-down's filter chips 500ed on staging (caught live, run #260 E2E).
+    // The makeDb execute guard above rejects any unaliased `bd.` query, so a
+    // regression flips this from resolves → rejects.
+    const wp = webpushMock();
+    wp.sendNotification.mockResolvedValue(undefined);
+    const { db } = makeDb({ allUserIds: ['u1'], subs: [SUB('u1')], isBroadcast: true });
+    const svc = makeBroadcastSvc(db);
+    await expect(svc.listBroadcastDeliveries('u1', 'skipped')).resolves.toMatchObject({
+      total: expect.any(Number),
+      items: expect.any(Array),
+    });
+    await expect(svc.listBroadcastDeliveries('u1', 'delivered')).resolves.toMatchObject({
+      total: expect.any(Number),
     });
   });
 });
