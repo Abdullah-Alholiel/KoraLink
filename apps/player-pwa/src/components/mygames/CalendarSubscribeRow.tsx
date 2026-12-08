@@ -45,13 +45,8 @@ export function CalendarSubscribeRow() {
         // printing the token.
         showToast(t('calendarEnabledNoCopy'), 'success');
       }
-    } catch (err) {
-      showToast(
-        err instanceof Error && err.message
-          ? t('calendarEnableFail')
-          : t('calendarEnableFail'),
-        'error',
-      );
+    } catch {
+      showToast(t('calendarEnableFail'), 'error');
     } finally {
       setBusy(false);
     }
