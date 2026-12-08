@@ -97,4 +97,29 @@ describe('mailer URL builders — comma-list PLAYER_URL guard (run #261)', () =>
       'https://koralink.app',
     );
   });
+
+  it('both builders trim whitespace around the first origin (PR-Agent #363 r2)', () => {
+    const configA = makeConfig({ PLAYER_URL: 'http://a:1 , http://b:2' });
+    const svcA = new MailerUsersService(
+      {} as never,
+      {} as never,
+      { signAsync: async () => 'tok' } as never,
+      configA as never,
+    );
+    expect((svcA as unknown as { apiPublicUrl: string }).apiPublicUrl).toBe(
+      'http://a:1',
+    );
+    const configB = makeConfig({
+      PLAYER_URL: ' http://c:3 , http://d:4',
+      MAIL_FROM: 'test@example.com',
+    });
+    const svcB = new MailerService(
+      {} as never,
+      configB as never,
+      { send: async () => ({}), isConfigured: () => true } as never,
+    );
+    expect((svcB as unknown as { playerUrl: string }).playerUrl).toBe(
+      'http://c:3',
+    );
+  });
 });

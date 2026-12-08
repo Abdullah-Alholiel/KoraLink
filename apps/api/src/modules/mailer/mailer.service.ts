@@ -81,6 +81,7 @@ export class MailerService {
       config.get<string>('PLAYER_URL', 'https://koralink.app') ?? ''
     )
       .split(',')[0]
+      .trim()
       .replace(/[\r\n]+/g, '')
       .replace(/\/+$/, '');
     if (!this.apiKey && !this.from) {

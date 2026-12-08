@@ -51,6 +51,7 @@ export class MailerUsersService {
       config.get<string>('PLAYER_URL', 'http://localhost:3000')
     )
       .split(',')[0]
+      .trim()
       .replace(/[\r\n]+/g, '')
       .replace(/\/+$/, '');
   }
