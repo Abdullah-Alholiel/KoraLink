@@ -393,10 +393,19 @@ export class UsersService {
    * (uniform 404, no enumeration).
    */
   async getCalendarFeedOwner(token: string): Promise<{ id: string } | null> {
+    // D-20261208-02 (run #261): a capability token must not outlive the
+    // account — deleted or banned owners resolve to null so the feed 404s
+    // uniformly (same semantics as unknown/revoked tokens; no enumeration).
     const [owner] = await this.db
       .select({ id: schema.users.id })
       .from(schema.users)
-      .where(eq(schema.users.calendar_token, token))
+      .where(
+        and(
+          eq(schema.users.calendar_token, token),
+          isNull(schema.users.deleted_at),
+          isNull(schema.users.banned_at),
+        ),
+      )
       .limit(1);
     return owner ?? null;
   }
@@ -1215,7 +1224,14 @@ export class UsersService {
 
     const [updated] = await this.db
       .update(users)
-      .set(withTimestamp({ deleted_at: new Date() }))
+      .set(
+        withTimestamp({
+          deleted_at: new Date(),
+          // D-20261208-02 (run #261): the subscribe-feed capability dies with
+          // the account — a deactivated user's calendar app must start 404ing.
+          calendar_token: null,
+        }),
+      )
       .where(eq(users.id, userId))
       .returning({ deleted_at: users.deleted_at });
 
@@ -1704,6 +1720,9 @@ export class UsersService {
           preferred_position: null,
           banned_at: null,
           suspended_until: null,
+          // D-20261208-02 (run #261): erasure also kills the calendar-feed
+          // capability — a purged ghost's token must never resolve again.
+          calendar_token: null,
           // P1-41 (run #35): the email columns ARE PII — erase them with the
           // rest of the identity so a purged ghost can never be addressed.
           email: null,
