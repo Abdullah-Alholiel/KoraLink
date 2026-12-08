@@ -385,6 +385,23 @@ export class UsersService {
   }
 
   /**
+   * Owner lookup for the feed controller: does this capability token belong
+   * to a live account? Separate from getCalendarFeed so the controller can
+   * distinguish "valid token, empty roster" (render an empty VCALENDAR —
+   * PR-Agent #360 r1: a 404 on the first post-subscribe fetch makes some
+   * calendar clients drop the subscription) from "unknown/revoked token"
+   * (uniform 404, no enumeration).
+   */
+  async getCalendarFeedOwner(token: string): Promise<{ id: string } | null> {
+    const [owner] = await this.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.calendar_token, token))
+      .limit(1);
+    return owner ?? null;
+  }
+
+  /**
    * Resolve a capability token to its feed rows: the user's UPCOMING roster
    * matches (member-scope IS the access control — a subscriber can only ever
    * see their own roster; private matches stay private per P2-22). Recently
@@ -410,7 +427,6 @@ export class UsersService {
       .limit(1);
     // Uniform 404 semantics live in the controller; service just signals empty.
     if (!owner) return [];
-
     const rows = await this.db.execute(sql`
       SELECT
         m.id,

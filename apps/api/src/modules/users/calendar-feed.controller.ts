@@ -43,12 +43,18 @@ export class CalendarFeedController {
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw new NotFoundException('Calendar feed not found.');
     }
-    const events = await this.usersService.getCalendarFeed(token);
-    if (events.length === 0) {
-      // Uniform 404: unknown token AND revoked token AND (rare) empty roster
-      // are indistinguishable — no token enumeration, no existence leak.
+    // PR-Agent #360 r1 (REAL, fixed pre-merge): a valid token with zero
+    // upcoming matches must still render a valid (empty) VCALENDAR — the
+    // calendar app's FIRST fetch happens right after subscribe, and a 404
+    // there makes some clients surface "subscription failed" or drop it.
+    // Uniform 404 semantics are UNCHANGED for invalid tokens: unknown AND
+    // revoked both fail the owner lookup below (getCalendarFeed returns []),
+    // so third parties probing random tokens still get 404 — no enumeration.
+    const owner = await this.usersService.getCalendarFeedOwner(token);
+    if (!owner) {
       throw new NotFoundException('Calendar feed not found.');
     }
+    const events = await this.usersService.getCalendarFeed(token);
 
     // Player URL for the event page link (P1-17d: strip CR/LF from env — a
     // misconfigured value must not inject ICS content lines).

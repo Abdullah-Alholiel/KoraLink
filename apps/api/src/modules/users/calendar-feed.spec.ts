@@ -161,6 +161,7 @@ describe('CalendarFeedController (P2-446)', () => {
   function makeController(events: Array<Record<string, unknown>> | 'EMPTY') {
     const svc = {
       getCalendarFeed: jest.fn().mockResolvedValue(events === 'EMPTY' ? [] : events),
+      getCalendarFeedOwner: jest.fn().mockResolvedValue({ id: 'owner-1' }),
     };
     const config = { get: (k: string, d?: unknown) => (k === 'PLAYER_URL' ? 'https://pwa.example' : d) };
     const res = {
@@ -198,10 +199,28 @@ describe('CalendarFeedController (P2-446)', () => {
   });
 
   it('empty/revoked token renders a uniform 404 (no existence leak)', async () => {
-    const { ctrl } = makeController('EMPTY');
+    // Owner lookup resolves null for unknown AND revoked tokens (PR-Agent
+    // #360 r1 fix: the EMPTY-ROSTER case is NOT here anymore — a valid token
+    // renders an empty VCALENDAR so the first post-subscribe fetch succeeds).
+    const { ctrl, svc } = makeController('EMPTY');
+    (svc.getCalendarFeedOwner as jest.Mock).mockResolvedValue(null);
     await expect(ctrl.getCalendarFeed('y'.repeat(43), {} as never)).rejects.toMatchObject({
       status: 404,
     });
+    expect(svc.getCalendarFeed).not.toHaveBeenCalled();
+  });
+
+  it('valid token with an empty roster renders an empty VCALENDAR (200) — PR-Agent #360 r1 pin', async () => {
+    // A user who subscribes before having upcoming matches must NOT get a
+    // failing first fetch — some calendar clients surface "subscription
+    // failed" or drop the subscription on it.
+    const { ctrl, res, svc } = makeController('EMPTY');
+    (svc.getCalendarFeedOwner as jest.Mock).mockResolvedValue({ id: 'owner-1' });
+    await ctrl.getCalendarFeed('y'.repeat(43), res as never);
+    expect(res.headers['Content-Type']).toContain('text/calendar');
+    expect(res.body).toContain('BEGIN:VCALENDAR');
+    expect(res.body).toContain('END:VCALENDAR');
+    expect(res.body).not.toContain('BEGIN:VEVENT');
   });
 
   it('renders a VCALENDAR with escaped text, stable UID and player URL', async () => {
