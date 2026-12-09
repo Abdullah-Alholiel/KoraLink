@@ -207,3 +207,50 @@ describe('promote-flow + env.example carry the release precondition', () => {
     expect(example).toContain('DEDICATED prod redis');
   });
 });
+
+describe('release-verify.sh push-key bake check (D-20261209-01, run #263)', () => {
+  const script = () => read('scripts/release-verify.sh');
+
+  it('accepts the VAPID key prefix as the 5th argument', () => {
+    expect(script()).toContain('VAPID_KEY_PREFIX="${5:-}"');
+  });
+
+  it('greps the SERVED chunks for the literal key prefix (value-bake semantics)', () => {
+    const src = script();
+    expect(src).toContain('grep -qF -- "$VAPID_KEY_PREFIX"');
+    expect(src).toContain('_next/static/chunks/');
+  });
+
+  it('FAILS with the Build-Variable guidance when the prefix is absent', () => {
+    const src = script();
+    expect(src).toContain('push key prefix NOT found in served chunks');
+    expect(src).toContain('Coolify BUILD variable');
+  });
+
+  it('SKIPS cleanly when no prefix is given (keyless staging releases)', () => {
+    expect(script()).toContain('SKIPPED (no VAPID_KEY_PREFIX given)');
+  });
+
+  it('CORS probe parses header_json WITHOUT python3 (Reviewer A run #263 false-pass)', () => {
+    const src = script();
+    // the sed parse must be present…
+    expect(src).toContain('sed -n \'s/.*"access-control-allow-origin"');
+    // …and the ACAO assignment line itself must carry NO python3 parse…
+    expect(src).not.toMatch(/^ACAO=\$.*python3/m);
+    // …with no python3 fallback that can silently empty ACAO (`|| true` swallow)
+    expect(src).not.toContain(`|| true)\n[ "$ACAO" != "https://evil.example" ]`);
+  });
+
+  it('documents the runtime-vs-build trap in promote-flow.md + env-matrices.md', () => {
+    const flow = read('docs/plans/environment-segregation/runbooks/promote-flow.md');
+    expect(flow).toContain('VAPID_KEY_PREFIX');
+    expect(flow).toContain('Coolify Build Variable');
+    const matrices = read('docs/plans/environment-segregation/env-matrices.md');
+    expect(matrices).toContain('NEXT_PUBLIC_VAPID_PUBLIC_KEY');
+    expect(matrices).toContain('Build Variable on the PWA app');
+  });
+
+  it('passes bash -n (syntax valid)', () => {
+    execSync(`bash -n ${join(repoRoot, 'scripts/release-verify.sh')}`);
+  });
+});

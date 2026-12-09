@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
 # release-verify.sh — post-release cutover matrix (devops-cycle §6), reusable
 # locally AND from CI (release-verify workflow). Public probes only; no tokens.
-# Usage: scripts/release-verify.sh <API_BASE> <PWA_URL> [ADMIN_URL] [EXPECTED_SHA]
+# Usage: scripts/release-verify.sh <API_BASE> <PWA_URL> [ADMIN_URL] [EXPECTED_SHA] [VAPID_KEY_PREFIX]
 #   e.g. scripts/release-verify.sh https://koralink-api.onrender.com/api/v1 \
 #          https://kora-link-player-pwa.vercel.app https://kora-link-admin.vercel.app \
-#          "$GIT_SHA"
+#          "$GIT_SHA" "BAmkx…"
 # EXPECTED_SHA (D-20261119-03, run #217): when set, the API /health body must
 # carry `commit` EQUAL to it. Catches the run-#216 failure class — Render
 # rolled prod back to the Sep-25 build and every HTTP probe stayed 200 while
 # the WRONG build served for weeks. `commit` missing while EXPECTED_SHA is
 # set = old build predating the identity field = FAIL.
+# VAPID_KEY_PREFIX (D-20261209-01, run #263): when set, at least one served
+# PWA JS chunk must contain this literal prefix. NEXT_PUBLIC_VAPID_PUBLIC_KEY
+# is a Coolify BUILD variable (player-pwa/Dockerfile bakes it into the client
+# chunks); setting it runtime-only deploys push SILENTLY OFF ("not-configured"
+# in usePushNotifications) and no HTTP probe can tell — except this one.
+# Leave empty to SKIP (staging runs keyless by design); provided-but-absent
+# from every chunk = FAIL (the exact D-20261209-01 trap).
 set -uo pipefail
 API="${1:?api base url (…/api/v1)}"
 PWA="${2:?pwa url}"
 ADMIN="${3:-}"
 EXPECTED_SHA="${4:-}"
+VAPID_KEY_PREFIX="${5:-}"
 FAIL=0
 ok()   { echo "  [ok] $1"; }
 bad()  { echo "  [FAIL] $1"; FAIL=1; }
@@ -85,7 +93,44 @@ if [ -n "$ADMIN" ]; then
 fi
 
 echo "── 6. CORS: API must NOT echo arbitrary origins ──"
-ACAO=$(curl -s -o /dev/null -w '%{header_json}' --max-time 30 -X OPTIONS "$API/auth/dev-login" -H "Origin: https://evil.example" -H "Access-Control-Request-Method: POST" | python3 -c 'import sys,json;print(json.load(sys.stdin).get("access-control-allow-origin",""))' 2>/dev/null || true)
-[ "$ACAO" != "https://evil.example" ] && ok "foreign origin not echoed" || bad "CORS echoes evil origin!"
+# grep/sed parse of %{header_json} — NO python3 dependency. The previous
+# python3 -c parse was wrapped in `2>/dev/null || true` (Reviewer A, run #263):
+# on a host without python3 the whole probe silently degraded to ACAO="" and
+# FALSE-PASSED ("foreign origin not echoed") — the release gate losing its
+# teeth exactly when the parser is missing. header_json emits
+# "key":["value"] pairs; sed extracts the ACAO value.
+ACAO=$(curl -s -o /dev/null -w '%{header_json}' --max-time 30 -X OPTIONS "$API/auth/dev-login" -H "Origin: https://evil.example" -H "Access-Control-Request-Method: POST" | sed -n 's/.*"access-control-allow-origin":\["\{0,1\}\([^"]*\)"\{0,1\}\].*/\1/p' | head -1)
+[ "$ACAO" != "https://evil.example" ] && ok "foreign origin not echoed (ACAO='${ACAO:-<none>}')" || bad "CORS echoes evil origin!"
+
+if [ -n "$VAPID_KEY_PREFIX" ]; then
+  echo "── 7. Push VAPID public key baked into served PWA chunks (D-20261209-01) ──"
+  # NEXT_PUBLIC_* is inlined as a VALUE by the Next.js compiler — the variable
+  # NAME never appears in the bundle, so the check greps the literal key
+  # prefix. Scan the shell's chunk list first (already fetched in §3), then
+  # fall back to a fetch of the built service worker's import list if needed.
+  FOUND=""
+  # cap 60: the Next.js shell lists ~30 chunks; the baked env value sits in a
+  # mid-list vendor chunk (run #263 live probe: #15 of 29) — head -8 missed it.
+  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | head -60); do
+    if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$VAPID_KEY_PREFIX"; then FOUND="$C"; break; fi
+  done
+  if [ -z "$FOUND" ]; then
+    SW=$(curl -s --max-time 30 "$PWA/sw.js" || true)
+    # the service worker itself may carry the key (workbox precache manifest or
+    # a direct inline); scan its body, then any chunks it references
+    printf '%s' "$SW" | grep -qF -- "$VAPID_KEY_PREFIX" && FOUND="sw.js"
+    for C in $(printf '%s' "$SW" | grep -oE '/_next/static/chunks/[^"]+\.js' | head -60); do
+      [ -n "$FOUND" ] && break
+      if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$VAPID_KEY_PREFIX"; then FOUND="$C"; break; fi
+    done
+  fi
+  if [ -n "$FOUND" ]; then
+    ok "push public key prefix present in $FOUND"
+  else
+    bad "push key prefix NOT found in served chunks — NEXT_PUBLIC_VAPID_PUBLIC_KEY was set as a RUNTIME variable (it must be a Coolify BUILD variable on the PWA app; player-pwa/Dockerfile bakes it at build) — push ships silently OFF"
+  fi
+else
+  echo "── 7. Push VAPID bake check: SKIPPED (no VAPID_KEY_PREFIX given) ──"
+fi
 
 if [ "$FAIL" = "0" ]; then echo "RELEASE-VERIFY: ALL GREEN"; else echo "RELEASE-VERIFY: FAILURES PRESENT"; exit 1; fi
