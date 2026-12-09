@@ -235,10 +235,18 @@ describe('release-verify.sh push-key bake check (D-20261209-01, run #263)', () =
     const src = script();
     // the sed parse must be present…
     expect(src).toContain('sed -n \'s/.*"access-control-allow-origin"');
-    // …and the ACAO assignment line itself must carry NO python3 parse…
+    // …the ACAO assignment line itself must carry NO python3 parse…
     expect(src).not.toMatch(/^ACAO=\$.*python3/m);
-    // …with no python3 fallback that can silently empty ACAO (`|| true` swallow)
-    expect(src).not.toContain(`|| true)\n[ "$ACAO" != "https://evil.example" ]`);
+    // …and a FAILED curl (code 000) must FAIL the probe, never false-pass
+    // (PR-Agent r1 on #365: same false-pass class, curl-failure layer)
+    expect(src).toContain('CORS probe could not complete');
+    expect(src).toContain('CORS_CODE');
+  });
+
+  it('rejects short/generic VAPID prefixes (PR-Agent r1 on #365: minified-JS collision false-pass)', () => {
+    const src = script();
+    expect(src).toContain('VAPID_KEY_PREFIX too short');
+    expect(src).toContain('must be plain base64url characters');
   });
 
   it('documents the runtime-vs-build trap in promote-flow.md + env-matrices.md', () => {

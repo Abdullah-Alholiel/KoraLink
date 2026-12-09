@@ -99,11 +99,36 @@ echo "── 6. CORS: API must NOT echo arbitrary origins ──"
 # FALSE-PASSED ("foreign origin not echoed") — the release gate losing its
 # teeth exactly when the parser is missing. header_json emits
 # "key":["value"] pairs; sed extracts the ACAO value.
-ACAO=$(curl -s -o /dev/null -w '%{header_json}' --max-time 30 -X OPTIONS "$API/auth/dev-login" -H "Origin: https://evil.example" -H "Access-Control-Request-Method: POST" | sed -n 's/.*"access-control-allow-origin":\["\{0,1\}\([^"]*\)"\{0,1\}\].*/\1/p' | head -1)
-[ "$ACAO" != "https://evil.example" ] && ok "foreign origin not echoed (ACAO='${ACAO:-<none>}')" || bad "CORS echoes evil origin!"
+# PR-Agent r1 on #365 (run #263): a FAILED/TIMED-OUT curl also yields an empty
+# ACAO — probe the HTTP code too and treat 000 (no response) as a FAIL, never
+# a pass. header_json may contain "|", so split on the FIRST pipe only (code
+# is 3 chars or 000 and can never contain one).
+CORS_RESP=$(curl -s -o /dev/null -w '%{http_code}|%{header_json}' --max-time 30 -X OPTIONS "$API/auth/dev-login" -H "Origin: https://evil.example" -H "Access-Control-Request-Method: POST" || true)
+CORS_CODE="${CORS_RESP%%|*}"
+CORS_HEADERS="${CORS_RESP#*|}"
+if [ "$CORS_CODE" = "000" ]; then
+  bad "CORS probe could not complete (curl error/timeout, code 000) — probe inconclusive, NOT a pass"
+else
+  ACAO=$(printf '%s' "$CORS_HEADERS" | sed -n 's/.*"access-control-allow-origin":\["\{0,1\}\([^"]*\)"\{0,1\}\].*/\1/p' | head -1)
+  [ "$ACAO" != "https://evil.example" ] && ok "foreign origin not echoed (ACAO='${ACAO:-<none>}')" || bad "CORS echoes evil origin!"
+fi
 
 if [ -n "$VAPID_KEY_PREFIX" ]; then
   echo "── 7. Push VAPID public key baked into served PWA chunks (D-20261209-01) ──"
+  # PR-Agent r1 on #365 (run #263): a short/generic prefix (2-3 chars) collides
+  # with unrelated minified JS and green-lights a runtime-only deploy. Real web
+  # push public keys are 87 chars and START with a fixed draft; base64url can
+  # technically start with any alnum/-/_, so enforce length 8+ (uniqueness in
+  # minified bundles) + no chars outside the base64url alphabet + no shell
+  # metacharacters (the prefix is grepped with -F, but keep the arg inert).
+  case "$VAPID_KEY_PREFIX" in
+    *[!A-Za-z0-9_-]*) bad "VAPID_KEY_PREFIX must be plain base64url characters (letters, digits, _ or -)"; VAPID_KEY_PREFIX="" ;;
+  esac
+  if [ -n "$VAPID_KEY_PREFIX" ] && [ "${#VAPID_KEY_PREFIX}" -lt 8 ]; then
+    bad "VAPID_KEY_PREFIX too short (${#VAPID_KEY_PREFIX} chars) — use at least 8 chars of the key's START (real keys are 87 chars); a short prefix collides with minified JS and false-passes"
+    VAPID_KEY_PREFIX=""
+  fi
+  if [ -n "$VAPID_KEY_PREFIX" ]; then
   # NEXT_PUBLIC_* is inlined as a VALUE by the Next.js compiler — the variable
   # NAME never appears in the bundle, so the check greps the literal key
   # prefix. Scan the shell's chunk list first (already fetched in §3), then
@@ -128,6 +153,7 @@ if [ -n "$VAPID_KEY_PREFIX" ]; then
     ok "push public key prefix present in $FOUND"
   else
     bad "push key prefix NOT found in served chunks — NEXT_PUBLIC_VAPID_PUBLIC_KEY was set as a RUNTIME variable (it must be a Coolify BUILD variable on the PWA app; player-pwa/Dockerfile bakes it at build) — push ships silently OFF"
+  fi
   fi
 else
   echo "── 7. Push VAPID bake check: SKIPPED (no VAPID_KEY_PREFIX given) ──"
