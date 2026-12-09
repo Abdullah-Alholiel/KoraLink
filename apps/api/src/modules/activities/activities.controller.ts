@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, UseGuards, BadRequestException } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
@@ -39,11 +39,20 @@ export class ActivitiesController {
     @CurrentUser() user: { sub: string },
     @Query('page') page?: string,
     @Query('perPage') perPage?: string,
+    @Query('verb') verb?: string,
   ) {
+    // P2-455 (run #262): verb=broadcast narrows the SAME directed feed to
+    // ops/venue announcements — one whitelist value, unknown values 400.
+    const verbFilter =
+      verb === undefined || verb === '' ? undefined : verb === 'broadcast' ? 'broadcast' : undefined;
+    if (verb !== undefined && verb !== '' && verbFilter === undefined) {
+      throw new BadRequestException('Unsupported verb filter. Supported: broadcast.');
+    }
     return this.activitiesService.getNotifications(
       user.sub,
       page ? parseInt(page, 10) : 1,
       perPage ? parseInt(perPage, 10) : 20,
+      verbFilter,
     );
   }
 
