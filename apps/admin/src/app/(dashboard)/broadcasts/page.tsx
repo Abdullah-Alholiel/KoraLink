@@ -142,13 +142,12 @@ export default function BroadcastsPage() {
   const canSend = title.trim().length >= 4 && body.trim().length >= 4 && !sending && online;
 
   async function handleSend() {
+    // Offline affordance: the submit button is disabled + tooltiped while
+    // offline (canSend carries && online), so this handler can only run
+    // online — no in-handler guard needed (PR-Agent #364 r1 MINOR: an
+    // unreachable guard here would be dead code; openDrill keeps its guard
+    // because the history rows' buttons are not disabled).
     if (!canSend) return;
-    if (!online) {
-      // Offline guard (Reviewer B run #262): fail fast with truthful copy —
-      // the request was never attempted, so nothing was sent.
-      setError(terr('offline'));
-      return;
-    }
     if (!window.confirm(t('sendConfirm'))) return;
     setSending(true);
     setSent(null);
