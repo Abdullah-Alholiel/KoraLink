@@ -59,8 +59,17 @@ still verified; if it goes red, re-run the workflow after the apps come up
 
 ```bash
 scripts/release-verify.sh https://api.145.241.109.213.sslip.io/api/v1 \
-  https://app.145.241.109.213.sslip.io https://admin.145.241.109.213.sslip.io <SHA>
+  https://app.145.241.109.213.sslip.io https://admin.145.241.109.213.sslip.io <SHA> [VAPID_KEY_PREFIX]
 ```
+
+> **Push-key bake check (D-20261209-01, run #263):** when the release sets
+> `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, pass the key's literal prefix as the 5th
+> argument. Next.js inlines the VALUE into the client chunks — a runtime-only
+> Coolify variable deploys push silently OFF, and this is the only probe that
+> catches it (it greps the served JS for the prefix; absent = FAIL). Keyless
+> releases omit the argument and the check is skipped. The key MUST be set as
+> a **Coolify Build Variable on the PWA app** (player-pwa/Dockerfile bakes it
+> at build; `usePushNotifications.ts` reports "not-configured" otherwise).
 
 1. API `/api/v1/health` → 200 with `commit` == the released SHA (release-verify FAILs
    on mismatch — this is the stale-build tripwire, P2-387).

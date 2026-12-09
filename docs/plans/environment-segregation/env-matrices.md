@@ -20,6 +20,7 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | `NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR` | — | **unset** (bar visible) | **unset** |
 | `NEXT_PUBLIC_SENTRY_ENV` | — | `staging` | `staging` |
 | Sentry `environment` | via `NODE_ENV=staging` (existing init) | `NEXT_PUBLIC_SENTRY_ENV` | `NEXT_PUBLIC_SENTRY_ENV` |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | empty today (push off BY DESIGN on staging; when set → see the production-table Build-Variable note) | empty | — |
 | `UNIFONIC_APP_SID` | empty (graceful: OTP logged to journalctl) | — | — |
 | `TURNSTILE_ENABLED` | `true` (armed 2026-12-02, t_5b44559a browser proof) | — | — |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET_KEY` | official Cloudflare TEST pair: visible always-pass sitekey `1x00000000000000000000AA` + always-pass secret `1x0000000000000000000000000000000AA` (staging `NODE_ENV=staging` → the prod boot-guard that rejects dummy secrets does NOT apply; the widget shows the "for testing only" banner). **Prod must NEVER receive the test secret** — `assertEnvFlags`/turnstile boot-guard throws under `NODE_ENV=production`. Revert = remove the 3 `TURNSTILE_*` lines from `apps/api/.env` + restart (widget unmounts; page falls back to token-less sends) | — | — |
@@ -42,6 +43,7 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | `NEXT_PUBLIC_API_URL` | — | `https://koralink-api.onrender.com/api/v1` | `https://koralink-api.onrender.com/api/v1` |
 | `NEXT_PUBLIC_APP_URL` | — | `https://kora-link-player-pwa.vercel.app` | `https://kora-link-admin.vercel.app` |
 | `NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR` | — | `true` (REQUIRED — tree-shakes bar, Strix P0-7) | `true` (REQUIRED for admin too since Card 3, 2026-11-29: gates the login page's "Sign in (dev)" button at build time; the earlier "harmless" note was wrong — the button shipped in release/v2 because admin's Dockerfile lacked the ARG and the page never read the flag) |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | — | when B4 lands, set as a Coolify **Build Variable on the PWA app** (NOT runtime-only): player-pwa/Dockerfile bakes it into the client chunks at build; a runtime-only variable deploys with push silently off — `usePushNotifications.ts` stays "not-configured" and no HTTP probe notices (D-20261209-01, same build-time trap class as DEV_LOGIN_BAR). Post-deploy proof: `scripts/release-verify.sh … <SHA> <key-prefix>` — §7 greps the served chunks for the prefix; absent = FAIL, omit the arg to skip | — |
 | `NEXT_PUBLIC_SENTRY_ENV` | — | `production` | `production` |
 | Sentry `environment` | via `NODE_ENV=production` | `NEXT_PUBLIC_SENTRY_ENV` | `NEXT_PUBLIC_SENTRY_ENV` |
 | `UNIFONIC_APP_SID` | empty until Abdullah provides → then via Render env-var API, then flip `DEV_LOGIN_ENABLED=false` | — | — |
