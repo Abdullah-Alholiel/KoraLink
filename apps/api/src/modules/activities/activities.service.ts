@@ -1,4 +1,4 @@
-import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
+import { BadRequestException, Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
 import { eq, inArray, and, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
@@ -283,8 +283,19 @@ export class ActivitiesService {
     return this.queryFeed(userId, 'all', page, perPage);
   }
 
-  async getNotifications(userId: string, page = 1, perPage = 20) {
-    return this.queryFeed(userId, 'directed', page, perPage);
+  async getNotifications(
+    userId: string,
+    page = 1,
+    perPage = 20,
+    /** P2-455 (run #262): 'broadcast' narrows the directed feed to announcements. */
+    verbFilter?: 'broadcast',
+  ) {
+    if (verbFilter !== undefined && verbFilter !== 'broadcast') {
+      // Whitelist guard (mirrors the controller check — the service is also
+      // called internally; never let an unknown value widen the query).
+      throw new BadRequestException('Unsupported verb filter. Supported: broadcast.');
+    }
+    return this.queryFeed(userId, 'directed', page, perPage, verbFilter);
   }
 
   private async queryFeed(
@@ -292,6 +303,7 @@ export class ActivitiesService {
     filter: 'all' | 'directed',
     page: number,
     perPage: number,
+    verbFilter?: 'broadcast',
   ) {
     const offset = (Math.max(1, page) - 1) * Math.min(100, Math.max(1, perPage));
 
@@ -302,6 +314,12 @@ export class ActivitiesService {
             OR (a.verb = 'joined_match' AND m.host_id = ${userId}::text)
           )`
         : sql``;
+
+    // P2-455 (run #262): additive predicate — announcements = the
+    // broadcast_sent subset of the directed feed. ANDed, never a
+    // short-circuit of the directed/status clauses (venue-feed rule).
+    const verbClause =
+      verbFilter === 'broadcast' ? sql`AND a.verb = 'broadcast_sent'` : sql``;
 
     const rows = await this.db.execute(sql`
       SELECT
@@ -329,6 +347,7 @@ export class ActivitiesService {
       LEFT JOIN ${venues} v ON v.id = p.venue_id
       WHERE fi.recipient_id = ${userId}::text
         ${directedClause}
+        ${verbClause}
       ORDER BY
         (
           3.0 * exp(-1.0 * EXTRACT(EPOCH FROM (NOW() - a.created_at)) / 86400.0)
@@ -353,6 +372,7 @@ export class ActivitiesService {
       LEFT JOIN ${matches} m ON m.id = a.match_id
       WHERE fi.recipient_id = ${userId}::text
         ${directedClause}
+        ${verbClause}
     `)) as unknown as Array<{ total: number }>;
 
     const items = (rows as unknown as RawFeedRow[]).map((r) => this.mapRow(r));

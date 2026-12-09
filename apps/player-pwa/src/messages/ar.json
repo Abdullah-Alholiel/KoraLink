@@ -1304,6 +1304,11 @@
   },
   "notifications": {
     "title": "الإشعارات",
+    "tabGroupLabel": "عرض الإشعارات",
+    "tabAll": "الكل",
+    "tabAnnouncements": "الإعلانات",
+    "announcementsEmpty": "لا توجد إعلانات بعد",
+    "announcementsEmptyDescription": "ستظهر هنا تحديثات وأخبار KoraLink والملاعب التي تتابعها",
     "empty": "لا توجد إشعارات جديدة",
     "markAllRead": "تحديد الكل كمقروء",
     "markAllFailed": "تعذّر تحديد الإشعارات كمقروءة. تمت استعادة عدد غير المقروء — حاول مجدداً.",

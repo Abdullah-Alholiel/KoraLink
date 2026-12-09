@@ -1304,6 +1304,11 @@
   },
   "notifications": {
     "title": "Notifications",
+    "tabGroupLabel": "Notification view",
+    "tabAll": "All",
+    "tabAnnouncements": "Announcements",
+    "announcementsEmpty": "No announcements yet",
+    "announcementsEmptyDescription": "Updates and news from KoraLink and your venues will appear here",
     "empty": "You're all caught up",
     "markAllRead": "Mark all read",
     "markAllFailed": "Could not mark notifications as read. Your unread count was restored — try again.",

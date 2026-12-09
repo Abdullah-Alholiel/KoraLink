@@ -8,6 +8,7 @@ import PageHeader from '@/components/PageHeader';
 import LoadingState from '@/components/LoadingState';
 import LoadError from '@/components/LoadError';
 import { api, apiErrorToMessage } from '@/lib/api';
+import { useOnline } from '@/lib/use-online';
 
 /**
  * P1-45 (run #249 — D-20261202-01, owner decision D-20261106-06): the ops
@@ -53,6 +54,11 @@ const BODY_MAX = 500;
 export default function BroadcastsPage() {
   const t = useTranslations('broadcasts');
   const terr = useTranslations('errors');
+  // Reviewer B run #262 (P2 polish-1): offline guard — mirrors venues
+  // (P2-412). While offline, the composer submit is blocked up-front with
+  // the standard "nothing was sent" copy instead of a generic fetch error
+  // AFTER the fact; drill-down buttons get the same disabled treatment.
+  const online = useOnline();
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -97,6 +103,11 @@ export default function BroadcastsPage() {
 
   function openDrill(b: BroadcastHistoryItem) {
     if (!b.id) return;
+    if (!online) {
+      // Offline guard (Reviewer B run #262): don't fire a doomed fetch.
+      setDrillError(terr('offline'));
+      return;
+    }
     setDrill({ id: b.id, title: b.title });
     setDrillStatus('all');
     void loadDeliveries(b.id, 'all');
@@ -128,9 +139,14 @@ export default function BroadcastsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const canSend = title.trim().length >= 4 && body.trim().length >= 4 && !sending;
+  const canSend = title.trim().length >= 4 && body.trim().length >= 4 && !sending && online;
 
   async function handleSend() {
+    // Offline affordance: the submit button is disabled + tooltiped while
+    // offline (canSend carries && online), so this handler can only run
+    // online — no in-handler guard needed (PR-Agent #364 r1 MINOR: an
+    // unreachable guard here would be dead code; openDrill keeps its guard
+    // because the history rows' buttons are not disabled).
     if (!canSend) return;
     if (!window.confirm(t('sendConfirm'))) return;
     setSending(true);
@@ -205,6 +221,8 @@ export default function BroadcastsPage() {
           <button
             onClick={handleSend}
             disabled={!canSend}
+            title={online ? undefined : terr('offline')}
+            aria-disabled={!online}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-green px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {sending ? <Megaphone className="h-4 w-4 animate-pulse" /> : <Send className="h-4 w-4" />}
@@ -273,11 +291,13 @@ export default function BroadcastsPage() {
                   key={f}
                   type="button"
                   aria-pressed={drillStatus === f}
+                  disabled={!online}
                   onClick={() => {
+                    if (!online) return;
                     setDrillStatus(f);
                     void loadDeliveries(drill.id, f);
                   }}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  className={`rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed ${
                     drillStatus === f
                       ? 'bg-brand-green text-white'
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200'

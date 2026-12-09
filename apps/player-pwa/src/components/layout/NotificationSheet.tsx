@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -25,7 +25,7 @@ import {
   Loader2,
   type LucideIcon,
 } from 'lucide-react';
-import { useNotificationsFeed, useMarkNotificationsRead, useUnreadNotificationCount } from '@/hooks/useNotificationsFeed';
+import { useNotificationsFeed, useMarkNotificationsRead, useUnreadNotificationCount, type NotificationsView } from '@/hooks/useNotificationsFeed';
 import { useAppStore } from '@/store/useAppStore';
 import type { ActivityVerb } from '@/hooks/useFeed';
 import { formatRelativeTime } from '@/lib/format';
@@ -97,6 +97,10 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
   const t = useTranslations();
   const locale = useLocale();
   const setNotificationBadge = useAppStore((s) => s.setNotificationBadge);
+  // P2-455 (run #262): two views — "All" (the classic directed feed) and
+  // "Announcements" (ops/venue broadcasts only, full body). The view rides
+  // the queryKey, so each tab keeps its own cache + scroll/page state.
+  const [view, setView] = useState<NotificationsView>('all');
   const {
     data,
     isLoading,
@@ -106,7 +110,7 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
     fetchNextPage,
     isFetchingNextPage,
     isFetchNextPageError,
-  } = useNotificationsFeed();
+  } = useNotificationsFeed(view);
   const { data: unread } = useUnreadNotificationCount(open);
   const markRead = useMarkNotificationsRead();
 
@@ -194,6 +198,38 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
           )}
         </div>
 
+        {/* P2-455 (run #262): view tabs — All vs Announcements. Segmented
+            control under the header; aria-pressed per the a11y standard. */}
+        <div
+          className="flex gap-1 px-5 pt-3 flex-shrink-0"
+          role="group"
+          aria-label={t('notifications.tabGroupLabel')}
+        >
+          {(
+            [
+              ['all', t('notifications.tabAll')],
+              ['broadcasts', t('notifications.tabAnnouncements')],
+            ] as Array<[NotificationsView, string]>
+          ).map(([key, label]) => {
+            const active = view === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setView(key)}
+                aria-pressed={active}
+                className={`flex-1 min-h-[40px] rounded-xl text-xs font-bold transition-colors ${
+                  active
+                    ? 'bg-brand-green text-white'
+                    : 'bg-gray-100 text-brand-black active:scale-95'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
         {/* Body — 5 UX states */}
         <div className="flex-1 overflow-y-auto scroll-container min-h-0 px-4 py-3">
           {/* 1. Loading */}
@@ -234,15 +270,26 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
             </div>
           )}
 
-          {/* 3. Empty */}
+          {/* 3. Empty — per-view copy (P2-455): announcements deserve their
+              own empty message, not the generic "no notifications" one. */}
           {!isLoading && !showError && items.length === 0 && (
             <div className="flex flex-col items-center justify-center py-14 px-6">
               <div className="w-16 h-16 rounded-full bg-brand-green/10 flex items-center justify-center mb-3">
-                <Bell className="w-7 h-7 text-brand-green" strokeWidth={1.5} />
+                {view === 'broadcasts' ? (
+                  <Megaphone className="w-7 h-7 text-brand-green" strokeWidth={1.5} />
+                ) : (
+                  <Bell className="w-7 h-7 text-brand-green" strokeWidth={1.5} />
+                )}
               </div>
-              <p className="text-sm font-bold text-brand-black">{t('notifications.empty')}</p>
+              <p className="text-sm font-bold text-brand-black">
+                {view === 'broadcasts'
+                  ? t('notifications.announcementsEmpty')
+                  : t('notifications.empty')}
+              </p>
               <p className="text-xs text-gray-400 text-center mt-1">
-                {t('notifications.emptyDescription')}
+                {view === 'broadcasts'
+                  ? t('notifications.announcementsEmptyDescription')
+                  : t('notifications.emptyDescription')}
               </p>
             </div>
           )}
@@ -290,9 +337,16 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
                             })}
                       </p>
                       {/* P1-45 (run #249): the broadcast message itself — the
-                          label only says who sent it; the content carries it. */}
+                          label only says who sent it; the content carries it.
+                          P2-455 (run #262): in the Announcements view the
+                          body renders FULL (no 3-line clamp) — the reason
+                          the tab exists is readable history. */}
                       {item.verb === 'broadcast_sent' && item.content?.body && (
-                        <p className="text-xs text-gray-500 mt-0.5 line-clamp-3 whitespace-normal">
+                        <p
+                          className={`text-gray-500 mt-0.5 whitespace-normal ${
+                            view === 'broadcasts' ? 'text-xs' : 'text-xs line-clamp-3'
+                          }`}
+                        >
                           {item.content.body}
                         </p>
                       )}
