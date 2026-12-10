@@ -17,8 +17,13 @@ brief.
 
 **Three points on where we are, so you can calibrate the review:**
 
-1. **Our production data is hosted inside the Kingdom.** The app, API, database and
-   object storage run on our own infrastructure in Riyadh. The remaining cross-border
+1. **Our production data is hosted inside the Kingdom.** The app, API and database
+   run on our own infrastructure in Riyadh. (One caveat we flag ourselves: the
+   self-hosted media storage is verified on our staging infrastructure and the
+   production hosting is verified, but production media storage is not yet
+   switched on — production uploads are disabled today, so no user files are
+   stored anywhere until that owner decision lands. Details in the attached
+   processors table, flagged UNVERIFIED.) The remaining cross-border
    flows are transactional email, crash reporting, push notifications, and — already
    running — a nightly encrypted offsite backup of the database to a private
    repository abroad (details in the attached processors table; question 7 asks you
@@ -47,7 +52,9 @@ brief.
 
 **How the product works, in one paragraph:** players create an account with a Saudi
 mobile number and one-time code, or an email address and one-time code; they top up an
-in-app wallet by card; the wallet is spent on pitch bookings and match fees, with a SAR
+in-app wallet by card — which in today's sandbox-only beta means test money, not real
+charges (card top-up is switched off in production until the live-payments launch,
+question 9) — the wallet is spent on pitch bookings and match fees, with a SAR
 5 per-joiner platform fee; hosts can open matches that others join; each match has a
 lobby chat, and disputes can be filed with photo evidence; venue partners manage their
 pitches and see their own settlements in a partner console; our operations team has an
@@ -71,6 +78,9 @@ Attached files:
   and refund/no-show extracts
 - `payments-live-wording.md` — DRAFT proposed terms wording for a launch with live
   card payments (question 9)
+
+(All of the above except `lawyer-brief.md` are in the attached `lawyer-package` folder;
+the brief is attached alongside it.)
 
 The placeholder controller name ("KoraLink Sports") and the missing commercial
 registration are deliberate and known — question 1 covers exactly what we need to

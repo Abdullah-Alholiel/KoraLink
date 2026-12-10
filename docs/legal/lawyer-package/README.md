@@ -5,7 +5,10 @@ conclusions.** Prepared 2026-11-30 (factory run #245, Life OS worker request
 D-20261130-02); refreshed 2026-12-03 (kanban card t_1d638d90) — offsite backup now
 live, `release/v3` in production, live-payments wording draft added; refreshed
 2026-12-08 (D-20261208-03) — opt-in calendar feed + signup consent record added
-below, object-storage location flagged UNVERIFIED pending an owner decision.*
+below, object-storage location flagged UNVERIFIED pending an owner decision;
+refreshed 2026-12-10 (factory run #265, D-20261210-02) — cover-email storage claim
+qualified, sandbox-only beta framing made explicit, attachment list matches the
+folder (the brief ships alongside it), 9-question count corrected in the brief.*
 
 ## Engineering facts added 2026-12-08 (recent product changes the lawyer should know about)
 

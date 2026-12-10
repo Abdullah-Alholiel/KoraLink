@@ -11,7 +11,7 @@ This brief exists so the lawyer's first pass can start from facts, not discovery
 
 > **2026-11-30 refresh (factory run #245, Life OS worker request D-20261130-02):** the
 > send-ready package now lives in **`docs/legal/lawyer-package/`** — a README index, a
-> one-tap cover email, the 8 questions, the processor/transfer table, and the privacy
+> one-tap cover email, the 9 questions, the processor/transfer table, and the privacy
 > notice + terms + PDPL/refund extracts in **EN + AR**, all generated from the product's
 > own message files (`scripts/build-lawyer-package.py`, which asserts EN/AR parity).
 > §3 and §4 claims 1–2 below were refreshed against live state: production hosting is
@@ -79,7 +79,7 @@ before registration vs after.
 | Sentry | error monitoring (project region EU: de.sentry.io) | error payloads (may contain data fragments) | EU |
 | PostHog | product analytics | pseudonymous IDs + app events | **US cloud** (`us.i.posthog.com`) — **OFF at launch** (key empty per owner decision D-20261124-03; see §4 claim 2) |
 | Oracle Cloud | app + DB hosting (this VPS) | full user DB | **Riyadh, KSA** (region me-riyadh-1, verified from the instance metadata today) |
-| SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS |
+| SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS — **STAGING-ONLY TODAY (UNVERIFIED for production):** production carries no storage keys and uploads are disabled there; no user media files are stored on production until the owner decides the storage posture (D-20261208-03) |
 | Render (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod API host | n/a (retired) |
 | Vercel | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod PWA host | n/a (retired) |
 | Neon (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod Postgres | n/a (retired) |
@@ -87,8 +87,11 @@ before registration vs after.
 **Cutover note (verified):** the production cutover plan (docs/plans/prod-on-vps.md) moved
 prod API + DB onto the **Riyadh VPS** (completed 2026-11-16; Coolify `release/v3` since
 the release/v3 bookkeeping merge — verified live 2026-12-03, commit `727d7bb9`).
-"Hosting inside the Kingdom" is now TRUE for prod traffic. Database,
-object storage and local backups live on the Riyadh VPS. The offsite backup copy
+"Hosting inside the Kingdom" is now TRUE for prod traffic. Database and
+local backups live on the Riyadh VPS. Media storage (self-hosted S3) is
+**staging-only today** — production uploads are disabled (no storage keys), so no
+user media files are stored on production until the owner decides the posture
+(D-20261208-03; flagged UNVERIFIED in the processors table). The offsite backup copy
 (age-encrypted, private GitHub repository — **live since 2026-12-02**, byte-verified
 nightly) is stored **outside the Kingdom**, so the lawyer should rule on that transfer
 (Q7). No legal conclusions here.

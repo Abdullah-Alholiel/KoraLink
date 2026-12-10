@@ -1,6 +1,6 @@
 # KoraLink — PDPL rights, refund and no-show extracts (EN)
 
-*Extracted verbatim from `apps/player-pwa/src/messages/en.json` (the `legal` namespace) on 2026-12-08.*
+*Extracted verbatim from `apps/player-pwa/src/messages/en.json` (the `legal` namespace) on 2026-12-10.*
 *This is a COPY of the product text — edit the app message files and re-run `scripts/build-lawyer-package.py` to refresh.*
 
 ## Part A — PDPL data rights, complaints, contact, children, lawful basis, breach
