@@ -119,8 +119,13 @@ analytics.
 
 ## Q6 — Transfer safeguards for the processors outside the Kingdom 🟠 needed before launch
 
-**Facts.** Production hosting, database and object storage are **inside the Kingdom
-(Riyadh)**. Three processors operate outside it: **Brevo (EU)** for email, **Sentry
+**Facts.** Production hosting and database are **inside the Kingdom (Riyadh)**
+(verified from the production probes and instance metadata). Media storage
+(self-hosted S3) is verified on **staging only** today — production carries no
+storage keys and uploads are disabled there, so no user media files exist on
+production until the owner decides the production storage posture (flagged
+UNVERIFIED in the processors table). Three processors operate outside the
+Kingdom: **Brevo (EU)** for email, **Sentry
 (EU)** for crash reporting, and the **push provider** (region per contract). The
 notice says transfers rely on "the transfer mechanisms permitted by PDPL (such as risk
 assessment, contractual safeguards, or your consent)" and that a record of transfers

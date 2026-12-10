@@ -100,3 +100,59 @@ describe('lawyer docs D-20261208-03 truth (run #261)', () => {
     expect(qRow).toContain('UNVERIFIED');
   });
 });
+
+// Run #265 (D-20261210-02, Life OS WORKER request): pre-send truth fixes for the
+// Sunday lawyer email. The cover email claimed production object storage runs in
+// Riyadh (only staging is verified; prod uploads are OFF), the product paragraph
+// implied real card charges (launch is a SANDBOX-ONLY beta, D-20261114-03), and
+// the brief's refresh note still said "8 questions" (there are 9). These pins
+// keep the send-copy truthful — a revert cannot silently restate an unqualified
+// storage claim or drop the beta framing.
+describe('lawyer docs D-20261210-02 send-truth (run #265)', () => {
+  const COVER = read('docs/legal/lawyer-package/cover-email.en.md');
+
+  it('cover email qualifies the object-storage claim (never states it as settled prod fact)', () => {
+    // The qualified caveat is present...
+    expect(COVER).toContain('production media storage is not yet');
+    expect(COVER).toContain('UNVERIFIED');
+    // ...and NO unqualified storage-in-Riyadh claim survives in any wrapping:
+    // normalize whitespace, then ban the claim pattern itself (PR-Agent r1:
+    // a wrap-bound exact ban misses reworded/rewrapped variants).
+    const flat = COVER.replace(/\s+/g, ' ');
+    expect(flat).not.toContain('object storage run on our own infrastructure in Riyadh');
+    // The remaining storage mention must carry the flag on the same line.
+    const storageLine = COVER.split('\n').find((l) => l.includes('processors table, flagged UNVERIFIED'));
+    expect(storageLine, 'cover email must keep the flagged-storage line').toBeDefined();
+  });
+
+  it('cover email frames card top-up as the sandbox-only beta (D-20261114-03), not live charges', () => {
+    expect(COVER).toContain('sandbox-only beta');
+    expect(COVER).toContain('test money');
+  });
+
+  it('attachment list matches the folder contents (brief ships alongside the package)', () => {
+    const listed = [...COVER.matchAll(/`([A-Za-z0-9._-]+\.md)`/g)].map((m) => m[1]);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const name of listed) {
+      expect(
+        existsSync(resolve(REPO, 'docs/legal', name)) ||
+          existsSync(resolve(REPO, 'docs/legal/lawyer-package', name)),
+        `cover email lists a file that does not exist: ${name}`,
+      ).toBe(true);
+    }
+    // The folder-vs-brief split is stated so the lawyer is never confused.
+    expect(COVER).toContain('lawyer-brief.md');
+  });
+
+  it('brief states the 9-question count (never the stale 8)', () => {
+    expect(BRIEF).toContain('the 9 questions');
+    expect(BRIEF).not.toContain('the 8 questions');
+  });
+
+  it('brief marks media storage staging-only (UNVERIFIED for production)', () => {
+    const row = BRIEF.split('\n').find((l) => l.includes('| SeaweedFS |'));
+    expect(row, 'brief must keep the SeaweedFS row').toBeDefined();
+    expect(row).toContain('STAGING-ONLY');
+    expect(BRIEF).toContain('staging-only today');
+  });
+});
