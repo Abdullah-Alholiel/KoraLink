@@ -123,10 +123,13 @@ export function useWalletHistoryInfinite(perPage: number = WALLET_HISTORY_PAGE_S
     WalletHistoryPage,
     FetchError,
     InfiniteData<WalletHistoryPage, number>,
-    readonly ['wallet', 'history', 'infinite', 'ar' | 'en'],
+    readonly ['wallet', 'history', 'infinite', 'ar' | 'en', number],
     number
   >({
-    queryKey: ['wallet', 'history', 'infinite', locale] as const,
+    // PR-Agent r1 (run #265): perPage rides the key — P2-15 says EVERY
+    // filter is in the key, and a parameter outside the key would let two
+    // different-size callers silently share one cache entry.
+    queryKey: ['wallet', 'history', 'infinite', locale, perPage] as const,
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       fetchWalletHistoryPage({ page: pageParam, perPage, locale }),

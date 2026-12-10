@@ -265,7 +265,7 @@ describe('useWallet hooks', () => {
       // notification lands on the next React commit — force it with rerender
       // (proven interplay from the useNotificationsFeed P2-352 suite).
       await waitFor(() => {
-        const cached = queryClient.getQueryData<{ pages: unknown[] }>(['wallet', 'history', 'infinite', 'en']);
+        const cached = queryClient.getQueryData<{ pages: unknown[] }>(['wallet', 'history', 'infinite', 'en', 20]);
         expect(cached?.pages).toHaveLength(2);
       });
       rerender();
@@ -292,7 +292,24 @@ describe('useWallet hooks', () => {
 
       // The paged entry shares the prefix — the invalidation refetched it.
       expect(mockFetcher.mock.calls.length).toBeGreaterThan(callsAfterFirstFetch);
-      expect(queryClient.getQueryData(['wallet', 'history', 'infinite', 'en'])).toBeDefined();
+      expect(queryClient.getQueryData(['wallet', 'history', 'infinite', 'en', 20])).toBeDefined();
+    });
+
+    it('carries perPage in the query key (PR-Agent r1: two page sizes never share an entry)', async () => {
+      mockFetcher.mockResolvedValue({ transactions: [], total: 0, hasMore: false });
+      const { wrapper, queryClient } = createWrapper();
+
+      renderHook(() => useWalletHistoryInfinite(50), { wrapper });
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(['wallet', 'history', 'infinite', 'en', 50]),
+        ).toBeDefined(),
+      );
+      // The default-size entry was never created — keys differ per size.
+      expect(queryClient.getQueryData(['wallet', 'history', 'infinite', 'en', 20])).toBeUndefined();
+      expect(mockFetcher).toHaveBeenCalledWith('/wallet/history', {
+        params: { page: '1', perPage: '50' },
+      });
     });
   });
 
