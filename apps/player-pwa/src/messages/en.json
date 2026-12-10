@@ -1110,6 +1110,7 @@
     "calendarEnabledNoCopy": "Feed enabled. Copy the link from Calendar feed next time you're here.",
     "calendarEnableFail": "Couldn't create the calendar feed. Check your connection and try again.",
     "calendarOpenApp": "Open in calendar app",
+    "calendarOpenFail": "Couldn't open the calendar app. Copy the link instead and add it manually.",
     "calendarRevoke": "Revoke",
     "calendarRevoked": "Calendar feed revoked — the old link no longer works",
     "calendarRevokeFail": "Couldn't revoke the feed. Check your connection and try again."

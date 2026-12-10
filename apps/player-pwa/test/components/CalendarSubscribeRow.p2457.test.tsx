@@ -160,6 +160,7 @@ describe('CalendarSubscribeRow — i18n parity (P2-457 keys)', () => {
     for (const key of [
       'calendarFeedHintOn',
       'calendarOpenApp',
+      'calendarOpenFail',
       'calendarEnableFail',
       'calendarRevokeFail',
     ]) {

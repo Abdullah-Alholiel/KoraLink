@@ -107,7 +107,9 @@ export function CalendarSubscribeRow() {
       // never into the DOM.
       window.location.href = res.webcalUrl;
     } catch (err) {
-      showToast(failCopy(err, 'calendarEnableFail'), 'error');
+      // PR-Agent r1 (#366): this action is OPEN, not create — the fallback
+      // copy must say which action failed (the feed may already exist).
+      showToast(failCopy(err, 'calendarOpenFail'), 'error');
     } finally {
       setBusy(false);
     }
