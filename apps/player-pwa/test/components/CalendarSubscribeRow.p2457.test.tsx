@@ -33,12 +33,18 @@ vi.mock('@/lib/fetcher', () => ({
 }));
 
 // next-intl: resolve against the REAL message files (missing key → fails).
+// Dotted keys resolve by walking the path (root-scope translator contract,
+// RouteError pattern); bare keys resolve inside the myGames namespace.
 vi.mock('next-intl', () => ({
   useTranslations: () => (key: string) => {
-    const found =
-      (enMessages.myGames as Record<string, unknown>)?.[key] ??
-      (enMessages.errors as Record<string, unknown>)?.[key] ??
-      key;
+    if (key.includes('.')) {
+      let node: unknown = enMessages;
+      for (const seg of key.split('.')) {
+        node = (node as Record<string, unknown>)?.[seg];
+      }
+      return typeof node === 'string' ? node : key;
+    }
+    const found = (enMessages.myGames as Record<string, unknown>)?.[key] ?? key;
     return typeof found === 'string' ? found : key;
   },
 }));
@@ -136,6 +142,23 @@ describe('CalendarSubscribeRow — a11y (design lens)', () => {
     expect(
       screen.getByRole('button', { name: enMessages.myGames.calendarOpenApp }),
     ).toBeInTheDocument();
+  });
+
+  it('Open reuses the URL minted in this mount — no second throttled POST (r2 #366)', async () => {
+    const postSpy = vi.fn(() =>
+      apiJson({ feedUrl: 'https://x/f', webcalUrl: 'webcal://x/t' }),
+    );
+    fetchImpl = vi.fn((_path: string, init?: RequestInit) =>
+      init?.method === 'POST' ? postSpy() : apiJson({ enabled: false }),
+    ) as unknown as (path: string, init?: RequestInit) => Promise<unknown>;
+
+    const user = userEvent.setup();
+    render(<CalendarSubscribeRow />);
+    await user.click(screen.getByRole('button', { name: enMessages.myGames.calendarSubscribe }));
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByRole('button', { name: enMessages.myGames.calendarOpenApp }));
+    // The second action MUST NOT mint again (3/min POST throttle).
+    expect(postSpy).toHaveBeenCalledTimes(1);
   });
 });
 

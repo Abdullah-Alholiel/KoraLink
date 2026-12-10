@@ -34,7 +34,9 @@ type CalendarTokenStatus = { enabled: boolean };
  */
 export function CalendarSubscribeRow() {
   const t = useTranslations('myGames');
-  const tErrors = useTranslations('errors');
+  // Root-scope translator for errors.* keys (RouteError pattern) — no
+  // string-splitting on ERROR_KEYS values (PR-Agent r2 #366 MINOR).
+  const tRoot = useTranslations();
   const showToast = useAppStore((s) => s.showToast);
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
@@ -49,7 +51,7 @@ export function CalendarSubscribeRow() {
   // falls back to this flow's generic line (keys kept for that fallback).
   const failCopy = (err: unknown, fallbackKey: string) => {
     const kind = classifyError(err);
-    return kind === 'unknown' ? t(fallbackKey) : tErrors(ERROR_KEYS[kind].split('.')[1]);
+    return kind === 'unknown' ? t(fallbackKey) : tRoot(ERROR_KEYS[kind]);
   };
 
   // P2-457: restore the real state on mount (flag-only read — the token
@@ -100,6 +102,13 @@ export function CalendarSubscribeRow() {
   };
 
   const openInCalendarApp = async () => {
+    // Reuse the webcal URL already minted in this mount (enable/copy or a
+    // prior open) before burning a throttled POST (PR-Agent r2 #366 MINOR:
+    // rapid copy/open toggling must not 429 on an active feed).
+    if (webcalRef.current) {
+      window.location.href = webcalRef.current;
+      return;
+    }
     setBusy(true);
     try {
       const res = await ensureUrls();
