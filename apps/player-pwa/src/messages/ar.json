@@ -740,6 +740,8 @@
     "myFavorites": "أنديةي المفضلة"
   },
   "wallet": {
+    "loadMoreError": "تعذّر تحميل المزيد من الحركات. تحقّق من اتصالك ثم أعد المحاولة.",
+    "loadMore": "تحميل الحركات الأقدم",
     "receiptTitle": "الإيصال",
     "receiptNumber": "رقم الإيصال",
     "receiptIssued": "تاريخ الإصدار",
