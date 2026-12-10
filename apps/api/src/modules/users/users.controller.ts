@@ -272,6 +272,26 @@ export class UsersController {
     return { revoked: true };
   }
 
+  /**
+   * P2-457 (run #264): mount-time status for the My Games subscribe row.
+   * Deliberately returns ONLY `{ enabled }` — the capability token is
+   * copy-only by design (see the POST handler above); a status read must
+   * never re-serve it.
+   */
+  @Get('me/calendar-token')
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @ApiOperation({ summary: 'Calendar feed status (enabled flag only)' })
+  @ApiOkResponse({
+    schema: {
+      type: 'object',
+      properties: { enabled: { type: 'boolean' } },
+      required: ['enabled'],
+    },
+  })
+  async getCalendarTokenStatus(@CurrentUser() user: { sub: string }) {
+    return this.usersService.getCalendarTokenStatus(user.sub);
+  }
+
   // ── GET /users/:id — Public profile ──────────────────────
   @Get(':id')
   @ApiOperation({ summary: 'Get public user profile by ID' })

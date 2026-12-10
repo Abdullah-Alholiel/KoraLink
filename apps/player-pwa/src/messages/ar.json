@@ -1104,10 +1104,13 @@
     "historyCancelled": "{count} ملغاة",
     "calendarFeed": "تقويم المباريات",
     "calendarFeedHint": "اشترك من تطبيق التقويم في جهازك",
+    "calendarFeedHintOn": "مشترك — ستتم مزامنة مبارياتك القادمة مع تطبيق التقويم في جهازك",
     "calendarSubscribe": "نسخ الرابط",
     "calendarCopied": "تم نسخ الرابط — أضفه في تطبيق التقويم",
     "calendarEnabledNoCopy": "تم تفعيل التقويم. انسخ الرابط من «تقويم المباريات» في زيارتك القادمة.",
     "calendarEnableFail": "تعذر إنشاء تقويم المباريات. تحقق من الاتصال وحاول مجدداً.",
+    "calendarOpenApp": "افتح في تطبيق التقويم",
+    "calendarOpenFail": "تعذر فتح تطبيق التقويم. انسخ الرابط وأضفه يدوياً.",
     "calendarRevoke": "إلغاء",
     "calendarRevoked": "تم إلغاء تقويم المباريات — الرابط القديم لم يعمل بعد الآن",
     "calendarRevokeFail": "تعذر إلغاء التقويم. تحقق من الاتصال وحاول مجدداً."
