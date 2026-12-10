@@ -115,8 +115,11 @@ describe('lawyer docs D-20261210-02 send-truth (run #265)', () => {
     // The qualified caveat is present...
     expect(COVER).toContain('production media storage is not yet');
     expect(COVER).toContain('UNVERIFIED');
-    // ...and the old unqualified sentence is gone.
-    expect(COVER).not.toContain('database and\n   object storage run on our own infrastructure');
+    // ...and NO unqualified storage-in-Riyadh claim survives in any wrapping:
+    // normalize whitespace, then ban the claim pattern itself (PR-Agent r1:
+    // a wrap-bound exact ban misses reworded/rewrapped variants).
+    const flat = COVER.replace(/\s+/g, ' ');
+    expect(flat).not.toContain('object storage run on our own infrastructure in Riyadh');
     // The remaining storage mention must carry the flag on the same line.
     const storageLine = COVER.split('\n').find((l) => l.includes('processors table, flagged UNVERIFIED'));
     expect(storageLine, 'cover email must keep the flagged-storage line').toBeDefined();
@@ -128,7 +131,7 @@ describe('lawyer docs D-20261210-02 send-truth (run #265)', () => {
   });
 
   it('attachment list matches the folder contents (brief ships alongside the package)', () => {
-    const listed = [...COVER.matchAll(/`([a-z0-9.-]+\.md)`/g)].map((m) => m[1]);
+    const listed = [...COVER.matchAll(/`([A-Za-z0-9._-]+\.md)`/g)].map((m) => m[1]);
     expect(listed.length).toBeGreaterThan(0);
     for (const name of listed) {
       expect(
