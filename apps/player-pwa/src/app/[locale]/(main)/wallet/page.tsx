@@ -18,10 +18,11 @@ import {
     AlertTriangle,
     X,
     Download,
+    Loader2,
 } from 'lucide-react';
 import {
     useWalletBalance,
-    useWalletHistory,
+    useWalletHistoryInfinite,
     useFetchAllWalletHistory,
 } from '@/hooks/useWallet';
 import { useAppStore } from '@/store/useAppStore';
@@ -109,11 +110,15 @@ export default function WalletPage() {
     } = useWalletBalance();
 
     const {
-        data: historyData,
+        data: historyPages,
         isLoading: historyLoading,
         error: historyError,
         refetch,
-    } = useWalletHistory();
+        hasNextPage,
+        fetchNextPage,
+        isFetchingNextPage,
+        isFetchNextPageError,
+    } = useWalletHistoryInfinite();
 
     const fetchAllHistory = useFetchAllWalletHistory();
     // P0-2 (run #169) / P2-331 (run #197): the Moyasar hosted-form flow
@@ -201,7 +206,9 @@ export default function WalletPage() {
 
     // Use API data only; show skeleton while loading
     const balance = balanceData?.balance ?? 0;
-    const transactions: Transaction[] = historyData?.transactions ?? [];
+    // P2-461: pages flattened oldest-page-first — the ledger renders every
+    // loaded page (page 1 initially; "Load older transactions" appends).
+    const transactions: Transaction[] = (historyPages?.pages ?? []).flatMap((p) => p.transactions);
     // P2-129 (run #92): real network state — a fetch ERROR is not proof of
     // being offline (run #92 play-feed fix, same class). The wallet is a
     // money surface: offline must never read as live.
@@ -380,7 +387,7 @@ export default function WalletPage() {
                 )}
 
                 {/* Empty state (API returned no transactions) — shared component (P2-247 adoption, run #172) */}
-                {!historyLoading && !historyError && historyData && transactions.length === 0 && (
+                {!historyLoading && !historyError && historyPages && transactions.length === 0 && (
                     <EmptyState
                         icon={Wallet}
                         title={t('wallet.noTransactions')}
@@ -437,6 +444,33 @@ export default function WalletPage() {
                                 </div>
                             </div>
                         ))}
+
+                        {/* P2-461 (run #265): load-more — appends older pages under
+                            the ledger (notification-sheet pattern: classified error
+                            line above the button, spinner + label swap while busy). */}
+                        {hasNextPage && (
+                            <div className="flex flex-col items-center gap-2 pt-1 pb-4">
+                                {isFetchNextPageError && !isFetchingNextPage && (
+                                    <p role="status" className="text-xs font-medium text-brand-red text-center px-4">
+                                        {t('wallet.loadMoreError')}
+                                    </p>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => void fetchNextPage()}
+                                    disabled={isFetchingNextPage}
+                                    aria-busy={isFetchingNextPage}
+                                    className="flex items-center gap-2 px-5 py-2.5 rounded-full border border-gray-200 text-xs font-semibold text-brand-black active:scale-95 transition-transform disabled:opacity-60"
+                                >
+                                    {isFetchingNextPage && (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} aria-hidden="true" />
+                                    )}
+                                    {isFetchingNextPage
+                                        ? t('common.loading')
+                                        : t('wallet.loadMore')}
+                                </button>
+                            </div>
+                        )}
 
                     </>
                 )}

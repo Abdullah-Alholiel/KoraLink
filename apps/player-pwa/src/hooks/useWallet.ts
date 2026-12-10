@@ -1,6 +1,11 @@
 'use client';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import { fetcher, FetchError } from '@/lib/fetcher';
 import type { Transaction } from '@/types';
 import {
@@ -94,6 +99,39 @@ export function useWalletHistory(params?: WalletHistoryParams) {
   return useQuery<WalletHistoryPage, FetchError>({
     queryKey: walletHistoryKey({ page, perPage, from, to, locale }),
     queryFn: () => fetchWalletHistoryPage({ page, perPage, from, to, locale }),
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** Page size shared by the paged ledger (P2-461) — matches the plain useWalletHistory default. */
+export const WALLET_HISTORY_PAGE_SIZE = 20;
+
+/**
+ * P2-461 (run #265): paged wallet ledger — the wallet screen previously
+ * rendered ONLY page 1 of the paginated history (Reviewer B run #265 P1),
+ * silently hiding every transaction past the first 20 from the UI. This
+ * infinite query reuses the SAME per-page fetch + locale-aware adaptation
+ * as useWalletHistory and shares the `['wallet','history', …]` key prefix,
+ * so the existing money-moved invalidations (useMatchActions join/leave,
+ * useTopup verify — plain `invalidateQueries({queryKey:['wallet','history']})`)
+ * keep clearing paged pages too (react-query prefix matching).
+ */
+export function useWalletHistoryInfinite(perPage: number = WALLET_HISTORY_PAGE_SIZE) {
+  const locale = useLocale() as 'ar' | 'en';
+  return useInfiniteQuery<
+    WalletHistoryPage,
+    FetchError,
+    InfiniteData<WalletHistoryPage, number>,
+    readonly ['wallet', 'history', 'infinite', 'ar' | 'en'],
+    number
+  >({
+    queryKey: ['wallet', 'history', 'infinite', locale] as const,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) =>
+      fetchWalletHistoryPage({ page: pageParam, perPage, locale }),
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.hasMore ? allPages.length + 1 : undefined,
     staleTime: 60_000,
     retry: false,
   });

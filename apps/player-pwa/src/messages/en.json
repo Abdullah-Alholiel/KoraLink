@@ -740,6 +740,8 @@
     "myFavorites": "My favorite clubs"
   },
   "wallet": {
+    "loadMoreError": "Couldn't load more transactions. Check your connection and try again.",
+    "loadMore": "Load older transactions",
     "receiptTitle": "Receipt",
     "receiptNumber": "Receipt No.",
     "receiptIssued": "Issued",
