@@ -145,16 +145,13 @@ export function CalendarSubscribeRow() {
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-brand-black">{t('calendarFeed')}</p>
-        {enabled ? (
-          // P2-457: the hint carries the subscribed state (announced to AT
-          // via aria-live — the buttons below are ACTIONS, not a toggle, so
-          // they deliberately carry no aria-pressed; PR-Agent r3 #366).
-          <p className="text-xs text-gray-500 truncate" aria-live="polite">
-            {t('calendarFeedHintOn')}
-          </p>
-        ) : (
-          <p className="text-xs text-gray-500 truncate">{t('calendarFeedHint')}</p>
-        )}
+        {/* P2-457: ONE persistent live region whose TEXT changes — a
+            conditionally-inserted live node is not announced by most screen
+            readers (PR-Agent r4 #366). The buttons below are ACTIONS, not a
+            toggle, so they deliberately carry no aria-pressed (r3 #366). */}
+        <p className="text-xs text-gray-500 truncate" aria-live="polite">
+          {enabled ? t('calendarFeedHintOn') : t('calendarFeedHint')}
+        </p>
       </div>
       {enabled ? (
         <div className="flex items-center gap-2 flex-shrink-0">
