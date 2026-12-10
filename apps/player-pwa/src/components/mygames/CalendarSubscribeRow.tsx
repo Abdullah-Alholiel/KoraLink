@@ -1,13 +1,21 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { CalendarDays, Copy, Check, ShieldOff, Loader2 } from 'lucide-react';
+import {
+  CalendarDays,
+  Copy,
+  Check,
+  ShieldOff,
+  Loader2,
+  ExternalLink,
+} from 'lucide-react';
 import { fetcher as apiFetch } from '@/lib/fetcher';
+import { classifyError, ERROR_KEYS } from '@/lib/error-classify';
 import { useAppStore } from '@/store/useAppStore';
-import { useRef } from 'react';
 
 type CalendarTokenResponse = { feedUrl: string; webcalUrl: string };
+type CalendarTokenStatus = { enabled: boolean };
 
 /**
  * P2-446 (run #260): My Games calendar subscribe row. Enable → copy the
@@ -15,25 +23,64 @@ type CalendarTokenResponse = { feedUrl: string; webcalUrl: string };
  * revoke instantly 404s every copy of the URL on the app's next refresh.
  * The capability URL never renders on screen — only copied — and never
  * enters logs.
+ *
+ * P2-457 (run #264): the row now restores its real state on mount via the
+ * flag-only GET /users/me/calendar-token (a subscribed player no longer
+ * sees the OFF state or re-taps the throttled POST on every visit), the
+ * hint line carries the subscribed state, "Open in calendar app" hands the
+ * webcal URL to the OS handler without ever rendering it, and enable/
+ * revoke failures render the classified error copy (errors.* namespace)
+ * instead of one generic "check your connection" line.
  */
 export function CalendarSubscribeRow() {
   const t = useTranslations('myGames');
+  const tErrors = useTranslations('errors');
   const showToast = useAppStore((s) => s.showToast);
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [copied, setCopied] = useState(false);
   // The token URL is deliberately NOT stored in component state beyond the
-  // copy call — state persistence would invite accidental rendering/logs.
+  // copy/open call — state persistence would invite accidental rendering/logs.
   const webcalRef = useRef('');
+
+  // Classified failure copy (error-message-standards): network/offline
+  // failures get the truthful errors.network line; unexpected server
+  // classes get their authored errors.* copy; only a truly unknown shape
+  // falls back to this flow's generic line (keys kept for that fallback).
+  const failCopy = (err: unknown, fallbackKey: string) => {
+    const kind = classifyError(err);
+    return kind === 'unknown' ? t(fallbackKey) : tErrors(ERROR_KEYS[kind].split('.')[1]);
+  };
+
+  // P2-457: restore the real state on mount (flag-only read — the token
+  // itself is never re-served by a status read).
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch<CalendarTokenStatus>('/users/me/calendar-token')
+      .then((res) => {
+        if (!cancelled && res?.enabled) setEnabled(true);
+      })
+      .catch(() => {
+        /* status read is best-effort: leave the OFF state on failure */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const ensureUrls = async () => {
+    const res = await apiFetch<CalendarTokenResponse>('/users/me/calendar-token', {
+      method: 'POST',
+    });
+    webcalRef.current = res.webcalUrl;
+    setEnabled(true);
+    return res;
+  };
 
   const enable = async () => {
     setBusy(true);
     try {
-      const res = await apiFetch<CalendarTokenResponse>('/users/me/calendar-token', {
-        method: 'POST',
-      });
-      webcalRef.current = res.webcalUrl;
-      setEnabled(true);
+      const res = await ensureUrls();
       try {
         await navigator.clipboard.writeText(res.webcalUrl);
         setCopied(true);
@@ -45,8 +92,22 @@ export function CalendarSubscribeRow() {
         // printing the token.
         showToast(t('calendarEnabledNoCopy'), 'success');
       }
-    } catch {
-      showToast(t('calendarEnableFail'), 'error');
+    } catch (err) {
+      showToast(failCopy(err, 'calendarEnableFail'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openInCalendarApp = async () => {
+    setBusy(true);
+    try {
+      const res = await ensureUrls();
+      // OS handoff only: the URL goes to the platform calendar handler,
+      // never into the DOM.
+      window.location.href = res.webcalUrl;
+    } catch (err) {
+      showToast(failCopy(err, 'calendarEnableFail'), 'error');
     } finally {
       setBusy(false);
     }
@@ -59,8 +120,8 @@ export function CalendarSubscribeRow() {
       setEnabled(false);
       webcalRef.current = '';
       showToast(t('calendarRevoked'), 'success');
-    } catch {
-      showToast(t('calendarRevokeFail'), 'error');
+    } catch (err) {
+      showToast(failCopy(err, 'calendarRevokeFail'), 'error');
     } finally {
       setBusy(false);
     }
@@ -73,7 +134,14 @@ export function CalendarSubscribeRow() {
       </div>
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-brand-black">{t('calendarFeed')}</p>
-        <p className="text-xs text-gray-500 truncate">{t('calendarFeedHint')}</p>
+        {enabled ? (
+          // P2-457: the hint carries the subscribed state (announced to AT).
+          <p className="text-xs text-gray-500" aria-live="polite">
+            {t('calendarFeedHintOn')}
+          </p>
+        ) : (
+          <p className="text-xs text-gray-500 truncate">{t('calendarFeedHint')}</p>
+        )}
       </div>
       {enabled ? (
         <div className="flex items-center gap-2 flex-shrink-0">
@@ -91,9 +159,18 @@ export function CalendarSubscribeRow() {
             {t('calendarRevoke')}
           </button>
           <button
+            onClick={openInCalendarApp}
+            disabled={busy}
+            aria-label={t('calendarOpenApp')}
+            className="min-h-hit min-w-hit px-3 py-2 rounded-full text-xs font-semibold text-brand-green bg-brand-green/5 hover:bg-brand-green/10 disabled:opacity-50 flex items-center gap-1"
+          >
+            <ExternalLink className="w-4 h-4" strokeWidth={2} />
+          </button>
+          <button
             onClick={enable}
             disabled={busy}
             aria-label={t('calendarSubscribe')}
+            aria-pressed={copied}
             className="min-h-hit min-w-hit px-3 py-2 rounded-full text-xs font-semibold text-brand-green bg-brand-green/5 hover:bg-brand-green/10 disabled:opacity-50 flex items-center gap-1"
           >
             {copied ? (
