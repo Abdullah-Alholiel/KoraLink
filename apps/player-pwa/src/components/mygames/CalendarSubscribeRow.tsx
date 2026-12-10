@@ -146,8 +146,10 @@ export function CalendarSubscribeRow() {
       <div className="flex-1 min-w-0">
         <p className="text-sm font-semibold text-brand-black">{t('calendarFeed')}</p>
         {enabled ? (
-          // P2-457: the hint carries the subscribed state (announced to AT).
-          <p className="text-xs text-gray-500" aria-live="polite">
+          // P2-457: the hint carries the subscribed state (announced to AT
+          // via aria-live — the buttons below are ACTIONS, not a toggle, so
+          // they deliberately carry no aria-pressed; PR-Agent r3 #366).
+          <p className="text-xs text-gray-500 truncate" aria-live="polite">
             {t('calendarFeedHintOn')}
           </p>
         ) : (
@@ -181,7 +183,6 @@ export function CalendarSubscribeRow() {
             onClick={enable}
             disabled={busy}
             aria-label={t('calendarSubscribe')}
-            aria-pressed={copied}
             className="min-h-hit min-w-hit px-3 py-2 rounded-full text-xs font-semibold text-brand-green bg-brand-green/5 hover:bg-brand-green/10 disabled:opacity-50 flex items-center gap-1"
           >
             {copied ? (

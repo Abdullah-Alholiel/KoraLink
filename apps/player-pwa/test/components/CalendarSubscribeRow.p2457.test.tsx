@@ -4,7 +4,9 @@
  *     the ON state + the subscribed hint (no OFF flash for subscribers).
  *  2. The capability URL is NEVER rendered into the DOM (the in-app view is
  *     an OS handoff via window.location, never an href/text node).
- *  3. aria-pressed on the state-bearing buttons (design-lens rubric).
+ *  3. The Subscribe/Revoke buttons are ACTIONS, not a toggle: they carry
+ *     NO aria-pressed (r3 #366); the persistent state is announced by the
+ *     aria-live subscribed hint instead.
  *  4. Failures render the classified errors.* copy (errors.network for an
  *     offline fetch), not a hardcoded generic line.
  *  5. i18n parity: the new keys exist in BOTH en.json and ar.json.
@@ -124,7 +126,7 @@ describe('CalendarSubscribeRow — capability-URL discipline (P2-446 contract, p
 });
 
 describe('CalendarSubscribeRow — a11y (design lens)', () => {
-  it('state-bearing buttons carry aria-pressed', async () => {
+  it('actions carry NO aria-pressed — the aria-live hint announces state (r3 #366)', async () => {
     fetchImpl = vi.fn((path: string, init?: RequestInit) =>
       init?.method === 'POST'
         ? apiJson({ feedUrl: 'https://x/f', webcalUrl: 'webcal://x/t' })
@@ -137,7 +139,19 @@ describe('CalendarSubscribeRow — a11y (design lens)', () => {
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: enMessages.myGames.calendarSubscribe }),
-      ).toHaveAttribute('aria-pressed'),
+      ).toBeInTheDocument(),
+    );
+    // No toggle semantics on the action buttons:
+    expect(
+      screen.queryByRole('button', { name: enMessages.myGames.calendarSubscribe, pressed: true }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: enMessages.myGames.calendarRevoke, pressed: true }),
+    ).not.toBeInTheDocument();
+    // The persistent state lives on the aria-live hint:
+    expect(screen.getByText(enMessages.myGames.calendarFeedHintOn)).toHaveAttribute(
+      'aria-live',
+      'polite',
     );
     expect(
       screen.getByRole('button', { name: enMessages.myGames.calendarOpenApp }),
