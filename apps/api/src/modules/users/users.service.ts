@@ -385,6 +385,23 @@ export class UsersService {
   }
 
   /**
+   * P2-457 (run #264): mount-time status read for the My Games subscribe
+   * row, so a subscribed player stops seeing the OFF state (and stop
+   * burning the POST throttle) on every visit. Returns ONLY the enabled
+   * flag — the capability token itself stays copy-only (POST response),
+   * never re-served from a status read.
+   */
+  async getCalendarTokenStatus(userId: string): Promise<{ enabled: boolean }> {
+    const [row] = await this.db
+      .select({ calendar_token: schema.users.calendar_token })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    if (!row) throw new NotFoundException('User not found.');
+    return { enabled: Boolean(row.calendar_token) };
+  }
+
+  /**
    * Owner lookup for the feed controller: does this capability token belong
    * to a live account? Separate from getCalendarFeed so the controller can
    * distinguish "valid token, empty roster" (render an empty VCALENDAR —
