@@ -108,6 +108,24 @@ export function useWalletHistory(params?: WalletHistoryParams) {
 export const WALLET_HISTORY_PAGE_SIZE = 20;
 
 /**
+ * P2-461 (PR-Agent r2): flatten ledger pages, deduped by transaction id.
+ * Offset pagination can repeat a row across page boundaries when a money
+ * event lands server-side between two page fetches (row shift); the dedupe
+ * keeps the receipt list truthful and React keys unique. First occurrence
+ * wins (pages append oldest-last, so the newest copy — already shown — stays).
+ */
+export function flattenLedgerPages(pages: WalletHistoryPage[] | undefined): Transaction[] {
+  if (!pages?.length) return [];
+  const byId = new Map<string, Transaction>();
+  for (const page of pages) {
+    for (const txn of page.transactions) {
+      if (!byId.has(txn.id)) byId.set(txn.id, txn);
+    }
+  }
+  return Array.from(byId.values());
+}
+
+/**
  * P2-461 (run #265): paged wallet ledger — the wallet screen previously
  * rendered ONLY page 1 of the paginated history (Reviewer B run #265 P1),
  * silently hiding every transaction past the first 20 from the UI. This

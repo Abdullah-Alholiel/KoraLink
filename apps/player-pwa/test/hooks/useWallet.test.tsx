@@ -26,6 +26,7 @@ import {
   useWalletHistory,
   useWalletHistoryInfinite,
   useFetchAllWalletHistory,
+  flattenLedgerPages,
 } from '@/hooks/useWallet';
 
 // Wrapper with QueryClientProvider (+ NextIntl — useLocale() in the hooks)
@@ -310,6 +311,42 @@ describe('useWallet hooks', () => {
       expect(mockFetcher).toHaveBeenCalledWith('/wallet/history', {
         params: { page: '1', perPage: '50' },
       });
+    });
+  });
+
+  // PR-Agent r2 (run #265): offset pagination can repeat one row across a
+  // page boundary when a money event lands server-side between page fetches
+  // (row shift). The flatten is deduped so receipts stay truthful.
+  describe('flattenLedgerPages (dedupe, PR-Agent r2)', () => {
+    it('returns empty for undefined/empty pages', () => {
+      expect(flattenLedgerPages(undefined)).toEqual([]);
+      expect(flattenLedgerPages([])).toEqual([]);
+    });
+
+    it('concatenates pages in order', () => {
+      const pages: {
+        transactions: { id: string; amount: number }[];
+        total: number;
+        hasMore: boolean;
+      }[] = [
+        { transactions: [{ id: 'a', amount: 10 }], total: 2, hasMore: true },
+        { transactions: [{ id: 'b', amount: 20 }], total: 2, hasMore: false },
+      ];
+      expect(flattenLedgerPages(pages as never).map((t) => t.id)).toEqual(['a', 'b']);
+    });
+
+    it('drops a row repeated across a page boundary (offset shift), first occurrence wins', () => {
+      const pages: {
+        transactions: { id: string; amount: number }[];
+        total: number;
+        hasMore: boolean;
+      }[] = [
+        { transactions: [{ id: 'dup', amount: 10 }], total: 3, hasMore: true },
+        { transactions: [{ id: 'dup', amount: 99.99 }], total: 3, hasMore: false },
+      ];
+      const flat = flattenLedgerPages(pages as never);
+      expect(flat).toHaveLength(1);
+      expect(flat[0].amount).toBe(10); // first copy survives
     });
   });
 

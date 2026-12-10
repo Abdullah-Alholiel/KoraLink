@@ -24,6 +24,7 @@ import {
     useWalletBalance,
     useWalletHistoryInfinite,
     useFetchAllWalletHistory,
+    flattenLedgerPages,
 } from '@/hooks/useWallet';
 import { useAppStore } from '@/store/useAppStore';
 import { useNow } from '@/hooks/useNow';
@@ -206,9 +207,10 @@ export default function WalletPage() {
 
     // Use API data only; show skeleton while loading
     const balance = balanceData?.balance ?? 0;
-    // P2-461: pages flattened oldest-page-first — the ledger renders every
-    // loaded page (page 1 initially; "Load older transactions" appends).
-    const transactions: Transaction[] = (historyPages?.pages ?? []).flatMap((p) => p.transactions);
+    // P2-461: pages flattened (deduped by id — PR-Agent r2: an offset shift
+    // between page fetches can repeat one row; dedupe keeps receipts truthful
+    // and React keys unique). Day-grouping consumes the same Transaction[].
+    const transactions: Transaction[] = flattenLedgerPages(historyPages?.pages);
     // P2-129 (run #92): real network state — a fetch ERROR is not proof of
     // being offline (run #92 play-feed fix, same class). The wallet is a
     // money surface: offline must never read as live.
