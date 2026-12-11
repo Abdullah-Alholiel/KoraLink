@@ -61,6 +61,19 @@ RUN test -f .next/standalone/server.js || \
     { echo "FATAL: expected flat .next/standalone/server.js (per-app build context)"; \
       ls -R .next/standalone 2>/dev/null | head -40; exit 1; }
 
+# Build identity (D-20261211-01, run #267): the SHA this image was built from,
+# passed by Coolify/CI as --build-arg GIT_SHA=$(git rev-parse HEAD). Baked to
+# public/build-id.txt AFTER the expensive build step (api/Dockerfile places
+# ARG GIT_SHA last for the same layer-cache reason: SHA changes every commit,
+# so everything after this RUN rebuilds every time) and BEFORE the runner
+# stage's COPY public. release-verify.sh §8 fetches it over HTTP: a FAILED or
+# rolled-back PWA build can no longer hide behind a green API health probe
+# (run-#216 class, PWA side). Arg-less local builds write an empty file, which
+# §8 reports as "identity not baked" only when asked to pin a SHA.
+ARG GIT_SHA
+ENV GIT_SHA=$GIT_SHA
+RUN mkdir -p public && printf '%s' "$GIT_SHA" > public/build-id.txt
+
 # The postbuild sync script copies public/static into the NESTED
 # .next/standalone/apps/player-pwa path (the monorepo layout it was written
 # for). In this per-app build the standalone tree is flat, so that copy is

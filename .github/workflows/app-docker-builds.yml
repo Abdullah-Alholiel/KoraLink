@@ -1,0 +1,106 @@
+name: App Docker Builds
+
+# D-20261211-02 (Life OS worker request, factory run #267): Coolify builds
+# each app image from THAT APP'S FOLDER ALONE (per-app package.json +
+# package-lock.json + Dockerfile). The root pr-gate installs from the ROOT
+# lockfile, so a stale/broken per-app lock slipped through every existing
+# check and only exploded at deploy time — the release/v4 blocker:
+# apps/player-pwa/package-lock.json had NO leaflet entry while the app's
+# package.json required it, so `npm ci` inside apps/player-pwa (Coolify's
+# exact install) would fail mid-release AFTER prod migrations had run.
+#
+# This workflow proves, on GitHub-hosted runners (never the VPS):
+#   1. every per-app lock installs standalone (npm ci --dry-run — Coolify's
+#      install, proven in the exact folder Coolify copies from; --ignore-scripts
+#      also means this proves RESOLUTION, not install-scripts — an accepted
+#      approximation, the docker-builds job below covers the real install), and
+#   2. all three app Dockerfiles still build into images (no push; build-args
+#      omitted on purpose — Dockerfiles must build arg-less, env.mjs zod
+#      defaults cover unset NEXT_PUBLIC_* values).
+#
+# Required-gate wiring: add "App Docker Builds / per-app-lock-dry-run (…)"
+# to the branch-protection required checks so a package.json/lock change
+# cannot merge without this job (pr-gate.yml comments describe the same
+# pattern). Until wired, the red X on the PR is the visible gate.
+
+on:
+  pull_request:
+    branches: [main, staging]
+    paths:
+      - 'apps/api/package.json'
+      - 'apps/api/package-lock.json'
+      - 'apps/player-pwa/package.json'
+      - 'apps/player-pwa/package-lock.json'
+      - 'apps/admin/package.json'
+      - 'apps/admin/package-lock.json'
+      - 'apps/api/Dockerfile'
+      - 'apps/player-pwa/Dockerfile'
+      - 'apps/admin/Dockerfile'
+      - '.github/workflows/app-docker-builds.yml'
+  push:
+    branches: [staging]
+    paths:
+      - 'apps/api/package.json'
+      - 'apps/api/package-lock.json'
+      - 'apps/player-pwa/package.json'
+      - 'apps/player-pwa/package-lock.json'
+      - 'apps/admin/package.json'
+      - 'apps/admin/package-lock.json'
+      - 'apps/api/Dockerfile'
+      - 'apps/player-pwa/Dockerfile'
+      - 'apps/admin/Dockerfile'
+      - '.github/workflows/app-docker-builds.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: app-docker-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  per-app-lock-dry-run:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, player-pwa, admin]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: npm ci dry-run from the app folder (Coolify's exact install)
+        run: |
+          cd "apps/${{ matrix.app }}"
+          test -f package-lock.json || { echo "FATAL: no package-lock.json in apps/${{ matrix.app }} — Coolify installs from this folder alone"; exit 1; }
+          npm ci --ignore-scripts --dry-run --no-audit --no-fund
+
+  docker-builds:
+    runs-on: ubuntu-latest
+    needs: per-app-lock-dry-run
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: api, context: apps/api }
+          - { app: player-pwa, context: apps/player-pwa }
+          - { app: admin, context: apps/admin }
+    steps:
+      - uses: actions/checkout@v4
+
+      # type=gha cache needs a BuildKit-backed builder (the default docker
+      # driver silently never caches); per-app scope so the three matrix legs
+      # don't overwrite each other (docker docs + run-#267 OS research).
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.app }} image from its own folder (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          tags: koralink-${{ matrix.app }}:ci
+          cache-from: type=gha,scope=buildx-${{ matrix.app }}
+          cache-to: type=gha,mode=max,scope=buildx-${{ matrix.app }}
