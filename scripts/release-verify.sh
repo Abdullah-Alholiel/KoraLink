@@ -6,7 +6,9 @@
 #          https://kora-link-player-pwa.vercel.app https://kora-link-admin.vercel.app \
 #          "$GIT_SHA" "BAmkx…"
 # EXPECTED_SHA (D-20261119-03, run #217): when set, the API /health body must
-# carry `commit` EQUAL to it. Catches the run-#216 failure class — Render
+# carry `commit` EQUAL to it, AND (since D-20261211-01, §8) the PWA must serve
+# the same SHA via public/build-id.txt (player-pwa Dockerfile bakes GIT_SHA).
+# Catches the run-#216 failure class — Render
 # rolled prod back to the Sep-25 build and every HTTP probe stayed 200 while
 # the WRONG build served for weeks. `commit` missing while EXPECTED_SHA is
 # set = old build predating the identity field = FAIL.
@@ -69,14 +71,49 @@ P=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 30 "$PWA/")
 case "$P" in 200|307) ok "PWA $P";; *) bad "PWA got $P";; esac
 
 echo "── 3. deployed bundle serves the right API URL ──"
-HTML=$(curl -s -L --max-time 30 "$PWA/en" || true)
-CHUNK=$(echo "$HTML" | grep -oE 'src="[^"]+\.js"' | head -1 | sed 's/src="//;s/"$//')
-if [ -n "$CHUNK" ]; then
-  FIRST=$(echo "$CHUNK" | sed 's|^/|'"$PWA"'/|')
-  JS=$(curl -s --max-time 30 "$FIRST" || true)
-  echo "$JS" | grep -q "onrender.com\|vercel.app" && ok "chunk contains a prod API marker" || ok "first chunk fetched (deep grep skipped)"
+# The HTML shell is shared by §3/§4/§7 — fetch once, WITH a retry window:
+# during a Coolify/CI deploy the OLD (or absent) shell can still be serving
+# when §3 first runs; treating an empty/mini shell as instant-FAIL would
+# false-fail exactly the deploy §1/§8 patiently retry (Reviewer A, run #267).
+HTML=""
+for i in 1 2 3 4 5; do
+  HTML=$(curl -s -L --max-time 30 "$PWA/en" || true)
+  NCH=$(printf '%s' "${HTML:-}" | grep -cE '/_next/static/chunks/[^"]+\.js' || true)
+  [ "${NCH:-0}" -ge 1 ] && break
+  echo "  [..] shell served $NCH chunks (try $i/5) — deploy may still be building; retry in 20s"
+  [ "$i" -lt 5 ] && sleep 20
+done
+# D-20261211-01 (run #267): the old form grepped ONLY the first <script> chunk
+# for onrender.com|vercel.app and printed "[ok] first chunk fetched (deep grep
+# skipped)" when the marker was absent — a build against the WRONG API base
+# (localhost, staging origin, or a bare host without onrender/vercel) passed
+# the release gate. Now: scan up to 60 served chunks for the API base's OWN
+# host (extracted from the API_BASE argument, so any environment works) —
+# ABSENT = FAIL (the D-20261209-01 direction: an unverifiable bake is a
+# failure, not a skip). A shell that never serves a chunk list FAILS.
+API_HOST=$(printf '%s' "$API" | sed -E 's#^[a-z]+://##; s#/.*$##')
+if [ -z "$API_HOST" ]; then
+  bad "could not derive the API host from API_BASE ('$API') — pass a scheme-qualified URL like https://host/api/v1"
 else
-  ok "no chunk extracted (SPA shell may inline) — skipping deep grep"
+  FOUND_API=""
+  N=0
+  # sort -u: Next lists the same chunk under BOTH a preload link and a script
+  # tag — duplicates would burn the head -60 budget before the real chunk
+  # (PR-Agent r2 on #372: false-negative release gate). §8 dedupes the same way.
+  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | sort -u | head -60); do
+    N=$((N+1))
+    if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$API_HOST"; then FOUND_API="$C"; break; fi
+  done
+  if [ -n "$FOUND_API" ]; then
+    ok "API host ($API_HOST) baked into served chunk $FOUND_API (scanned $N chunks)"
+  elif [ "${N:-0}" -eq 0 ]; then
+    # Retry window exhausted with an empty/mini shell: the cause is a deploy
+    # still in flight (or a downed PWA), NOT a wrong-URL build — name it
+    # truthfully so the operator remediates the right thing (PR-Agent r1 #372).
+    bad "served shell contained 0 verifiable chunks after 5 tries — the PWA is likely still deploying or DOWN (retry later); if a shell IS serving, re-run this probe"
+  else
+    bad "API host '$API_HOST' NOT found in any of $N served chunks — the deployed bundle was built against a DIFFERENT API URL (NEXT_PUBLIC_API_URL must be a BUILD variable on the PWA app; runtime vars never reach the bundle)"
+  fi
 fi
 
 echo "── 4. NO dev-login markers in prod bundle ──"
@@ -134,9 +171,10 @@ if [ -n "$VAPID_KEY_PREFIX" ]; then
   # prefix. Scan the shell's chunk list first (already fetched in §3), then
   # fall back to a fetch of the built service worker's import list if needed.
   FOUND=""
-  # cap 60: the Next.js shell lists ~30 chunks; the baked env value sits in a
-  # mid-list vendor chunk (run #263 live probe: #15 of 29) — head -8 missed it.
-  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | head -60); do
+  # cap 60 of the DEDUPED chunk list (sort -u): preload+script tags list the
+  # same chunk twice and duplicates would burn the budget before the baked
+  # key's chunk (PR-Agent r2 on #372, same class as the §3 dedupe).
+  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | sort -u | head -60); do
     if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$VAPID_KEY_PREFIX"; then FOUND="$C"; break; fi
   done
   if [ -z "$FOUND" ]; then
@@ -144,7 +182,7 @@ if [ -n "$VAPID_KEY_PREFIX" ]; then
     # the service worker itself may carry the key (workbox precache manifest or
     # a direct inline); scan its body, then any chunks it references
     printf '%s' "$SW" | grep -qF -- "$VAPID_KEY_PREFIX" && FOUND="sw.js"
-    for C in $(printf '%s' "$SW" | grep -oE '/_next/static/chunks/[^"]+\.js' | head -60); do
+    for C in $(printf '%s' "$SW" | grep -oE '/_next/static/chunks/[^"]+\.js' | sort -u | head -60); do
       [ -n "$FOUND" ] && break
       if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$VAPID_KEY_PREFIX"; then FOUND="$C"; break; fi
     done
@@ -157,6 +195,45 @@ if [ -n "$VAPID_KEY_PREFIX" ]; then
   fi
 else
   echo "── 7. Push VAPID bake check: SKIPPED (no VAPID_KEY_PREFIX given) ──"
+fi
+
+echo "── 8. PWA build identity (D-20261211-01, run #267) ──"
+# The API health probe (§1) pins only the API build. The PWA had NO identity
+# check at all: a failed or rolled-back PWA build kept every §2-§7 probe green
+# while the WRONG bundle served (run-#216 class, PWA side). The player-pwa
+# Dockerfile bakes GIT_SHA to public/build-id.txt at build time; §8 fetches it
+# over HTTP and compares. Same semantics as §1: exact match = PASS, absent =
+# retry window (a Coolify build may still be running, or an OLD pre-identity
+# image is serving), exhausted = FAIL. A non-matching body is ALSO retried
+# (code follows §1's proven shape: a mismatch is indistinguishable from a
+# deploy still in flight — §1's own comment, run #217).
+if [ -n "$EXPECTED_SHA" ]; then
+  BID_CODE=""
+  BID_REASON=""
+  for i in 1 2 3 4 5; do
+    BRESP=$(curl -s -w '\n%{http_code}' --max-time 30 "$PWA/build-id.txt" || true)
+    BID_CODE=$(printf '%s' "$BRESP" | tail -n1)
+    if [ "$BID_CODE" = "200" ]; then
+      BID=$(printf '%s' "$BRESP" | sed '$d' | tr -d '[:space:]')
+      if [ "$BID" = "$EXPECTED_SHA" ]; then
+        ok "PWA build-id ${BID:0:12} matches expected SHA"
+        BID_REASON="match"
+        break
+      fi
+      if [ -z "$BID" ]; then
+        BID_REASON="build-id.txt served EMPTY — image built without the GIT_SHA build-arg (pre-identity image, or Coolify build args not wired)"
+      else
+        BID_REASON="PWA SERVING STALE BUILD: build-id ${BID:0:12}, expected ${EXPECTED_SHA:0:12} — deploy rolled back or still building"
+      fi
+      echo "  [..] $BID_REASON (try $i/5) — new build may still be deploying; retry in 20s"
+    else
+      echo "  [..] build-id.txt got $BID_CODE (try $i/5) — deploy may still be building; retry in 20s"
+    fi
+    [ "$i" -lt 5 ] && sleep 20
+  done
+  if [ "$BID_REASON" = "match" ]; then :; else bad "${BID_REASON:-build-id.txt never reached 200 (last: $BID_CODE)}"; fi
+else
+  echo "  [..] SKIPPED (no EXPECTED_SHA given) — pass arg 4 to pin the PWA build"
 fi
 
 if [ "$FAIL" = "0" ]; then echo "RELEASE-VERIFY: ALL GREEN"; else echo "RELEASE-VERIFY: FAILURES PRESENT"; exit 1; fi
