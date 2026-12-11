@@ -30,3 +30,11 @@ export function addDays(base: string, days: number): string {
   d.setDate(d.getDate() + days);
   return toLocalDateKey(d);
 }
+
+/** `Date` → YYYY-MM-DD in the viewer's local calendar (see the header note —
+ * never toISOString(), which shifts a Riyadh 00:00–03:00 instant a day ahead).
+ * P2-463 (run #266): exported so form defaults seed from the same local
+ * calendar the week grid uses. */
+export function localDateKey(d: Date): string {
+  return toLocalDateKey(d);
+}
