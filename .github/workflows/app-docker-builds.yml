@@ -14,29 +14,28 @@ name: App Docker Builds
 #      install, proven in the exact folder Coolify copies from; --ignore-scripts
 #      also means this proves RESOLUTION, not install-scripts — an accepted
 #      approximation, the docker-builds job below covers the real install), and
-#   2. all three app Dockerfiles still build into images (no push; build-args
-#      omitted on purpose — Dockerfiles must build arg-less, env.mjs zod
-#      defaults cover unset NEXT_PUBLIC_* values).
+#   2. all three app Dockerfiles still build into images (no push; the
+#      NEXT_PUBLIC_* build args are deliberately OMITTED so every build proves
+#      the arg-less path — env.mjs zod defaults cover unset values; GIT_SHA is
+#      the one arg passed, identity-only, nothing gates on its absence).
 #
 # Required-gate wiring: add "App Docker Builds / per-app-lock-dry-run (…)"
 # to the branch-protection required checks so a package.json/lock change
 # cannot merge without this job (pr-gate.yml comments describe the same
-# pattern). Until wired, the red X on the PR is the visible gate.
+# pattern). SAFE to wire: the pull_request trigger above has NO paths
+# filter, so the statuses emit on EVERY PR — no "Expected — Waiting for
+# status" dead end (PR-Agent r1 on #372 caught the path-filtered version).
+# Until wired, the red X on the PR is the visible gate.
 
 on:
   pull_request:
+    # NO paths filter HERE, deliberately: these statuses are meant to become
+    # branch-protection required checks, and a path-filtered check never emits
+    # on PRs that touch nothing listed — every unrelated PR would then hang
+    # forever on "Expected — Waiting for status" (PR-Agent r1 on #372). The
+    # dry-run legs are ~10s; the image builds are cached (type=gha) after the
+    # first run. push:staging below DOES keep paths (cheap event, no gate).
     branches: [main, staging]
-    paths:
-      - 'apps/api/package.json'
-      - 'apps/api/package-lock.json'
-      - 'apps/player-pwa/package.json'
-      - 'apps/player-pwa/package-lock.json'
-      - 'apps/admin/package.json'
-      - 'apps/admin/package-lock.json'
-      - 'apps/api/Dockerfile'
-      - 'apps/player-pwa/Dockerfile'
-      - 'apps/admin/Dockerfile'
-      - '.github/workflows/app-docker-builds.yml'
   push:
     branches: [staging]
     paths:

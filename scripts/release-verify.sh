@@ -103,6 +103,11 @@ else
   done
   if [ -n "$FOUND_API" ]; then
     ok "API host ($API_HOST) baked into served chunk $FOUND_API (scanned $N chunks)"
+  elif [ "${N:-0}" -eq 0 ]; then
+    # Retry window exhausted with an empty/mini shell: the cause is a deploy
+    # still in flight (or a downed PWA), NOT a wrong-URL build — name it
+    # truthfully so the operator remediates the right thing (PR-Agent r1 #372).
+    bad "served shell contained 0 verifiable chunks after 5 tries — the PWA is likely still deploying or DOWN (retry later); if a shell IS serving, re-run this probe"
   else
     bad "API host '$API_HOST' NOT found in any of $N served chunks — the deployed bundle was built against a DIFFERENT API URL (NEXT_PUBLIC_API_URL must be a BUILD variable on the PWA app; runtime vars never reach the bundle)"
   fi

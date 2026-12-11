@@ -68,10 +68,11 @@ RUN test -f .next/standalone/server.js || \
 # so everything after this RUN rebuilds every time) and BEFORE the runner
 # stage's COPY public. release-verify.sh §8 fetches it over HTTP: a FAILED or
 # rolled-back PWA build can no longer hide behind a green API health probe
-# (run-#216 class, PWA side). Arg-less local builds write an empty file, which
+# (run-#216 class, PWA side). ARG only — builder-stage ENV would be dead in
+# the runner stage (admin Dockerfile comment, Reviewer A + PR-Agent r1 #372).
+# Arg-less local builds write an empty file, which
 # §8 reports as "identity not baked" only when asked to pin a SHA.
 ARG GIT_SHA
-ENV GIT_SHA=$GIT_SHA
 RUN mkdir -p public && printf '%s' "$GIT_SHA" > public/build-id.txt
 
 # The postbuild sync script copies public/static into the NESTED
