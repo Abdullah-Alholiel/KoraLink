@@ -97,7 +97,10 @@ if [ -z "$API_HOST" ]; then
 else
   FOUND_API=""
   N=0
-  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | head -60); do
+  # sort -u: Next lists the same chunk under BOTH a preload link and a script
+  # tag — duplicates would burn the head -60 budget before the real chunk
+  # (PR-Agent r2 on #372: false-negative release gate). §8 dedupes the same way.
+  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | sort -u | head -60); do
     N=$((N+1))
     if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$API_HOST"; then FOUND_API="$C"; break; fi
   done
@@ -168,9 +171,10 @@ if [ -n "$VAPID_KEY_PREFIX" ]; then
   # prefix. Scan the shell's chunk list first (already fetched in §3), then
   # fall back to a fetch of the built service worker's import list if needed.
   FOUND=""
-  # cap 60: the Next.js shell lists ~30 chunks; the baked env value sits in a
-  # mid-list vendor chunk (run #263 live probe: #15 of 29) — head -8 missed it.
-  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | head -60); do
+  # cap 60 of the DEDUPED chunk list (sort -u): preload+script tags list the
+  # same chunk twice and duplicates would burn the budget before the baked
+  # key's chunk (PR-Agent r2 on #372, same class as the §3 dedupe).
+  for C in $(printf '%s' "${HTML:-}" | grep -oE '/_next/static/chunks/[^"]+\.js' | sort -u | head -60); do
     if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$VAPID_KEY_PREFIX"; then FOUND="$C"; break; fi
   done
   if [ -z "$FOUND" ]; then
@@ -178,7 +182,7 @@ if [ -n "$VAPID_KEY_PREFIX" ]; then
     # the service worker itself may carry the key (workbox precache manifest or
     # a direct inline); scan its body, then any chunks it references
     printf '%s' "$SW" | grep -qF -- "$VAPID_KEY_PREFIX" && FOUND="sw.js"
-    for C in $(printf '%s' "$SW" | grep -oE '/_next/static/chunks/[^"]+\.js' | head -60); do
+    for C in $(printf '%s' "$SW" | grep -oE '/_next/static/chunks/[^"]+\.js' | sort -u | head -60); do
       [ -n "$FOUND" ] && break
       if curl -s --max-time 30 "$PWA$C" | grep -qF -- "$VAPID_KEY_PREFIX"; then FOUND="$C"; break; fi
     done
