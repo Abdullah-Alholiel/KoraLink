@@ -23,6 +23,17 @@ interface WeeklyTrendChartProps {
   data: TrendPoint[];
 }
 
+/** P2-464 (run #266): `YYYY-MM-DD` → `DD Mon` WITHOUT a Date round-trip —
+ * parsing the key in the runtime's local zone let a UTC server (or any
+ * non-Riyadh renderer) label-shift a day. Pure string math, deterministic. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export function trendLabel(date: string): string {
+  const m = /^(\d{4})-((?:0[1-9])|(?:1[0-2]))-((?:0[1-9])|(?:[12]\d)|(?:3[01]))$/.exec(date);
+  if (!m) return date;
+  return `${m[3]} ${MONTHS[Number(m[2]) - 1] ?? ''}`.trim();
+}
+
 /** 7-day trend (server-aggregated series): booked-slot bars + revenue line. */
 export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
   const t = useTranslations('partner.dashboard2');
@@ -31,7 +42,10 @@ export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
     () =>
       data.map((p) => ({
         ...p,
-        day: new Date(`${p.date}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }),
+        // P2-464 (run #266): deterministic `DD Mon` label — the previous
+        // Date round-trip parsed the key in the runtime's local zone, so a
+        // UTC server (or any non-Riyadh renderer) could label-shift a day.
+        day: trendLabel(p.date),
       })),
     [data],
   );
