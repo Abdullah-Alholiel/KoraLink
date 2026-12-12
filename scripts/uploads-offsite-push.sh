@@ -264,8 +264,10 @@ PARTS=( "$WORK/$ARCHIVE_BASE.tar.gz.age.part-"* )
 [ "${#PARTS[@]}" -ge 1 ] || fail-shard "split produced no parts"
 [ "${#PARTS[@]}" -le 999 ] || fail-shard "archive needs ${#PARTS[@]} parts (split -a 3 caps at 999) — not shardable, redesign needed"
 N_PARTS="${#PARTS[@]}"
-cat "${PARTS[@]}" > "$WORK/reassembled.age"
-cmp -s "$WORK/reassembled.age" "$WORK/$ARCHIVE_BASE.tar.gz.age" \
+# Streaming proof (r7 MINOR, PR #373): pipe the parts straight into
+# cmp — never materializes a second ciphertext copy (a large archive
+# would transiently need ~2x its size on the backup host).
+cat "${PARTS[@]}" | cmp - "$WORK/$ARCHIVE_BASE.tar.gz.age" \
   || fail-shard "local reassembly proof FAILED — parts do not rebuild the ciphertext"
 log "SHARDED: $N_PARTS part(s) x $PART_BYTES bytes (reassembly proof OK)"
 if [ "$ENC_BYTES" -gt "$MAX_CIPHER_BYTES" ]; then

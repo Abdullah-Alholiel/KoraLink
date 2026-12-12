@@ -61,6 +61,13 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     }
   });
 
+  it('both: reassembly proof STREAMS into cmp (r7 MINOR — never materializes a second ciphertext copy)', () => {
+    for (const src of [UPLOADS, DB]) {
+      expect(src).toMatch(/cat "\$\{PARTS\[@\]\}" \| cmp - /);
+      expect(src).not.toContain('reassembled.age');
+    }
+  });
+
   it('uploads: push/verify loop never decrypts a part (raw compare only)', () => {
     expect(UPLOADS).toContain('cmp -s "$WORK/remote-verify.age" "$CMP_SRC"');
     // per-part age decrypt is undefined — the PUSH LOOP region (from the part
