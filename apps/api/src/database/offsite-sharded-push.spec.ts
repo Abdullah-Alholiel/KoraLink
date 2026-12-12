@@ -168,6 +168,13 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     expect(loop).toBeGreaterThan(guard);
   });
 
+  it('db: the per-part existence probe is fail-safe too (r6 MINOR — transient failure never reads as absent)', () => {
+    expect(DB).toContain('existence probe FAILED twice');
+    expect(DB).toContain('printf \'\'   # file genuinely absent');
+    // no bare `|| true` on the probe capture
+    expect(DB).not.toMatch(/--jq \.sha 2>\/dev\/null \|\| true/);
+  });
+
   it('uploads: manifest success log never claims a remote decrypt (r2 MINOR)', () => {
     expect(UPLOADS).toContain('raw byte-identical (decryptability proven locally by the round-trip check)');
     expect(UPLOADS).not.toContain('REMOTE OK: ${MANIFEST_PATH} decrypts');

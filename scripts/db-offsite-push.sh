@@ -253,11 +253,28 @@ verify_remote_part() {
 }
 
 remote_sha_of() {
-  # 40-char hex blob sha, or empty. A 404 body makes jq emit the literal
-  # string "null" — only a 40-char hex blob SHA means the file really exists.
-  local SHA
-  SHA="$(gh api "repos/${GH_BACKUP_REPO}/contents/$1" --jq .sha 2>/dev/null || true)"
-  if [ ${#SHA} -eq 40 ]; then printf '%s' "$SHA"; else printf ''; fi
+  # 40-char hex blob sha, or empty for a true 404 (file absent). A transient
+  # API failure must NOT read as "absent" (r6 MINOR, PR #373) — that would
+  # fire a sha-less Contents PUT (422) and kill the nightly on a network
+  # blip. 404 = genuinely absent (jq emits the literal "null" on a 404 body);
+  # anything else retries once, then fails loud — uniform with the r4
+  # fail-safe listing guard.
+  local ATTEMPT=0 ERR="$WORK/sha.err"
+  while :; do
+    if SHA="$(gh api "repos/${GH_BACKUP_REPO}/contents/$1" --jq .sha 2>"$ERR")"; then
+      if [ ${#SHA} -eq 40 ]; then printf '%s' "$SHA"; else printf ''; fi
+      return 0
+    fi
+    if grep -q "HTTP 404" "$ERR" 2>/dev/null; then
+      printf ''   # file genuinely absent
+      return 0
+    fi
+    ATTEMPT=$((ATTEMPT + 1))
+    if [ "$ATTEMPT" -ge 2 ]; then
+      fail "existence probe FAILED twice for $1 — cannot verify whether a part is already pushed (a blind PUT would 422); resolve the API/network issue and retry"
+    fi
+    sleep 5
+  done
 }
 
 # --- stale-part guard (r2 IMPORTANT, PR #373) -------------------------------
