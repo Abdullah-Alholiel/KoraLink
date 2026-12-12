@@ -291,9 +291,10 @@ export const users = pgTable('users', {
   created_at: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // $onUpdateFn sets updated_at when Drizzle's .update() is called from
-  // application code. Service methods must explicitly pass updated_at: new Date()
-  // in their .set() calls to ensure the timestamp is refreshed.
+  // updated_at: Drizzle's $onUpdateFn alone does NOT reliably refresh this column
+  // on every update path — the house convention (apps/api/src/common/utils/timestamp.ts)
+  // is for service methods to wrap their .set() payloads in withTimestamp(), which
+  // stamps updated_at explicitly. Auth's consent stamp is the reference usage.
   updated_at: timestamp('updated_at', { withTimezone: true })
     .notNull()
     .defaultNow()

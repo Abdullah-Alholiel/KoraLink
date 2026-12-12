@@ -354,7 +354,7 @@ export class UsersService {
     const token = randomBytes(32).toString('base64url'); // 43 chars, url-safe
     const [updated] = await this.db
       .update(schema.users)
-      .set({ calendar_token: token })
+      .set(withTimestamp({ calendar_token: token }))
       .where(and(eq(schema.users.id, userId), isNull(schema.users.calendar_token)))
       .returning({ calendar_token: schema.users.calendar_token });
     // Two concurrent ensures: the partial unique index lets exactly one
@@ -378,7 +378,7 @@ export class UsersService {
   async revokeCalendarToken(userId: string): Promise<void> {
     const [updated] = await this.db
       .update(schema.users)
-      .set({ calendar_token: null })
+      .set(withTimestamp({ calendar_token: null }))
       .where(and(eq(schema.users.id, userId), isNotNull(schema.users.calendar_token)))
       .returning({ id: schema.users.id });
     if (!updated) throw new NotFoundException('No calendar feed is active for this account.');
