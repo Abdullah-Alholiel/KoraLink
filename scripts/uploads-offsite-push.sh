@@ -406,7 +406,7 @@ for PART in "${PARTS[@]}"; do
   log "REMOTE OK: part ${IDX}/${N_PARTS} raw byte-identical"
 done
 push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age" "$MANIFEST_PATH" ""
-log "REMOTE OK: ${MANIFEST_PATH} decrypts byte-identical"
+log "REMOTE OK: ${MANIFEST_PATH} raw byte-identical (decryptability proven locally by the round-trip check)"
 
 # --- 6) mark done ----------------------------------------------------------------
 printf '%s\n' "$ARCHIVE_BASE" > "$STATE_DIR/last-archive"

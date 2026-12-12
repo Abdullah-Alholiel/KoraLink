@@ -138,6 +138,27 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     expect(DB).toContain("-name 'koralink-prod-*.age' -mtime +14 -delete");
   });
 
+  it('db: stale-part guard prunes foreign part-sets of the SAME dump before pushing (r2 IMPORTANT)', () => {
+    // the guard must run BEFORE the push loop
+    const guard = DB.indexOf('stale-part guard');
+    const loop = DB.indexOf('for PART in "${PARTS[@]}"');
+    expect(guard).toBeGreaterThan(-1);
+    expect(loop).toBeGreaterThan(guard);
+    // it lists the month dir, matches only this dump's part names, and keeps
+    // the current -of-N set
+    expect(DB).toContain('.name + " " + .sha');
+    expect(DB).toContain('"${BASE}.age.part-"*');
+    expect(DB).toContain('*"-of-${N_PARTS}") ;;');
+    // a failed prune must fail LOUD (mixed set = corrupt restore glob)
+    expect(DB).toContain('stale-part prune FAILED');
+    // live-proven run #268: 3 stale -of-3 parts pruned, final remote = one coherent -of-2 set
+  });
+
+  it('uploads: manifest success log never claims a remote decrypt (r2 MINOR)', () => {
+    expect(UPLOADS).toContain('raw byte-identical (decryptability proven locally by the round-trip check)');
+    expect(UPLOADS).not.toContain('REMOTE OK: ${MANIFEST_PATH} decrypts');
+  });
+
   it('uploads: skip-push exit carries the part count (operator sees the sharded shape)', () => {
     expect(UPLOADS).toContain('$N_PARTS part(s), remote push skipped');
   });

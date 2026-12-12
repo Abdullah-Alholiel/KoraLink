@@ -256,6 +256,35 @@ remote_sha_of() {
   if [ ${#SHA} -eq 40 ]; then printf '%s' "$SHA"; else printf ''; fi
 }
 
+# --- stale-part guard (r2 IMPORTANT, PR #373) -------------------------------
+# A PART_BYTES change between a failed push and its retry of the SAME dump
+# leaves the OLD part-set on the remote next to the new one — the restore
+# recipe (`cat <file>.age.part-*`) would interleave both sets into a corrupt
+# reassembly that only surfaces during disaster recovery. Before pushing,
+# delete remote parts of THIS dump that do not belong to the current set
+# (replaceable data: the local ciphertext is proven intact and fully
+# re-pushable; the guard is a no-op unless a stale set actually exists).
+LISTING="$(gh api "repos/${GH_BACKUP_REPO}/contents/${YYYY}/${MM}" --jq '.[] | .name + " " + .sha' 2>/dev/null || true)"
+if [ -n "$LISTING" ]; then
+  while read -r NAME SHA; do
+    [ -n "$NAME" ] || continue
+    case "$NAME" in
+      "${BASE}.age.part-"*)
+        case "$NAME" in
+          *"-of-${N_PARTS}") ;;  # current set — keep
+          *)
+            gh api -X DELETE "repos/${GH_BACKUP_REPO}/contents/${YYYY}/${MM}/${NAME}" \
+              -f "message=offsite backup ${BASE}: prune stale part ${NAME} (part-size changed between attempts)" \
+              -f "sha=${SHA}" >/dev/null \
+              && log "PRUNED stale remote part ${NAME}" \
+              || fail "stale-part prune FAILED for ${NAME} — a mixed part-set would corrupt the restore glob; resolve manually before retrying"
+            ;;
+        esac
+        ;;
+    esac
+  done <<< "$LISTING"
+fi
+
 IDX=0
 for PART in "${PARTS[@]}"; do
   IDX=$((IDX + 1))
