@@ -111,6 +111,10 @@ NEWEST="$(ls -1t "$BACKUP_DIR"/koralink-prod-*.sql.gz 2>/dev/null | head -1 || t
 PART_BYTES="${OFFSITE_PART_BYTES:-$((64 * 1024 * 1024))}"
 case "$PART_BYTES" in ''|*[!0-9]*) fail-shard "OFFSITE_PART_BYTES must be a positive integer (got '$PART_BYTES')" ;; esac
 [ "$PART_BYTES" -ge 4096 ] || fail-shard "OFFSITE_PART_BYTES must be >= 4096 (got $PART_BYTES)"
+# r5 MINOR (PR #373): an override ABOVE the single-blob ceiling would make
+# every part PUT fail at runtime — recreating the exact failure this sharding
+# removes. Cap the override at the legacy ceiling.
+[ "$PART_BYTES" -le "$MAX_CIPHER_BYTES" ] || fail-shard "OFFSITE_PART_BYTES must be <= $MAX_CIPHER_BYTES (got $PART_BYTES) — a part larger than the GitHub blob limit cannot push"
 DUMP_MTIME=$(stat -c %Y "$NEWEST")
 [ $(( $(date +%s) - DUMP_MTIME )) -ge 300 ] || fail "newest dump modified <5min ago (still being written?) — run later"
 

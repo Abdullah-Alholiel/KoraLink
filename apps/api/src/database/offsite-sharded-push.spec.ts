@@ -173,6 +173,25 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     expect(UPLOADS).not.toContain('REMOTE OK: ${MANIFEST_PATH} decrypts');
   });
 
+  it('uploads: per-archive ciphertext cache mirrors the db policy (r5 IMPORTANT — retry must reuse bytes)', () => {
+    expect(UPLOADS).toContain('CACHED_ENC="$STATE_DIR/$ARCHIVE_BASE.tar.gz.age"');
+    expect(UPLOADS).toContain('REUSING cached ciphertext');
+    // cache persists only after the round-trip proof
+    const rt = UPLOADS.indexOf('ROUNDTRIP OK');
+    const persist = UPLOADS.indexOf('cp "$WORK/$ARCHIVE_BASE.tar.gz.age" "$WORK/cached.age.tmp"');
+    expect(rt).toBeGreaterThan(-1);
+    expect(persist).toBeGreaterThan(rt);
+    // pruned on the same 14-day policy as db
+    expect(UPLOADS).toContain("-name 'koralink-uploads-*.age' -mtime +14 -delete");
+  });
+
+  it('both: OFFSITE_PART_BYTES override is capped at MAX_CIPHER_BYTES (r5 MINOR — a >100MB part recreates the old failure)', () => {
+    for (const src of [UPLOADS, DB]) {
+      expect(src).toContain('[ "$PART_BYTES" -le "$MAX_CIPHER_BYTES" ]');
+      expect(src).toContain('a part larger than the GitHub blob limit cannot push');
+    }
+  });
+
   it('uploads: skip-push exit carries the part count (operator sees the sharded shape)', () => {
     expect(UPLOADS).toContain('$N_PARTS part(s), remote push skipped');
   });

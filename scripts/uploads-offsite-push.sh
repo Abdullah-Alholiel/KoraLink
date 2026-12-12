@@ -96,6 +96,10 @@ fail-shard() { echo "UPLOADS OFFSITE FAIL (shard config): $*" >&2; exit 1; }
 # --- shard config validation (P2-452) ----------------------------------------
 case "$PART_BYTES" in ''|*[!0-9]*) fail-shard "OFFSITE_PART_BYTES must be a positive integer (got '$PART_BYTES')" ;; esac
 [ "$PART_BYTES" -ge 4096 ] || fail-shard "OFFSITE_PART_BYTES must be >= 4096 (got $PART_BYTES)"
+# r5 MINOR (PR #373): an override ABOVE the single-blob ceiling would make
+# every part PUT fail at runtime — recreating the exact failure this sharding
+# removes. Cap the override at the legacy ceiling.
+[ "$PART_BYTES" -le "$MAX_CIPHER_BYTES" ] || fail-shard "OFFSITE_PART_BYTES must be <= $MAX_CIPHER_BYTES (got $PART_BYTES) — a part larger than the GitHub blob limit cannot push"
 
 # --- single-flight lock ------------------------------------------------------
 mkdir -p "$STATE_DIR"
@@ -222,9 +226,29 @@ log "FETCHED $N_OBJECTS objects ($N_BYTES bytes) from both buckets"
 # --- 2) archive + encrypt ------------------------------------------------------
 tar -czf "$WORK/$ARCHIVE_BASE.tar.gz" -C "$OUT_DIR" . || fail "archive creation failed"
 
-"$AGE_BIN" -r "$RECIPIENT" -o "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz" \
-  || fail "archive encryption failed"
-mv "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz.age"
+# Per-archive ciphertext cache (r5 IMPORTANT on PR #373): age is
+# NON-deterministic — a mid-push retry that re-encrypts produces different
+# bytes, overwrites already-pushed parts, and (after an OFFSITE_PART_BYTES
+# change) can strand a stale part-set beside the new one. The cache pins ONE
+# ciphertext per run stamp (retry of the same run == same archive), trusted
+# only after a decrypt round-trip to THIS plaintext archive, persisted only
+# after the full round-trip proof passes (check 3).
+CACHED_ENC="$STATE_DIR/$ARCHIVE_BASE.tar.gz.age"
+if [ -s "$CACHED_ENC" ]; then
+  if "$AGE_BIN" -d -i "$KEY_FILE" "$CACHED_ENC" 2>/dev/null \
+    | cmp -s - "$WORK/$ARCHIVE_BASE.tar.gz"; then
+    cp "$CACHED_ENC" "$WORK/$ARCHIVE_BASE.tar.gz.age"
+    log "REUSING cached ciphertext for $ARCHIVE_BASE (decrypts to this archive)"
+  else
+    log "cached ciphertext does not match this archive — re-encrypting"
+    rm -f "$CACHED_ENC"
+  fi
+fi
+if [ ! -s "$WORK/$ARCHIVE_BASE.tar.gz.age" ]; then
+  "$AGE_BIN" -r "$RECIPIENT" -o "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz" \
+    || fail "archive encryption failed"
+  mv "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz.age"
+fi
 "$AGE_BIN" -r "$RECIPIENT" -o "$WORK/$ARCHIVE_BASE.manifest.json.age.tmp" "$MANIFEST" \
   || fail "manifest encryption failed"
 mv "$WORK/$ARCHIVE_BASE.manifest.json.age.tmp" "$WORK/$ARCHIVE_BASE.manifest.json.age"
@@ -257,6 +281,7 @@ cmp -s "$WORK/roundtrip.tar.gz" "$WORK/$ARCHIVE_BASE.tar.gz" \
   || fail "manifest decrypt FAILED"
 cmp -s "$WORK/roundtrip.manifest.json" "$MANIFEST" || fail "manifest round-trip mismatch"
 log "ROUNDTRIP OK: decrypted archive + manifest byte-identical"
+cp "$WORK/$ARCHIVE_BASE.tar.gz.age" "$WORK/cached.age.tmp" && mv "$WORK/cached.age.tmp" "$CACHED_ENC"
 
 # --- 4) restore check B: extraction + canary + sampled sha verify --------------
 if [ "$RESTORE_TEST" = "1" ]; then
@@ -407,4 +432,6 @@ log "REMOTE OK: ${MANIFEST_PATH} raw byte-identical (decryptability proven local
 # --- 6) mark done ----------------------------------------------------------------
 printf '%s\n' "$ARCHIVE_BASE" > "$STATE_DIR/last-archive"
 date -u '+%Y-%m-%dT%H:%M:%SZ' > "$STATE_DIR/last-success"
+# prune ciphertext caches older than 14 days (same policy as the db script)
+find "$STATE_DIR" -name 'koralink-uploads-*.age' -mtime +14 -delete 2>/dev/null || true
 log "UPLOADS OFFSITE OK: $N_OBJECTS objects, $ENC_BYTES archive ciphertext, remote-verified"
