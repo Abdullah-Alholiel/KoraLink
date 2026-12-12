@@ -264,7 +264,26 @@ remote_sha_of() {
 # delete remote parts of THIS dump that do not belong to the current set
 # (replaceable data: the local ciphertext is proven intact and fully
 # re-pushable; the guard is a no-op unless a stale set actually exists).
-LISTING="$(gh api "repos/${GH_BACKUP_REPO}/contents/${YYYY}/${MM}" --jq '.[] | .name + " " + .sha' 2>/dev/null || true)"
+# Fail-safe listing (r4 IMPORTANT, PR #373): a transient API failure must
+# NEVER read as "nothing to prune" — a silent skip is exactly the mixed-set
+# state the guard exists to prevent. 404 = the month dir does not exist yet
+# (first push — legitimately nothing to prune); anything else retries once,
+# then fails loud.
+LIST_RETRY=0
+while :; do
+  if LISTING="$(gh api "repos/${GH_BACKUP_REPO}/contents/${YYYY}/${MM}" --jq '.[] | .name + " " + .sha' 2>"$WORK/list.err")"; then
+    break
+  fi
+  if grep -q "HTTP 404" "$WORK/list.err" 2>/dev/null; then
+    LISTING=""  # month dir does not exist yet — nothing to prune
+    break
+  fi
+  LIST_RETRY=$((LIST_RETRY + 1))
+  if [ "$LIST_RETRY" -ge 2 ]; then
+    fail "remote listing FAILED twice (${YYYY}/${MM}) — cannot verify the remote part-set state before pushing; resolve manually (a stale set from a part-size change would corrupt the restore glob)"
+  fi
+  sleep 5
+done
 if [ -n "$LISTING" ]; then
   while read -r NAME SHA; do
     [ -n "$NAME" ] || continue

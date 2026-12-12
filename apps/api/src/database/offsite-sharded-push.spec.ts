@@ -154,6 +154,20 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     // live-proven run #268: 3 stale -of-3 parts pruned, final remote = one coherent -of-2 set
   });
 
+  it('db: the prune LISTING is fail-safe — transient API failure never reads as nothing-to-prune (r4 IMPORTANT)', () => {
+    // no bare `|| true` on the listing capture
+    expect(DB).not.toMatch(/--jq '\.\[\] \| \.name \+ " " \+ \.sha' 2>\/dev\/null \|\| true/);
+    // 404 (month dir not created yet) = legitimately nothing to prune;
+    // anything else retries once, then fails loud
+    expect(DB).toContain('HTTP 404');
+    expect(DB).toContain('remote listing FAILED twice');
+    // the guard sits before the push loop (re-check after the r4 restructure)
+    const guard = DB.indexOf('Fail-safe listing');
+    const loop = DB.indexOf('for PART in "${PARTS[@]}"');
+    expect(guard).toBeGreaterThan(-1);
+    expect(loop).toBeGreaterThan(guard);
+  });
+
   it('uploads: manifest success log never claims a remote decrypt (r2 MINOR)', () => {
     expect(UPLOADS).toContain('raw byte-identical (decryptability proven locally by the round-trip check)');
     expect(UPLOADS).not.toContain('REMOTE OK: ${MANIFEST_PATH} decrypts');
