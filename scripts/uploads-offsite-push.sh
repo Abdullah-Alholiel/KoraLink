@@ -54,6 +54,12 @@
 #                               verify (list/download/encrypt/restore checks all
 #                               real; verification without a remote write)
 #   UPLOADS_OFFSITE_RESTORE_TEST=0  skip restore check B (canary + sample)
+#   OFFSITE_PART_BYTES=N  override the shard part size (default 64MB, floor 4096)
+#
+# RESTORE (P2-452 sharded layout): reassemble the parts IN ORDER, then decrypt:
+#   cat koralink-uploads-<stamp>.tar.gz.age.part-* \   # zero-padded = glob order
+#     | age -d -i /home/ubuntu/.config/koralink/koralink-offsite.key \
+#     > koralink-uploads-<stamp>.tar.gz
 set -euo pipefail
 umask 077
 
@@ -69,14 +75,31 @@ RESTORE_TEST="${UPLOADS_OFFSITE_RESTORE_TEST:-1}"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 WORK="$(mktemp -d /tmp/koralink-uploads-offsite.XXXXXX)"
 ARCHIVE_BASE="koralink-uploads-${STAMP}"
-# GitHub hard-rejects blobs >100MB; keep the same headroom as the DB script.
+# P2-452 (run #268): ENCRYPT-THEN-SPLIT. The archive ciphertext is produced
+# exactly as before (age over the whole tar.gz), then split into
+# OFFSITE_PART_BYTES (default 64MB, floor 4096) byte-range parts pushed as
+# `<path>.part-NNN-of-MMM`. GitHub's 100MB blob limit no longer bounds the
+# ARCHIVE size — only the part size. The old 95MB hard-fail is now a NOTE
+# (the ceiling trips = the archive crosses one part, not a backup failure).
 MAX_CIPHER_BYTES=$((95 * 1024 * 1024))
+PART_BYTES="${OFFSITE_PART_BYTES:-$((64 * 1024 * 1024))}"  # validated after helpers are defined
 
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
 
 log() { echo "[uploads-offsite] $*"; }
 fail() { echo "UPLOADS OFFSITE FAIL: $*" >&2; exit 1; }
+# fail-shard: same loudness as fail(), distinct tag for shard-config errors
+# (used BEFORE fail() is needed elsewhere; same exit discipline).
+fail-shard() { echo "UPLOADS OFFSITE FAIL (shard config): $*" >&2; exit 1; }
+
+# --- shard config validation (P2-452) ----------------------------------------
+case "$PART_BYTES" in ''|*[!0-9]*) fail-shard "OFFSITE_PART_BYTES must be a positive integer (got '$PART_BYTES')" ;; esac
+[ "$PART_BYTES" -ge 4096 ] || fail-shard "OFFSITE_PART_BYTES must be >= 4096 (got $PART_BYTES)"
+# r5 MINOR (PR #373): an override ABOVE the single-blob ceiling would make
+# every part PUT fail at runtime — recreating the exact failure this sharding
+# removes. Cap the override at the legacy ceiling.
+[ "$PART_BYTES" -le "$MAX_CIPHER_BYTES" ] || fail-shard "OFFSITE_PART_BYTES must be <= $MAX_CIPHER_BYTES (got $PART_BYTES) — a part larger than the GitHub blob limit cannot push"
 
 # --- single-flight lock ------------------------------------------------------
 mkdir -p "$STATE_DIR"
@@ -203,15 +226,53 @@ log "FETCHED $N_OBJECTS objects ($N_BYTES bytes) from both buckets"
 # --- 2) archive + encrypt ------------------------------------------------------
 tar -czf "$WORK/$ARCHIVE_BASE.tar.gz" -C "$OUT_DIR" . || fail "archive creation failed"
 
-"$AGE_BIN" -r "$RECIPIENT" -o "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz" \
-  || fail "archive encryption failed"
-mv "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz.age"
+# Per-archive ciphertext cache (r5 IMPORTANT on PR #373): age is
+# NON-deterministic — a mid-push retry that re-encrypts produces different
+# bytes, overwrites already-pushed parts, and (after an OFFSITE_PART_BYTES
+# change) can strand a stale part-set beside the new one. The cache pins ONE
+# ciphertext per run stamp (retry of the same run == same archive), trusted
+# only after a decrypt round-trip to THIS plaintext archive, persisted only
+# after the full round-trip proof passes (check 3).
+CACHED_ENC="$STATE_DIR/$ARCHIVE_BASE.tar.gz.age"
+if [ -s "$CACHED_ENC" ]; then
+  if "$AGE_BIN" -d -i "$KEY_FILE" "$CACHED_ENC" 2>/dev/null \
+    | cmp -s - "$WORK/$ARCHIVE_BASE.tar.gz"; then
+    cp "$CACHED_ENC" "$WORK/$ARCHIVE_BASE.tar.gz.age"
+    log "REUSING cached ciphertext for $ARCHIVE_BASE (decrypts to this archive)"
+  else
+    log "cached ciphertext does not match this archive — re-encrypting"
+    rm -f "$CACHED_ENC"
+  fi
+fi
+if [ ! -s "$WORK/$ARCHIVE_BASE.tar.gz.age" ]; then
+  "$AGE_BIN" -r "$RECIPIENT" -o "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz" \
+    || fail "archive encryption failed"
+  mv "$WORK/$ARCHIVE_BASE.tar.gz.age.tmp" "$WORK/$ARCHIVE_BASE.tar.gz.age"
+fi
 "$AGE_BIN" -r "$RECIPIENT" -o "$WORK/$ARCHIVE_BASE.manifest.json.age.tmp" "$MANIFEST" \
   || fail "manifest encryption failed"
 mv "$WORK/$ARCHIVE_BASE.manifest.json.age.tmp" "$WORK/$ARCHIVE_BASE.manifest.json.age"
 ENC_BYTES="$(stat -c%s "$WORK/$ARCHIVE_BASE.tar.gz.age")"
-[ "$ENC_BYTES" -le "$MAX_CIPHER_BYTES" ] || fail "archive ciphertext $ENC_BYTES bytes exceeds the GitHub 100MB blob limit — shard/retention needed"
 log "ENCRYPTED $ARCHIVE_BASE ($(du -h "$WORK/$ARCHIVE_BASE.tar.gz.age" | cut -f1) archive, $(du -h "$WORK/$ARCHIVE_BASE.manifest.json.age" | cut -f1) manifest, age X25519)"
+
+# --- 2b) split the verified ciphertext into byte-range parts (P2-452) ----
+# Local reassembly proof BEFORE any push: cat parts in order must equal the
+# ciphertext byte-for-byte (the restore path is proven with the exact bytes
+# that get pushed). Round-trip decrypt (check 3) runs on the WHOLE file.
+split -b "$PART_BYTES" -d -a 3 "$WORK/$ARCHIVE_BASE.tar.gz.age" "$WORK/$ARCHIVE_BASE.tar.gz.age.part-"
+PARTS=( "$WORK/$ARCHIVE_BASE.tar.gz.age.part-"* )
+[ "${#PARTS[@]}" -ge 1 ] || fail-shard "split produced no parts"
+[ "${#PARTS[@]}" -le 999 ] || fail-shard "archive needs ${#PARTS[@]} parts (split -a 3 caps at 999) — not shardable, redesign needed"
+N_PARTS="${#PARTS[@]}"
+# Streaming proof (r7 MINOR, PR #373): pipe the parts straight into
+# cmp — never materializes a second ciphertext copy (a large archive
+# would transiently need ~2x its size on the backup host).
+cat "${PARTS[@]}" | cmp - "$WORK/$ARCHIVE_BASE.tar.gz.age" \
+  || fail-shard "local reassembly proof FAILED — parts do not rebuild the ciphertext"
+log "SHARDED: $N_PARTS part(s) x $PART_BYTES bytes (reassembly proof OK)"
+if [ "$ENC_BYTES" -gt "$MAX_CIPHER_BYTES" ]; then
+  log "SHARD NOTE: ciphertext $ENC_BYTES bytes exceeds the $MAX_CIPHER_BYTES single-blob ceiling — sharded layout keeps every push under GitHub's 100MB blob limit (P2-452)"
+fi
 
 # --- 3) restore check A: decrypt round-trip ------------------------------------
 "$AGE_BIN" -d -i "$KEY_FILE" -o "$WORK/roundtrip.tar.gz" "$WORK/$ARCHIVE_BASE.tar.gz.age" \
@@ -222,6 +283,7 @@ cmp -s "$WORK/roundtrip.tar.gz" "$WORK/$ARCHIVE_BASE.tar.gz" \
   || fail "manifest decrypt FAILED"
 cmp -s "$WORK/roundtrip.manifest.json" "$MANIFEST" || fail "manifest round-trip mismatch"
 log "ROUNDTRIP OK: decrypted archive + manifest byte-identical"
+cp "$WORK/$ARCHIVE_BASE.tar.gz.age" "$WORK/cached.age.tmp" && mv "$WORK/cached.age.tmp" "$CACHED_ENC"
 
 # --- 4) restore check B: extraction + canary + sampled sha verify --------------
 if [ "$RESTORE_TEST" = "1" ]; then
@@ -330,19 +392,48 @@ YYYY="$(date -u +%Y)"; MM="$(date -u +%m)"
 ARCHIVE_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.tar.gz.age"
 MANIFEST_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
 
-for PAIR in "$ARCHIVE_PATH:$WORK/$ARCHIVE_BASE.tar.gz.age:$WORK/$ARCHIVE_BASE.tar.gz" \
-            "$MANIFEST_PATH:$WORK/$ARCHIVE_BASE.manifest.json.age:$MANIFEST"; do
-  REPO_PATH="${PAIR%%:*}"; REST="${PAIR#*:}"
-  LOCAL_ENC="${REST%%:*}"; LOCAL_PLAIN="${REST#*:}"
+# P2-452: every ciphertext file (archive parts + manifest) pushes through the
+# SAME primitive; parts verify RAW byte-identical (an age decrypt of a
+# mid-stream slice is undefined — integrity was proven on the WHOLE ciphertext
+# by checks 1-3 and the local reassembly proof).
+push_verified() {
+  # $1 = local ENCRYPTED file, $2 = repo path. $3 must stay EMPTY: the fetched
+  # remote blob is the ciphertext, so it raw-compares against the local
+  # ciphertext file (never the plaintext — r1 CRITICAL on PR #373). Plaintext
+  # integrity was already proven locally by checks 1-3 (age round-trip).
+  local LOCAL_ENC="$1" REPO_PATH="$2" LOCAL_PLAIN="${3:-}"
+  local COMMIT
   COMMIT="$(push_blob "$LOCAL_ENC" "$REPO_PATH")" \
     || fail "gh api push failed for $REPO_PATH (repo exists? PAT has Contents:write? network?)"
   log "PUSHED ${REPO_PATH} commit ${COMMIT}"
-  verify_remote_blob "$REPO_PATH" "$LOCAL_PLAIN" \
+  local CMP_SRC="${LOCAL_PLAIN:-$LOCAL_ENC}"
+  API_URL="repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}"
+  gh api "$API_URL" -H "Accept: application/vnd.github.raw" > "$WORK/remote-verify.age" 2>/dev/null \
+    || fail "remote fetch FAILED for $REPO_PATH"
+  [ -s "$WORK/remote-verify.age" ] || fail "remote fetch empty for $REPO_PATH"
+  cmp -s "$WORK/remote-verify.age" "$CMP_SRC" \
     || fail "remote blob verification FAILED for $REPO_PATH — upload not provably intact; run NOT marked pushed"
-  log "REMOTE OK: ${REPO_PATH} decrypts byte-identical"
+}
+
+if [ "$SKIP_PUSH" = "1" ]; then
+  log "SKIP PUSH (UPLOADS_OFFSITE_SKIP_PUSH=1) — local pipeline verified; remote push skipped"
+  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, $N_PARTS part(s), remote push skipped"
+  exit 0
+fi
+
+IDX=0
+for PART in "${PARTS[@]}"; do
+  IDX=$((IDX + 1))
+  SUF="${PART##*.part-}"
+  push_verified "$PART" "${ARCHIVE_PATH}.part-${SUF}-of-${N_PARTS}" ""
+  log "REMOTE OK: part ${IDX}/${N_PARTS} raw byte-identical"
 done
+push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age" "$MANIFEST_PATH" ""
+log "REMOTE OK: ${MANIFEST_PATH} raw byte-identical (decryptability proven locally by the round-trip check)"
 
 # --- 6) mark done ----------------------------------------------------------------
 printf '%s\n' "$ARCHIVE_BASE" > "$STATE_DIR/last-archive"
 date -u '+%Y-%m-%dT%H:%M:%SZ' > "$STATE_DIR/last-success"
+# prune ciphertext caches older than 14 days (same policy as the db script)
+find "$STATE_DIR" -name 'koralink-uploads-*.age' -mtime +14 -delete 2>/dev/null || true
 log "UPLOADS OFFSITE OK: $N_OBJECTS objects, $ENC_BYTES archive ciphertext, remote-verified"
