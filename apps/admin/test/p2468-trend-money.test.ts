@@ -33,7 +33,9 @@ describe('P2-468 trend-chart money routes through the console formatMoney helper
   it('source tripwire: no private SAR formatter left in the chart component', () => {
     const src = readFileSync(COMP, 'utf8');
     expect(src.includes('formatSar')).toBe(false);
-    expect(src.includes("toLocaleString('en-US'")).toBe(false);
+    // Quote-agnostic per PR-Agent r1 MINOR (PR #375): a double-quoted or
+    // reformatted re-introduction must not evade the guard.
+    expect(/toLocaleString\(\s*['"]en-US['"]\s*[,)]/.test(src)).toBe(false);
     expect(src.includes('formatMoney(Number(value))')).toBe(true);
   });
 });
