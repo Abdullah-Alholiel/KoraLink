@@ -394,10 +394,6 @@ if [ "$SKIP_PUSH" = "1" ]; then
   exit 0
 fi
 
-YYYY="$(date -u +%Y)"; MM="$(date -u +%m)"
-ARCHIVE_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.tar.gz.age"
-MANIFEST_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
-
 IDX=0
 for PART in "${PARTS[@]}"; do
   IDX=$((IDX + 1))
