@@ -52,7 +52,9 @@ function extractBodyBuilderBlocks(source: string): string[][] {
       continue;
     }
     current.push(line);
-    if (trimmed.endsWith('> "$BODY_JSON"')) {
+    // P2-452 (run #268): the per-part builders write "$BODY" (the legacy
+    // single-blob builder wrote "$BODY_JSON") — accept both shapes.
+    if (trimmed.endsWith('> "$BODY_JSON"') || trimmed.endsWith('> "$BODY"')) {
       blocks.push(current);
       current = null;
     }
@@ -78,16 +80,20 @@ function runBuilder(blockLines: string[], input: Buffer, sha?: string) {
   writeFileSync(encB64Path, execFileSync('base64', ['-w0', inputPath]));
   let block = blockLines.join('\n');
   // Substitute the script's runtime variables with harness paths/values.
-  if (!block.includes('"$ENC_B64"')) {
-    throw new Error('builder block does not reference $ENC_B64');
+  // P2-452 (run #268): per-part builders reference "$B64"/"$BODY"; the
+  // legacy single-blob builder used "$ENC_B64"/"$BODY_JSON" — accept both.
+  const b64Var = block.includes('"$B64"') ? '"$B64"' : '"$ENC_B64"';
+  const bodyVar = block.includes('"$BODY"') ? '"$BODY"' : '"$BODY_JSON"';
+  if (!block.includes(b64Var)) {
+    throw new Error(`builder block does not reference ${b64Var}`);
   }
   if (sha === undefined && block.includes('$EXISTING_SHA')) {
     throw new Error('fresh-push builder unexpectedly references $EXISTING_SHA');
   }
   block = block
-    .split('"$ENC_B64"')
+    .split(b64Var)
     .join(`'${encB64Path}'`)
-    .split('"$BODY_JSON"')
+    .split(bodyVar)
     .join(`'${outPath}'`)
     .split('${BASE}')
     .join('koralink-prod-20261129-170403.sql.gz');
@@ -101,25 +107,29 @@ function runBuilder(blockLines: string[], input: Buffer, sha?: string) {
 }
 
 describe('db-offsite-push.sh body builder is binary-safe (t_6cf276a4)', () => {
-  it('static: binary ciphertext never reaches jq; base64 happens outside jq', () => {
-    // the corrupting pattern must be gone — both the raw-binary --rawfile
-    // and the jq-side @base64 filter
-    expect(src).not.toMatch(/--rawfile content "\$ENC"\b/);
+  it('static: binary ciphertext never reaches jq; base64 happens outside jq (P2-452 per-part builders)', () => {
+    // the corrupting pattern must be gone — the raw-binary --rawfile of ANY
+    // ciphertext variable (legacy $ENC or per-part $PART) and the jq-side
+    // @base64 filter
+    expect(src).not.toMatch(/--rawfile content "\$(ENC|PART)"/);
     expect(src).not.toMatch(/\$content \| @base64/);
-    // the safe pattern must be present: base64 OUTSIDE jq into a file,
-    // and jq reading only that ASCII text
-    expect(src).toMatch(/base64 -w0 "\$ENC" > "\$ENC_B64"/);
-    expect(src).toMatch(/ENC_B64="\$WORK\/enc\.b64"/);
-    expect(src).toMatch(/--rawfile content "\$ENC_B64"/);
+    // the safe pattern (per-part builders): base64 OUTSIDE jq into a file,
+    // and jq reading only that ASCII text — in BOTH builder variants
+    expect(src).toMatch(/base64 -w0 "\$LOCAL_ENC" > "\$B64"/);
+    expect(src).toMatch(/B64="\$WORK\/part\.b64"/);
+    expect(src).toMatch(/--rawfile content "\$B64"/);
+    expect(src.match(/base64 -w0/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('static: corrupt-blob recovery overwrite exists and gates the digest mark', () => {
+  it('static: corrupt-part recovery overwrite exists and the per-part verify gates the digest mark (P2-452)', () => {
     // recovery PUT carries the current (stale) remote sha
     expect(src).toMatch(/--arg sha "\$EXISTING_SHA"/);
-    // a second verification after the overwrite must gate marking pushed
-    expect(src).toMatch(/recovery overwrite verification FAILED/);
-    const lastVerify = src.lastIndexOf('verify_remote_blob');
+    // the LAST per-part verification (fresh push or recovered overwrite)
+    // sits before the mark-done section — no part state is written without
+    // a passing remote verification
+    const lastVerify = src.lastIndexOf('verify_remote_part');
     const markDone = src.indexOf('# --- 5) mark done');
+    expect(lastVerify).toBeGreaterThan(-1);
     expect(markDone).toBeGreaterThan(lastVerify);
   });
 

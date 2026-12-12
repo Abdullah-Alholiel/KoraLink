@@ -86,11 +86,16 @@ describe('CSP script-src shape (P2-42 tripwire, pins next.config.mjs)', () => {
   });
 
   it('style-src and img-src drop the dead mapbox entries (run #73)', () => {
-    // P2-269 (run #171): img-src now derives the API origin (venue photos
+    // P2-269 (run #171): img-src derives the API origin (venue photos
     // are cross-origin :8443 media-route responses); the mapbox absence
     // stays pinned.
-    expect(source).toContain("`img-src 'self' data: blob: ${apiOrigin}`");
+    // P2-445 (run #256): img-src += the EXACT OSM tile host (venue map) —
+    // single host pinned, NO wildcard https: loosening.
+    expect(source).toContain(
+      "`img-src 'self' data: blob: ${apiOrigin} https://tile.openstreetmap.org`",
+    );
     expect(source).not.toContain('*.mapbox.com');
+    expect(source).not.toContain("img-src 'self' data: blob: ${apiOrigin}`");
   });
 
   it('connect-src drops the dead mapbox hosts (run #73)', () => {

@@ -1,0 +1,8 @@
+en-declined: PASS heading="Card declined" (want "Card declined") cta=true retryHidden=true
+  all text: ["Card declined","This card was declined — nothing was charged. Please try a different card.","Enable your location","See games and clubs near you, sorted by distance."] buttons: ["Try another card","Back to wallet","Enable",""]
+en-confirming: PASS heading="Confirming your payment" (want "Confirming your payment") cta=true retryHidden=true
+  all text: ["Confirming your payment","This payment isn't confirmed yet — we are still checking with your bank. If the payment went through, your wallet is credited within about 10 minutes.","Enable your location","See games and clubs near you, sorted by distance."] buttons: ["Retry confirmation","Back to wallet","Enable",""]
+ar-declined: PASS heading="تم رفض البطاقة" (want "تم رفض البطاقة") cta=true retryHidden=true
+  all text: ["تم رفض البطاقة","تم رفض هذه البطاقة — لم يُخصم أي مبلغ. يرجى المحاولة ببطاقة أخرى.","فعّل موقعك","شاهد المباريات والنوادي القريبة منك مرتبة حسب المسافة."] buttons: ["جرّب بطاقة أخرى","العودة إلى المحفظة","تفعيل",""]
+
+RESULT: 3/3 PASS

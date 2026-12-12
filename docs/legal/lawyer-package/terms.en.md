@@ -2,7 +2,7 @@
 
 The terms of use as they see them in the app (EN+AR).
 
-*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-11-30.*
+*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-10.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
 
 These Terms govern your use of the KoraLink app and website (the “Service”), which lets players find, book and join padel and football matches, and lets venues and hosts publish pitches and matches in the Kingdom of Saudi Arabia. By creating an account or using the Service you agree to these Terms. This is a draft prepared for legal review.
@@ -43,7 +43,7 @@ Card payments run through our licensed processor (Moyasar); KoraLink does not st
 
 The in-app wallet can be topped up; every transaction is recorded in the wallet ledger with a viewable receipt. Top-ups and card payments in the current beta use the Moyasar sandbox — test money only, nothing real is charged until go-live. Your wallet balance is in-app credit that can be used only for bookings inside KoraLink; it is not cash and cannot be withdrawn or transferred, and withdrawals are not available at launch.
 
-No interest or hidden charges; any platform fee is disclosed before payment.
+No interest or hidden charges. The per-player price includes the platform margin (a fixed amount per joiner), shown as its own line before you pay.
 
 ## 6. Refunds and cancellation
 

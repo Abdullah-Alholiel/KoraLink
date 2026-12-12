@@ -275,6 +275,50 @@ describe('WalletReconcileService — delegation outcomes', () => {
     expect(mockCapture).not.toHaveBeenCalled();
   });
 
+  // ── t_eadbc741 (D1): terminal-failed delegation + classification ──
+
+  it('DELEGATES a terminal-failed payment (nothing in flight) so verifyTopup flips the intent failed', async () => {
+    const { service, verify } = makeService({
+      pendingRows: [PENDING_ROWS[0]],
+      verify: jest.fn().mockRejectedValue(new ConflictException('payment_failed_terminal: declined')),
+    });
+    mockList.mockResolvedValue([payment({ status: 'failed' })]);
+    const out = await service.reconcileOnce();
+    // The delegation happened (verify called with the failed payment id)…
+    expect(verify).toHaveBeenCalledWith('user-1', {
+      intentId: '11111111-1111-4111-8111-111111111111',
+      paymentId: 'pay_test1234567890',
+    });
+    // …and its intended outcome (intent flipped failed) is normal-and-silent.
+    expect(out.skipped).toBe(1);
+    expect(out.failed).toBe(0);
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it('keeps WAITING when a failed payment is accompanied by an in-flight attempt (fresh 3DS after decline)', async () => {
+    const { service, verify } = makeService({ pendingRows: [PENDING_ROWS[0]] });
+    mockList.mockResolvedValue([
+      payment({ id: 'pay_failed99999999', status: 'failed' }),
+      payment({ id: 'pay_initiated00001', status: 'initiated' }),
+    ]);
+    const out = await service.reconcileOnce();
+    expect(verify).not.toHaveBeenCalled();
+    expect(out.skipped).toBe(1);
+    expect(out.failed).toBe(0);
+  });
+
+  it('still never delegates a payment that is neither paid nor terminal-failed (initiated/authorized)', async () => {
+    const { service, verify } = makeService({});
+    mockList.mockResolvedValue([
+      payment({ status: 'initiated' }),
+      payment({ status: 'authorized' }),
+    ]);
+    const out = await service.reconcileOnce();
+    expect(verify).not.toHaveBeenCalled();
+    expect(out.credited).toBe(0);
+    expect(out.failed).toBe(0);
+  });
+
   it('counts unexpected verify failures + captures them in Sentry, never throws', async () => {
     const { service } = makeService({
       verify: jest.fn().mockRejectedValue(new Error('db down')),

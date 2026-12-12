@@ -4,8 +4,21 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
-import { WalletTopupService, sarToHalalas, WEBHOOK_INTENT_DESC_PREFIX } from './wallet.topup.service';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import * as Sentry from '@sentry/node';
+import {
+  WalletTopupService,
+  sarToHalalas,
+  WEBHOOK_INTENT_DESC_PREFIX,
+} from './wallet.topup.service';
 import { MoyasarHttpError } from '../../common/moyasar/moyasar.client';
+
+jest.mock('@sentry/node', () => ({
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+}));
+const mockCaptureMessage = Sentry.captureMessage as jest.Mock;
 
 /**
  * P0-2 (run #169) — Moyasar wallet top-up service specs.
@@ -87,11 +100,26 @@ function makeDb(overrides: {
     return [];
   };
 
+  /** Direct (non-tx) update().set() payloads — flipIntentFailed assertion surface. */
+  const capturedUpdates: unknown[] = [];
+  const capturedUpdateWhereArgs: unknown[] = [];
+  /** where() args of every non-tx select, in call order — D4 predicate render checks. */
+  const capturedWhereArgs: unknown[] = [];
+  let insertCalls = 0;
+
   const selectChain = () => ({
     from: (_table: unknown) => ({
-      where: () => ({
-        limit: async () => pick(_table),
-      }),
+      where: (w: unknown) => {
+        capturedWhereArgs.push(w);
+        return {
+          limit: async () => pick(_table),
+          // t_eadbc741 (D4): the resumable-intent select chains orderBy().limit()
+          // (same shape as the race re-select); the queue order covers it.
+          orderBy: () => ({
+            limit: async () => pick(_table),
+          }),
+        };
+      },
     }),
   });
 
@@ -100,6 +128,7 @@ function makeDb(overrides: {
     insert: () => ({
       values: () => ({
         returning: async () => {
+          insertCalls += 1;
           if (o.insertThrowsUnique) {
             const err = new Error('unique violation') as Error & { code: string; constraint: string };
             err.code = '23505';
@@ -111,10 +140,26 @@ function makeDb(overrides: {
       }),
     }),
     update: () => ({
-      set: () => ({
-        where: () => ({}),
-      }),
+      set: (v: unknown) => {
+        capturedUpdates.push(v);
+        return {
+          where: (w: unknown) => {
+            capturedUpdateWhereArgs.push(w);
+            return {};
+          },
+        };
+      },
     }),
+    /** Direct update().set() payloads (flipIntentFailed assertion surface). */
+    capturedUpdates,
+    /** where() args of direct update() calls, in order (flip guard render checks). */
+    capturedUpdateWhereArgs,
+    /** Raw where() args per select call, in order (D4 predicate assertions). */
+    selectWhereArgs: capturedWhereArgs,
+    /** Number of non-tx insert attempts (D4 no-new-row assertions). */
+    get insertCalls() {
+      return insertCalls;
+    },
     /** Ledger rows inserted by tx callbacks that COMMITTED (rolled-back ones are dropped). */
     committedLedgerInserts: [] as unknown[],
     transaction: jest.fn(async function (this: { committedLedgerInserts: unknown[] }, fn: (tx: never) => unknown) {
@@ -161,6 +206,7 @@ const ENV_ON = {
 
 beforeEach(() => {
   mockFetch.mockReset();
+  mockCaptureMessage.mockReset();
 });
 
 describe('sarToHalalas', () => {
@@ -223,7 +269,7 @@ describe('createTopupIntent', () => {
   it('serves the winner row on a unique-violation race (same user)', async () => {
     const db = makeDb({
       intentSelectQueue: [
-        [], // pre-insert check: no prior intent
+        [], // idempotency-key check: no prior intent
         [{ ...INTENT_ROW }], // race re-select: the winner's row
       ],
       insertThrowsUnique: true,
@@ -254,7 +300,7 @@ describe('verifyTopup', () => {
     const svc = makeService(makeDb(), ENV_ON);
     await expect(svc.verifyTopup('user-1', dto)).rejects.toBeInstanceOf(NotFoundException);
   });
-  it('409 payment_not_paid when status is initiated — no credit', async () => {
+  it('409 payment_not_paid when status is initiated — no credit (3DS still in flight, intent stays pending)', async () => {
     mockFetch.mockResolvedValue({ ...PAID_PAYMENT, status: 'initiated' });
     const svc = makeService(makeDb(), ENV_ON);
     await expect(svc.verifyTopup('user-1', dto)).rejects.toThrow(ConflictException);
@@ -378,6 +424,38 @@ describe('verifyTopup — P2-282 one intent, one payment', () => {
     expect(db.transaction).not.toHaveBeenCalled();
   });
 
+  it('t_eadbc741 (D4): a SECOND paid payment on a credited intent strands NOISILY — Sentry alert fires', async () => {
+    mockFetch.mockResolvedValue({ ...PAID_PAYMENT, id: 'pay_second0987654321' });
+    const db = makeDb({ intentRows: [CREDITED_INTENT] });
+    const svc = makeService(db, ENV_ON);
+    await expect(
+      svc.verifyTopup('user-1', { paymentId: 'pay_second0987654321', intentId: 'intent-1' }),
+    ).rejects.toThrow(/topup_already_credited/);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledWith(
+      'Wallet top-up: second paid payment bound to an already-credited intent',
+      expect.objectContaining({
+        level: 'warning',
+        tags: expect.objectContaining({ intentId: 'intent-1' }),
+        extra: expect.objectContaining({
+          creditedPaymentId: 'pay_test1234567890',
+          refusedPaymentId: 'pay_second0987654321',
+        }),
+      }),
+    );
+  });
+
+  it('the normal replay path stays SILENT (no Sentry noise on the healthy retry)', async () => {
+    mockFetch.mockResolvedValue(PAID_PAYMENT);
+    const db = makeDb({
+      intentRows: [CREDITED_INTENT],
+      txRows: [{ amount: '50.00', user_id: 'user-1', idempotency_key: 'topup:pay_test1234567890' }],
+    });
+    const svc = makeService(db, ENV_ON);
+    await svc.verifyTopup('user-1', { paymentId: 'pay_test1234567890', intentId: 'intent-1' });
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
   it('rolls back and 409s topup_intent_race when the in-tx intent flip matches zero rows', async () => {
     mockFetch.mockResolvedValue(PAID_PAYMENT);
     const db = makeDb({ txUpdateIntentReturning: [] });
@@ -418,6 +496,80 @@ describe('verifyTopup — sweep-expired (failed) intent heal (t_b8468d98)', () =
     expect(res.credited).toBe(false);
     expect(res.alreadyCredited).toBe(true);
     expect(db.transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('verifyTopup — provider-terminal decline (t_eadbc741 D1)', () => {
+  const dto = { paymentId: 'pay_test1234567890', intentId: 'intent-1' };
+  const DECLINED_PAYMENT = { ...PAID_PAYMENT, status: 'failed', source: { type: 'creditcard', company: 'mada', message: 'insufficient funds' } };
+
+  it('409 payment_failed_terminal + flips the intent failed AT ONCE (no 24h wait)', async () => {
+    mockFetch.mockResolvedValue(DECLINED_PAYMENT);
+    const db = makeDb();
+    const svc = makeService(db, ENV_ON);
+    const err = await svc.verifyTopup('user-1', dto).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    // Stable machine code (P2-379 body shape): the PWA classifies on `code`.
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'payment_failed_terminal',
+    });
+    expect((err as ConflictException).message).toContain('payment_failed_terminal');
+    // D1 core: the intent flip fired in the SAME request (direct UPDATE, no tx).
+    expect(db.capturedUpdates).toEqual([
+      { status: 'failed', updated_at: expect.any(Date) },
+    ]);
+    // No ledger insert — a declined payment never credits.
+    expect(db.transaction).not.toHaveBeenCalled();
+    expect(db.committedLedgerInserts).toHaveLength(0);
+  });
+
+  it("flip guard is status 'pending'-only — a credited intent is NEVER overwritten", async () => {
+    mockFetch.mockResolvedValue(DECLINED_PAYMENT);
+    const db = makeDb({ intentRows: [{ ...INTENT_ROW, status: 'credited', payment_id: 'pay_test1234567890' }] });
+    const svc = makeService(db, ENV_ON);
+    // Reachable shape: the SAME payment id re-verifies with Moyasar now
+    // reporting it failed. The not-paid branch fires BEFORE the credited
+    // replay check, so the flip runs — but its UPDATE is guarded to
+    // status='pending', so a real DB matches zero rows and the credited
+    // intent (its ledger row, its money truth) is never overwritten.
+    const err = await svc.verifyTopup('user-1', dto).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'payment_failed_terminal',
+    });
+    const dialect = new PgDialect();
+    const rendered = dialect.sqlToQuery(db.capturedUpdateWhereArgs[0] as SQL);
+    expect(rendered.sql).toContain('"wallet_topup_intents"."status" =');
+    expect(rendered.params).toContain('pending');
+  });
+
+  it('initiated (3DS in flight) NEVER flips the intent — legacy payment_not_paid stands', async () => {
+    mockFetch.mockResolvedValue({ ...PAID_PAYMENT, status: 'initiated' });
+    const db = makeDb();
+    const svc = makeService(db, ENV_ON);
+    const err = await svc.verifyTopup('user-1', dto).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect((err as ConflictException).message).toContain('payment_not_paid');
+    expect(db.capturedUpdates).toHaveLength(0);
+  });
+});
+
+describe('createTopupIntent — t_eadbc741 (D4) decision record', () => {
+  const dto = { amountSar: 50, idempotencyKey: 'key-1' };
+
+  it('pins a FRESH intent per form-open (the D4 resume was REVERTED — see the service comment)', async () => {
+    // PR-Agent r3 (PR #340): no claim mechanism without a reservation STATE
+    // closes the two-tab window; the second real charge would strand — a
+    // worse money outcome than the ops noise. Fresh-intent-per-open is the
+    // exactly-once topology; this spec pins that the revert held.
+    const db = makeDb({
+      intentRows: [], // idempotency-key check misses
+      insertIntentReturning: [{ ...INTENT_ROW }],
+    });
+    const svc = makeService(db, ENV_ON);
+    const res = await svc.createTopupIntent('user-1', dto);
+    expect(res.intent.status).toBe('pending');
+    expect(db.insertCalls).toBe(1);
   });
 });
 

@@ -51,3 +51,7 @@ if (typeof IntersectionObserver === 'undefined') {
   (globalThis as unknown as Record<string, unknown>).IntersectionObserver =
     FakeIntersectionObserver;
 }
+
+// t_73b5b0dd (claude r4): NO global fetch default. The login/verify pages'
+// health consumers stub /health per suite via test/helpers/health-stub.ts —
+// a suite stubs what it consumes; unstubbed network calls fail loudly.

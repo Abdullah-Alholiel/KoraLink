@@ -4,6 +4,7 @@ import { UsersController } from './users.controller';
 import { UsersScheduler } from './users.scheduler';
 import { BlocksService } from './blocks.service';
 import { BlocksController } from './blocks.controller';
+import { CalendarFeedController } from './calendar-feed.controller';
 import { AuthModule } from '../auth/auth.module';
 import { MailerModule } from '../mailer/mailer.module';
 import { MediaModule } from '../media/media.module';
@@ -25,7 +26,7 @@ import { MediaModule } from '../media/media.module';
   //
   // P1-53: BlocksService is exported so ConversationsModule can refuse DMs
   // across a block (sendMessage → assertNotBlockedBetween).
-  controllers: [UsersController, BlocksController],
+  controllers: [UsersController, BlocksController, CalendarFeedController],
   providers: [UsersService, UsersScheduler, BlocksService],
   exports: [UsersService, BlocksService],
 })

@@ -13,7 +13,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { eq, sql, and, inArray, isNull, isNotNull, lt } from 'drizzle-orm';
-import { randomInt } from 'node:crypto';
+import { randomInt, randomBytes } from 'node:crypto';
 import * as Sentry from '@sentry/node';
 import { escapeLikePattern } from '../../common/utils/escape-like';
 import { isValidManagedAvatarUrl } from '../../common/utils/managed-avatar';
@@ -22,7 +22,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as schema from '../../database/schema';
-import { users, match_players, match_votes, matches, follows, user_notification_prefs, transactions, push_subscriptions, activities, reports, disputes } from '../../database/schema';
+import { users, match_players, match_votes, matches, follows, user_notification_prefs, transactions, push_subscriptions, activities, reports, disputes, match_messages, personal_messages, venue_reviews } from '../../database/schema';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { UpdatePushPreferencesDto } from './dto/update-push-preferences.dto';
 import { withTimestamp } from '../../common/utils/timestamp';
@@ -31,6 +31,7 @@ import { maskPhone } from '../../common/utils/pii-safe-logging';
 import { MailerService } from '../mailer/mailer.service';
 import { OtpStoreService } from '../auth/otp-store.service';
 import { MediaService } from '../media/media.service';
+import { StorageService } from '../../common/storage/storage.service';
 import { otpMatches } from '../../common/security/otp-compare';
 import { UnifonicService } from '../auth/unifonic.service';
 
@@ -67,6 +68,11 @@ export class UsersService {
     // P2-50 (run #181): avatar storage/persistence seam. Optional marker keeps
     // the direct-test construction pattern (spec stubs) working.
     @Optional() private readonly media?: MediaService,
+    // D-20261204-03: purge deletes the stored avatar FILE (not just the
+    // avatar_url reference). Optional marker mirrors `media` — StorageModule
+    // is @Global so DI always provides it in the running app; direct-test
+    // construction stays ergonomic.
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   /**
@@ -326,6 +332,153 @@ export class UsersService {
       waitlist_count: number;
       your_waitlist_position: number | null;
     }>;
+  }
+
+  // ── P2-446 (run #260): ICS subscribe-feed capability token ──────────────
+
+  /**
+   * Idempotently ensure the user's calendar-feed token: returns the existing
+   * one, mints a fresh 32-byte base64url capability (43 chars) when absent.
+   * The token NEVER leaves the owner's session except inside the feed URL
+   * they copy themselves; it is never logged.
+   */
+  async ensureCalendarToken(userId: string): Promise<{ token: string }> {
+    const [row] = await this.db
+      .select({ calendar_token: schema.users.calendar_token })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    if (!row) throw new NotFoundException('User not found.');
+    if (row.calendar_token) return { token: row.calendar_token };
+
+    const token = randomBytes(32).toString('base64url'); // 43 chars, url-safe
+    const [updated] = await this.db
+      .update(schema.users)
+      .set(withTimestamp({ calendar_token: token }))
+      .where(and(eq(schema.users.id, userId), isNull(schema.users.calendar_token)))
+      .returning({ calendar_token: schema.users.calendar_token });
+    // Two concurrent ensures: the partial unique index lets exactly one
+    // UPDATE through — the loser re-reads the winner's token (never 500s).
+    if (updated?.calendar_token) return { token: updated.calendar_token };
+    const [again] = await this.db
+      .select({ calendar_token: schema.users.calendar_token })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    if (!again?.calendar_token) {
+      throw new InternalServerErrorException('Could not create the calendar feed token.');
+    }
+    return { token: again.calendar_token };
+  }
+
+  /**
+   * Revoke the feed: nulls the token so every copy of the subscribed URL
+   * starts returning 404 on the calendar app's next refresh.
+   */
+  async revokeCalendarToken(userId: string): Promise<void> {
+    const [updated] = await this.db
+      .update(schema.users)
+      .set(withTimestamp({ calendar_token: null }))
+      .where(and(eq(schema.users.id, userId), isNotNull(schema.users.calendar_token)))
+      .returning({ id: schema.users.id });
+    if (!updated) throw new NotFoundException('No calendar feed is active for this account.');
+  }
+
+  /**
+   * P2-457 (run #264): mount-time status read for the My Games subscribe
+   * row, so a subscribed player stops seeing the OFF state (and stop
+   * burning the POST throttle) on every visit. Returns ONLY the enabled
+   * flag — the capability token itself stays copy-only (POST response),
+   * never re-served from a status read.
+   */
+  async getCalendarTokenStatus(userId: string): Promise<{ enabled: boolean }> {
+    const [row] = await this.db
+      .select({ calendar_token: schema.users.calendar_token })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .limit(1);
+    if (!row) throw new NotFoundException('User not found.');
+    return { enabled: Boolean(row.calendar_token) };
+  }
+
+  /**
+   * Owner lookup for the feed controller: does this capability token belong
+   * to a live account? Separate from getCalendarFeed so the controller can
+   * distinguish "valid token, empty roster" (render an empty VCALENDAR —
+   * PR-Agent #360 r1: a 404 on the first post-subscribe fetch makes some
+   * calendar clients drop the subscription) from "unknown/revoked token"
+   * (uniform 404, no enumeration).
+   */
+  async getCalendarFeedOwner(token: string): Promise<{ id: string } | null> {
+    // D-20261208-02 (run #261): a capability token must not outlive the
+    // account — deleted or banned owners resolve to null so the feed 404s
+    // uniformly (same semantics as unknown/revoked tokens; no enumeration).
+    const [owner] = await this.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(
+        and(
+          eq(schema.users.calendar_token, token),
+          isNull(schema.users.deleted_at),
+          isNull(schema.users.banned_at),
+        ),
+      )
+      .limit(1);
+    return owner ?? null;
+  }
+
+  /**
+   * Resolve a capability token to its feed rows: the user's UPCOMING roster
+   * matches (member-scope IS the access control — a subscriber can only ever
+   * see their own roster; private matches stay private per P2-22). Recently
+   * finished games stay visible for 24h so post-match calendar entries do not
+   * vanish at the final whistle. Cancelled matches are excluded.
+   */
+  async getCalendarFeedRows(ownerId: string): Promise<
+    Array<{
+      id: string;
+      title: string;
+      match_type: string;
+      gender_rule: string;
+      scheduled_at: Date;
+      duration_mins: number | null;
+      venue_name: string | null;
+      venue_address: string | null;
+    }>
+  > {
+    // Caller (CalendarFeedController) already resolved the capability token
+    // to this owner id (PR-Agent #360 r3: ONE token lookup per feed poll,
+    // not two). Owner-scoped roster query only.
+    const rows = await this.db.execute(sql`
+      SELECT
+        m.id,
+        m.title,
+        m.match_type,
+        m.gender_rule,
+        m.scheduled_at,
+        m.duration_mins,
+        v.name AS venue_name,
+        v.address AS venue_address
+      FROM match_players mp
+      INNER JOIN matches m ON m.id = mp.match_id
+      LEFT JOIN pitches p ON p.id = m.pitch_id
+      LEFT JOIN venues v ON v.id = p.venue_id
+      WHERE mp.user_id = ${ownerId}::text
+        AND m.status <> 'Cancelled'
+        AND m.scheduled_at >= now() - interval '24 hours'
+      ORDER BY m.scheduled_at
+      LIMIT 200
+    `);
+    return (rows as unknown as Array<Record<string, unknown>>).map((r) => ({
+      id: r.id as string,
+      title: r.title as string,
+      match_type: r.match_type as string,
+      gender_rule: r.gender_rule as string,
+      scheduled_at: new Date(r.scheduled_at as string),
+      duration_mins: (r.duration_mins as number | null) ?? 60,
+      venue_name: (r.venue_name as string | null) ?? null,
+      venue_address: (r.venue_address as string | null) ?? null,
+    }));
   }
 
   /**
@@ -1088,7 +1241,14 @@ export class UsersService {
 
     const [updated] = await this.db
       .update(users)
-      .set(withTimestamp({ deleted_at: new Date() }))
+      .set(
+        withTimestamp({
+          deleted_at: new Date(),
+          // D-20261208-02 (run #261): the subscribe-feed capability dies with
+          // the account — a deactivated user's calendar app must start 404ing.
+          calendar_token: null,
+        }),
+      )
       .where(eq(users.id, userId))
       .returning({ deleted_at: users.deleted_at });
 
@@ -1444,11 +1604,61 @@ export class UsersService {
       .from(push_subscriptions)
       .where(eq(push_subscriptions.user_id, userId));
 
+    // D-20261204-03: the privacy notice promises the user's OWN authored
+    // content in the export — their match-lobby messages, personal (DM)
+    // messages and venue reviews. Scope is deliberately own-authored only:
+    // other players' messages inside the same lobbies/conversations are
+    // third-party personal data and stay out of the file.
+    const matchMessageRows = await this.db
+      .select({
+        id: match_messages.id,
+        match_id: match_messages.match_id,
+        content: match_messages.content,
+        created_at: match_messages.created_at,
+      })
+      .from(match_messages)
+      .where(eq(match_messages.user_id, userId))
+      // Sanity cap (PR-Agent #347 r2 MINOR): a PDPL export is one user's OWN
+      // messages — 5k rows ≈ a few MB of JSON at the extreme; a bound keeps
+      // the response well-behaved without breaking rights compliance.
+      .orderBy(sql`${match_messages.created_at} DESC`)
+      .limit(5000);
+
+    const personalMessageRows = await this.db
+      .select({
+        id: personal_messages.id,
+        conversation_id: personal_messages.conversation_id,
+        content: personal_messages.content,
+        created_at: personal_messages.created_at,
+      })
+      .from(personal_messages)
+      .where(eq(personal_messages.sender_id, userId))
+      .orderBy(sql`${personal_messages.created_at} DESC`)
+      .limit(5000);
+
+    const venueReviewRows = await this.db
+      .select({
+        id: venue_reviews.id,
+        venue_id: venue_reviews.venue_id,
+        match_id: venue_reviews.match_id,
+        rating: venue_reviews.rating,
+        comment: venue_reviews.comment,
+        hidden_at: venue_reviews.hidden_at,
+        created_at: venue_reviews.created_at,
+      })
+      .from(venue_reviews)
+      .where(eq(venue_reviews.user_id, userId))
+      .orderBy(sql`${venue_reviews.created_at} DESC`)
+      .limit(1000);
+
     return {
       exportedAt: new Date().toISOString(),
-      schemaVersion: 1,
+      schemaVersion: 2,
       profile,
       matches,
+      match_messages: matchMessageRows,
+      personal_messages: personalMessageRows,
+      venue_reviews: venueReviewRows,
       wallet,
       transactions: txnRows,
       disputes: disputeRows,
@@ -1494,7 +1704,26 @@ export class UsersService {
     // committed; the retry's WHERE `deleted_at < NOW() - 30d` never re-matches
     // because deleted_at was refreshed) — the ghost would keep receiving
     // pushes forever, violating migration 0031's erasure promise.
-    return this.db.transaction(async (tx) => {
+    //
+    // D-20261204-03: the privacy notice promises the avatar FILE is deleted
+    // too — metadata-only deletion left the object in storage forever. The
+    // pre-update SELECT snapshots the managed avatar paths (inside the tx,
+    // BEFORE the UPDATE nulls avatar_url), and the objects are deleted
+    // best-effort AFTER the tx commits (storage I/O must not extend the DB
+    // tx; StorageService.deleteAvatar is already no-op-safe when storage env
+    // is incomplete and swallows object errors — a failed delete degrades to
+    // the old behavior plus a warning log, never fails the purge).
+    const txResult = await this.db.transaction(async (tx) => {
+      const candidates = await tx
+        .select({ id: users.id, avatar_url: users.avatar_url })
+        .from(users)
+        .where(
+          and(
+            isNotNull(users.deleted_at),
+            lt(users.deleted_at, sql`NOW() - INTERVAL '${sql.raw(String(PDPL_GRACE_DAYS))} days'`),
+          ),
+        );
+
       const purged = await tx
         .update(users)
         .set({
@@ -1508,6 +1737,9 @@ export class UsersService {
           preferred_position: null,
           banned_at: null,
           suspended_until: null,
+          // D-20261208-02 (run #261): erasure also kills the calendar-feed
+          // capability — a purged ghost's token must never resolve again.
+          calendar_token: null,
           // P1-41 (run #35): the email columns ARE PII — erase them with the
           // rest of the identity so a purged ghost can never be addressed.
           email: null,
@@ -1537,7 +1769,38 @@ export class UsersService {
           .where(inArray(push_subscriptions.user_id, purged.map((p) => p.id)));
       }
 
-      return purged.length;
+      return { purged, candidates };
     });
+
+    // After commit: delete the stored avatar objects for the users the UPDATE
+    // ACTUALLY purged (intersection with `purged` — PR-Agent #347 r2
+    // IMPORTANT: deriving from the `candidates` snapshot alone races a
+    // concurrent deleted_at refresh committed between the two statements
+    // under READ COMMITTED, which could delete the file of a RESTORED user.
+    // Deletions ⊆ purged ids makes that impossible; a user who became
+    // eligible mid-window keeps their file until the next tick — acceptable,
+    // the 30-day grace dwarfs the 5h scheduler period).
+    // Own-path guard mirrors MediaService's upload cleanup (`/media/avatars/
+    // <userId>/` prefix + the shared managed-path charset/no-dot-dot rule —
+    // StorageService.deleteAvatar also rejects '..' keys: caller-side
+    // defense-in-depth).
+    if (this.storage) {
+      const purgedIds = new Set(txResult.purged.map((p) => p.id));
+      for (const c of txResult.candidates) {
+        if (!purgedIds.has(c.id)) continue;
+        if (!c.avatar_url) continue;
+        if (!c.avatar_url.startsWith(`/media/avatars/${c.id}/`)) continue;
+        if (!this.storage.isManagedAvatarPath(c.avatar_url)) continue;
+        try {
+          await this.storage.deleteAvatar(c.avatar_url);
+        } catch (err) {
+          this.logger.warn(
+            `purge avatar delete failed (best-effort) userId=${c.id}: ${(err as Error).message}`,
+          );
+        }
+      }
+    }
+
+    return txResult.purged.length;
   }
 }

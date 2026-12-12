@@ -9,7 +9,8 @@ import { useWalletBalance } from '@/hooks/useWallet';
 import { useVenue, type VenueApi, type PitchApi } from '@/hooks/useVenues';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import OfflineBanner from '@/components/layout/OfflineBanner';
-import { pitchCostForDuration, pricePerPlayer } from '@/lib/match-pricing';
+import { pitchCostForDuration, estimatePricing } from '@/lib/match-pricing';
+import { usePublicSettings } from '@/hooks/useDisputes';
 import { riyadhISO, parseHostDateParam } from '@/lib/riyadh-time';
 import { classifyPublishError, PUBLISH_ERROR_KEYS, parseWalletShortfall, computeShortfall } from '@/lib/publish-error';
 import {
@@ -214,11 +215,26 @@ export default function HostMatchForm() {
     const pitchCostSar = pitchRate > 0 ? pitchCostForDuration(pitchRate, duration) : 0;
 
     // Calculate per-player share (host plays free) — mirrors the backend's
-    // calculatePricePerPlayer, INCLUDING the platform margin, so the footer
+    // calculatePricePerPlayer INCLUDING the platform margin, so the footer
     // matches what players are actually charged.
     const playersPerSide = effectiveFormat ? parseInt(effectiveFormat.split('v')[0]) : 0;
     const maxPlayers = playersPerSide * 2;
-    const playerShare = maxPlayers > 1 ? pricePerPlayer(pitchCostSar, maxPlayers) : pitchCostSar;
+    // P2-441 (run #255): the margin comes from the server's public settings
+    // endpoint (`platform_margin_sar` — the SAME setting the server pricing
+    // path reads at create/complete), so an admin-changed margin no longer
+    // drifts these pre-publish numbers. While the value loads (null) the
+    // bundled constant keeps today's behavior — accepted brief-stale window
+    // (PR-Agent #350 MINOR 2), see estimatePricing's doc comment.
+    const { data: publicSettings } = usePublicSettings();
+    const liveMarginSar =
+        typeof publicSettings?.platform_margin_sar === 'number'
+            ? publicSettings.platform_margin_sar
+            : null;
+    const { playerShare, platformFeeSar } = estimatePricing(
+        pitchCostSar,
+        maxPlayers,
+        liveMarginSar,
+    );
 
     /* ── Wallet deposit pre-check (koralink mode) ───────────────────
      * The API debits the FULL pitch cost from the host's wallet at publish
@@ -582,6 +598,9 @@ export default function HostMatchForm() {
                 selectedPitch={!!selectedPitch}
                 pitchCostSar={pitchCostSar}
                 playerShare={playerShare}
+                platformFee={platformFeeSar}
+                repeatWeeks={repeatWeeks}
+                totalPitchCostSar={repeatWeeks > 1 ? depositSar : null}
                 canPublish={canPublish && isOnline}
                 isPending={createMatch.isPending}
                 offlineNotice={isOnline ? undefined : t('host.offlineNotice')}

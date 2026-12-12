@@ -267,8 +267,18 @@ export class MediaService {
         // objects and DELETE .../uploads/:uploadId removes UNATTACHED ones on
         // a pre-terminal dispute (attached evidence stays immutable). The
         // stable code lets the PWA sheet render the storage-state UI.
+        // P2-462 (run #265): the cap copy is ROLE-SCOPED. Stored-upload
+        // management is reporter-or-Admin only (list/delete below); a
+        // non-reporter roster member who fills the shared cap must not be
+        // pointed at a manager they cannot open. (In-app the viewer is
+        // always the reporter — see the P2-435 refutation — so this branch
+        // matters for raw API clients and future surfaces.)
+        const capMessage =
+          actorRole === 'Admin' || dispute.reporter_id === actorId
+            ? `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. Open the dispute's stored uploads to remove any that are not attached, or contact support.`
+            : `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. The player who filed the dispute or an admin can free space from its stored uploads — try again later or contact support.`;
         throw new ConflictException({
-          message: `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. Open the dispute's stored uploads to remove any that are not attached, or contact support.`,
+          message: capMessage,
           code: 'DISPUTE_UPLOAD_CAP',
         });
       }
@@ -315,9 +325,11 @@ export class MediaService {
     return img ? { body: img.body, contentType: img.contentType } : null;
   }
 
-  private async findDispute(disputeId: string): Promise<{ id: string; match_id: string | null } | undefined> {
+  private async findDispute(disputeId: string): Promise<
+    { id: string; match_id: string | null; reporter_id: string } | undefined
+  > {
     const [row] = await this.db
-      .select({ id: disputes.id, match_id: disputes.match_id })
+      .select({ id: disputes.id, match_id: disputes.match_id, reporter_id: disputes.reporter_id })
       .from(disputes)
       .where(eq(disputes.id, disputeId))
       .limit(1);

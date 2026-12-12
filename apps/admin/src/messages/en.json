@@ -97,7 +97,42 @@
     "rolePartner": "Partner",
     "roleHq": "HQ",
     "pitches": "Pitches",
-    "reviews": "Reviews"
+    "reviews": "Reviews",
+    "broadcasts": "Broadcasts"
+  },
+  "broadcasts": {
+    "title": "Broadcasts",
+    "subtitle": "Compose ops announcements; delivery respects each player's mute and quiet-hours settings.",
+    "composerTitle": "New announcement",
+    "titleLabel": "Title",
+    "titlePlaceholder": "e.g. Maintenance window tonight",
+    "bodyLabel": "Message",
+    "bodyPlaceholder": "What should players know?",
+    "charCount": "{count}/{max} characters",
+    "send": "Send broadcast",
+    "sending": "Sending…",
+    "sendConfirm": "Send this broadcast to all opted-in players now?",
+    "sent": "Sent — reached {usersReached} of {recipients} players.",
+    "historyTitle": "Recent broadcasts",
+    "historyEmpty": "No broadcasts sent yet.",
+    "loadingDeliveries": "Loading deliveries…",
+    "loadingHistory": "Loading history…",
+    "stats": "{usersReached}/{recipients} reached",
+    "audienceAllTag": "Audience: all players",
+    "audienceVenueTag": "Audience: {venue} roster",
+    "failedTag": "{failed} failed to reach",
+    "deliveriesTitle": "Delivery drill-down",
+    "deliveriesFor": "Recipients: {title}",
+    "deliveriesEmpty": "No delivery records were stored for this broadcast.",
+    "statusDelivered": "Delivered",
+    "statusFailed": "Failed",
+    "statusSkipped": "Skipped",
+    "filterAll": "All",
+    "filterDelivered": "Delivered",
+    "filterFailed": "Failed",
+    "filterSkipped": "Skipped",
+    "viewDeliveries": "View deliveries",
+    "close": "Close"
   },
   "language": {
     "label": "Language",
@@ -337,6 +372,19 @@
       "failServer": "The server had a problem — nothing was closed. Try again in a moment; if it keeps failing, contact support.",
       "failAccess": "You can't close slots on this pitch — it was not found or isn't linked to your account. Refresh the page; if it persists, contact KoraLink support.",
       "failNetwork": "Couldn't reach the server, so no slots were closed. Check your connection and try again."
+    },
+    "broadcast": {
+      "title": "Announce to your venue",
+      "subtitle": "Reaches players who have matches at your venues. Rate-limited; respects player mutes.",
+      "venueLabel": "Venue",
+      "titleLabel": "Title",
+      "titlePlaceholder": "e.g. Closed tonight for a private event",
+      "bodyLabel": "Message",
+      "bodyPlaceholder": "What should your players know?",
+      "send": "Send announcement",
+      "sending": "Sending…",
+      "sendConfirm": "Send this announcement to your venue roster now?",
+      "sent": "Sent — delivered to {delivered} of {recipients} players."
     }
   },
   "slotManager": {
@@ -580,7 +628,11 @@
     "imagesUploadFailed": "Upload failed — check your connection and try again.",
     "imagesForbidden": "You can only add photos to your own venues.",
     "imagesTooFast": "Too many uploads in a row — wait a minute and try again.",
-    "failed": "Could not save the venue"
+    "failed": "Could not save the venue",
+    "lat": "Latitude",
+    "lng": "Longitude",
+    "coordsHint": "Map pin (lat, lng). Leave both empty to remove the pin.",
+    "coordsInvalid": "Enter a valid latitude (-90..90) and longitude (-180..180) — or leave both empty."
   },
   "pitchForm": {
     "createTitle": "New pitch",
@@ -841,7 +893,27 @@
     "offlineNotice": "You are offline. Reconnect to sign in — nothing was sent.",
     "offlineActionTitle": "You're offline — reconnect to make changes.",
     "playerRedirect": "This console is for admins and venue owners only. Players use the KoraLink app.",
-    "otpNoToken": "Sign-in was verified, but no session token was returned. This console requires cookie sessions in production. Please try again."
+    "otpNoToken": "Sign-in was verified, but no session token was returned. This console requires cookie sessions in production. Please try again.",
+    "loginTabPhone": "Phone",
+    "loginTabEmail": "Email",
+    "loginEmail": "Email address",
+    "loginInvalidEmail": "Enter a valid email address.",
+    "loginEmailPlaceholder": "admin@company.com",
+    "loginSendCode": "Send code",
+    "loginCodeSent": "Code sent. Check your inbox — it expires in 5 minutes.",
+    "loginCodePlaceholder": "6-digit code",
+    "loginVerify": "Verify & sign in",
+    "loginSendSms": "Send SMS code",
+    "loginRolesTitle": "Roles",
+    "loginTurnstileLabel": "Human verification",
+    "loginTurnstileHint": "Complete the verification above to continue.",
+    "loginNoPhoneCodeNote": "No SMS? Use the Email tab instead.",
+    "thCoords": "Coordinates",
+    "coordsMissing": "No pin set",
+    "filterByCoords": "Filter by map pin",
+    "coordsAll": "All pins",
+    "csvLat": "Latitude",
+    "csvLng": "Longitude"
   },
   "list": {
     "sortLabel": "Sort",
@@ -873,7 +945,9 @@
     "yes": "Yes",
     "no": "No",
     "perHour": "/hr",
-    "decisionFailed": "The decision could not be saved — the venue is still pending. Check your connection and try again."
+    "decisionFailed": "The decision could not be saved — the venue is still pending. Check your connection and try again.",
+    "coords": "Coordinates",
+    "coordsMissingBadge": "No pin — not on the map"
   },
   "userDetail": {
     "titleFallback": "User",
@@ -965,6 +1039,11 @@
     "network": "Could not reach the server — your connection may be offline. Check your connection and try again.",
     "offline": "You're offline — reconnect to make changes. Nothing was sent.",
     "generic": "Something went wrong and the action did not complete. Please try again; if it keeps happening, contact support.",
-    "failed": "The action failed and no changes were saved. Check your input and try again."
+    "failed": "The action failed and no changes were saved. Check your input and try again.",
+    "captchaRequired": "Complete the human verification, then try again.",
+    "captchaFailed": "Verification failed — the check has been reset. Please try again.",
+    "captchaUnavailable": "The verification service is temporarily unavailable. Please try again shortly.",
+    "smsUnavailable": "SMS sign-in is not available right now — use the Email tab to receive a code.",
+    "opsRole": "This account has no admin access. Sign in with an Admin or Venue Owner account."
   }
 }

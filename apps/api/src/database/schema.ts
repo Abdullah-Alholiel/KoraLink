@@ -14,8 +14,7 @@ import {
   index,
   uniqueIndex,
   smallint,
-  primaryKey,
-} from 'drizzle-orm/pg-core';
+  primaryKey, jsonb } from 'drizzle-orm/pg-core';
 import { customType } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { randomUUID } from 'crypto';
@@ -125,7 +124,9 @@ export const activityVerbEnum = pgEnum('ActivityVerb', [
   // ── Account security (P1-19 phone change) ──
   'phone_changed',
   // ── Partner money flows (P1-67, run #141): settlement paid → venue owner ──
-  'payout_paid'
+  'payout_paid',
+  // ── Ops broadcast (P1-45, run #249 — D-20261202-01 admin push composer) ──
+  'broadcast_sent'
 ]);
 
 export const bookingModeEnum = pgEnum('BookingMode', ['koralink', 'self']);
@@ -270,6 +271,18 @@ export const users = pgTable('users', {
   // PDPL: the 30-day purge anonymizer nulls email + email_verified_at.
   email: varchar('email', { length: 255 }),
   email_verified_at: timestamp('email_verified_at', { withTimezone: true }),
+  // D-20261206-01 (run #257): signup consent record — set on first sign-in
+  // after the login page's terms/privacy accept line; migration 0063.
+  // NULL = not yet recorded (backfill deliberately omitted: a fabricated
+  // consent timestamp would be a false legal record). Updated on every
+  // subsequent login (latest acceptance wins).
+  terms_accepted_at: timestamp('terms_accepted_at', { withTimezone: true }),
+  terms_version: varchar('terms_version', { length: 20 }),
+  // P2-446 (run #260): opt-in ICS subscribe-feed capability token (43 chars =
+  // 32 random bytes base64url). NULL until the user enables the feed from My
+  // Games; DELETE nulls it, instantly invalidating every copy of the URL.
+  // Partial unique index lives in migration 0065 (hand-written — see 0065 SQL).
+  calendar_token: varchar('calendar_token', { length: 43 }),
   email_muted: boolean('email_muted').notNull().default(false),
   verification_status: verificationStatusEnum('verification_status')
     .notNull()
@@ -278,9 +291,10 @@ export const users = pgTable('users', {
   created_at: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
-  // $onUpdateFn sets updated_at when Drizzle's .update() is called from
-  // application code. Service methods must explicitly pass updated_at: new Date()
-  // in their .set() calls to ensure the timestamp is refreshed.
+  // updated_at: Drizzle's $onUpdateFn alone does NOT reliably refresh this column
+  // on every update path — the house convention (apps/api/src/common/utils/timestamp.ts)
+  // is for service methods to wrap their .set() payloads in withTimestamp(), which
+  // stamps updated_at explicitly. Auth's consent stamp is the reference usage.
   updated_at: timestamp('updated_at', { withTimezone: true })
     .notNull()
     .defaultNow()
@@ -823,6 +837,33 @@ export const pushSubscriptionsRelations = relations(push_subscriptions, ({ one }
   }),
 }));
 
+// Broadcast per-delivery ledger (P2-433, run #259): one row per (broadcast,
+// recipient user). The bell row's jsonb snapshot stays the fast AGGREGATE
+// history; this table is the drill-down ("which users failed, why"). Written
+// by BroadcastsService after sendPushDetailed; activity cascade-delete cleans
+// up with the bell row (feed pruning).
+export const broadcast_deliveries = pgTable(
+  'broadcast_deliveries',
+  {
+    id: varchar('id', { length: 36 })
+      .primaryKey()
+      .$defaultFn(() => randomUUID()),
+    activity_id: varchar('activity_id', { length: 36 })
+      .notNull()
+      .references(() => activities.id, { onDelete: 'cascade' }),
+    user_id: varchar('user_id', { length: 36 })
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    status: varchar('status', { length: 20 }).notNull().default('pending'),
+    detail: text('detail'),
+  },
+  (t) => [
+    index('broadcast_deliveries_activity_idx').on(t.activity_id),
+    index('broadcast_deliveries_user_idx').on(t.user_id),
+    uniqueIndex('broadcast_deliveries_activity_user_uidx').on(t.activity_id, t.user_id),
+  ],
+);
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Personal Messages (foundation for future direct-message feature)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1017,6 +1058,10 @@ export const activities = pgTable(
     match_id: varchar('match_id', { length: 36 })
       .references(() => matches.id, { onDelete: 'cascade' }),
     subject_id: varchar('subject_id', { length: 36 }),
+    // P1-45 (run #249): broadcast payload snapshot per batch — the composer's
+    // title/body + delivery stats, so the bell row renders the announcement
+    // itself (the run-#201 lesson: a verb must carry what its UI renders).
+    content: jsonb('content'),
     created_at: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

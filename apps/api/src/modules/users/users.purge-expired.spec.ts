@@ -28,7 +28,7 @@ describe('UsersService P0-6 hard-purge (run #30)', () => {
   const dialect = new PgDialect();
 
   /** Stub DB that records every update call and returns a canned row count. */
-  function makeDb(opts?: { purgedIds?: string[] }) {
+  function makeDb(opts?: { purgedIds?: string[]; candidates?: Array<{ id: string; avatar_url: string | null }> }) {
     const calls: {
       method: 'update';
       payload: unknown;
@@ -37,10 +37,20 @@ describe('UsersService P0-6 hard-purge (run #30)', () => {
     const deleteClauses: string[] = [];
     const setPayloads: Record<string, unknown>[] = [];
     const purgedIds = opts?.purgedIds ?? [];
+    const candidateRows = opts?.candidates ?? [];
+    const selectWhereClauses: string[] = [];
 
     const db = {
       select: (..._args: unknown[]) => ({
-        from: () => ({ where: () => ({ limit: () => [] }) }),
+        from: () => ({
+          where: (clause: unknown) => {
+            // D-20261204-03: the purge candidates pre-read (id + avatar_url
+            // snapshot) resolves its rows directly from `.where(...)`.
+            selectWhereClauses.push(dialect.sqlToQuery(clause as never).sql);
+            return Promise.resolve(candidateRows.map((c) => ({ ...c })));
+          },
+          limit: () => [],
+        }),
       }),
       update: (_table: unknown) => {
         calls.push({ method: 'update', payload: _table });
@@ -69,7 +79,7 @@ describe('UsersService P0-6 hard-purge (run #30)', () => {
       execute: () => Promise.resolve([]),
       transaction: async (cb: (tx: unknown) => unknown) => cb(db),
     };
-    return { db, calls, whereClauses, deleteClauses, setPayloads };
+    return { db, calls, whereClauses, deleteClauses, setPayloads, selectWhereClauses };
   }
 
   function makeService(db: unknown): UsersService {
@@ -184,5 +194,92 @@ describe('UsersService P0-6 hard-purge (run #30)', () => {
     const svc = makeService(db);
     await svc.purgeExpiredAccounts();
     expect(deleteClauses).toHaveLength(0);
+  });
+
+  // ── D-20261204-03: purge deletes the stored avatar FILE ────────────────
+  it('deletes managed avatar objects for purged users AFTER the tx (D-20261204-03)', async () => {
+    const uid = '11111111-1111-4111-8111-111111111111';
+    const { db } = makeDb({
+      purgedIds: [uid],
+      candidates: [
+        { id: uid, avatar_url: `/media/avatars/${uid}/a1b2c3.png` },
+      ],
+    });
+    const deleted: string[] = [];
+    const storage = {
+      deleteAvatar: async (p: string) => { deleted.push(p); },
+      isManagedAvatarPath: (p: string) => p.startsWith('/media/avatars/') && !p.includes('..'),
+    };
+    const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService, undefined, undefined, undefined, undefined, storage as never);
+    const n = await svc.purgeExpiredAccounts();
+    expect(n).toBe(1);
+    expect(deleted).toEqual([`/media/avatars/${uid}/a1b2c3.png`]);
+  });
+
+  it('never deletes a foreign avatar path (own-prefix guard)', async () => {
+    const uid = '22222222-2222-4222-8222-222222222222';
+    const { db } = makeDb({
+      purgedIds: [uid],
+      candidates: [
+        // Stale/foreign path (different user prefix) — must be skipped.
+        { id: uid, avatar_url: '/media/avatars/99999999-9999-4999-8999-999999999999/x.png' },
+        // Unmanaged scheme (external URL) — must be skipped.
+        { id: uid, avatar_url: 'https://cdn.example.com/pic.png' },
+      ],
+    });
+    const deleted: string[] = [];
+    const storage = { deleteAvatar: async (p: string) => { deleted.push(p); } };
+    const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService, undefined, undefined, undefined, undefined, storage as never);
+    await svc.purgeExpiredAccounts();
+    expect(deleted).toEqual([]);
+  });
+
+  it('purge survives storage deletion errors (best-effort, count unaffected)', async () => {
+    const uid = '33333333-3333-4333-8333-333333333333';
+    const { db } = makeDb({
+      purgedIds: [uid],
+      candidates: [{ id: uid, avatar_url: `/media/avatars/${uid}/x.png` }],
+    });
+    const storage = {
+      deleteAvatar: async () => { throw new Error('S3 down'); },
+      isManagedAvatarPath: (p: string) => p.startsWith('/media/avatars/') && !p.includes('..'),
+    };
+    const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService, undefined, undefined, undefined, undefined, storage as never);
+    const n = await svc.purgeExpiredAccounts();
+    expect(n).toBe(1);
+  });
+
+  it('NEVER deletes the file of a candidate whose UPDATE row missed (refresh race — PR-Agent #347 r2 IMPORTANT)', async () => {
+    // Candidate A is in the pre-read snapshot; the UPDATE returns only B
+    // (A's deleted_at was concurrently refreshed → not purged). A's avatar
+    // file MUST survive.
+    const a = '55555555-5555-4555-8555-555555555555';
+    const b = '66666666-6666-4666-8666-666666666666';
+    const { db } = makeDb({
+      purgedIds: [b],
+      candidates: [
+        { id: a, avatar_url: `/media/avatars/${a}/restore-me.png` },
+        { id: b, avatar_url: `/media/avatars/${b}/purged.png` },
+      ],
+    });
+    const deleted: string[] = [];
+    const storage = {
+      deleteAvatar: async (p: string) => { deleted.push(p); },
+      isManagedAvatarPath: (p: string) => p.startsWith('/media/avatars/') && !p.includes('..'),
+    };
+    const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService, undefined, undefined, undefined, undefined, storage as never);
+    await svc.purgeExpiredAccounts();
+    expect(deleted).toEqual([`/media/avatars/${b}/purged.png`]);
+  });
+
+  it('no storage injected → purge still succeeds (optional-seam contract)', async () => {
+    const uid = '44444444-4444-4444-8444-444444444444';
+    const { db } = makeDb({
+      purgedIds: [uid],
+      candidates: [{ id: uid, avatar_url: `/media/avatars/${uid}/x.png` }],
+    });
+    const svc = new UsersService(db as never, {} as JwtService, {} as ConfigService);
+    const n = await svc.purgeExpiredAccounts();
+    expect(n).toBe(1);
   });
 });

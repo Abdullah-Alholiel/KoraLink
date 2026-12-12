@@ -1,13 +1,14 @@
 # KoraLink — Questions for the Lawyer
 
-*Prepared by the engineering team, 2026-11-30 (factory run #245).*
+*Prepared by the engineering team, 2026-11-30 (factory run #245); refreshed 2026-12-03
+(kanban card t_1d638d90).*
 *These are the questions engineering cannot answer on its own. Facts are in
 `lawyer-brief.md` and `processors-and-transfers.md`; the product copy is in the
 four exported `*.md` files.*
 
 Each question states the engineering position, what we need ruled on, and what we
-will do with the answer. **Q1–Q3 are on the critical path** for the Saudi launch;
-Q4–Q6 are needed before launch; Q7–Q8 can follow shortly after.
+will do with the answer. **Q1–Q3 and Q9 are on the critical path** for the Saudi
+launch; Q4–Q7 are needed before launch; Q8 can follow shortly after.
 
 ---
 
@@ -16,7 +17,9 @@ Q4–Q6 are needed before launch; Q7–Q8 can follow shortly after.
 **Facts.** The product copy names the controller as "KoraLink Sports" — a placeholder.
 No registered legal entity and no CR number exist yet. Owner decision D-20261113-03
 put company registration *off* the launch path and deferred live payment keys until it
-exists; live payments are therefore gated, and only Moyasar **sandbox** keys are used.
+exists; live payments are therefore gated: card top-up is switched off in production
+today and no payment keys are installed there, while the test environment uses
+Moyasar **sandbox** keys.
 
 **Question.** What legal form is required to (a) charge the SAR 5 per-joiner platform
 fee, (b) hold player wallet balances, (c) sign processor agreements (Moyasar,
@@ -40,8 +43,8 @@ player money is held as a deposit; every charge is matched by a delivered servic
 **Question.** Does an in-app, non-withdrawable balance held by the platform raise any
 of: (a) a payment-instrument / stored-value classification, (b) a safeguarding or
 segregation obligation, (c) a "payment services" licence trigger under Saudi rules?
-If yes, what must change before launch, and does the current sandbox-only posture
-avoid it?
+If yes, what must change before launch, and does the current posture — no card
+payments in production today, sandbox keys only in the test environment — avoid it?
 
 **What we will do with the answer.** Decide whether the wallet needs a different
 disclaimer, a safeguarding arrangement, or a different product shape.
@@ -50,8 +53,13 @@ disclaimer, a safeguarding arrangement, or a different product shape.
 
 ## Q3 — Platform fee and venue settlement
 
-**Facts.** A **SAR 5 per-joiner platform fee** is embedded in the player price
-(`apps/player-pwa/src/lib/pricing.ts`, pinned by tests). Venue partners are paid
+**Facts.** A **SAR 5 per-joiner platform fee** is part of the player price
+(`apps/api/src/modules/matches/matches.service.ts` `calculatePricePerPlayer`
+— the margin comes from the `platform_margin_sar` app setting, pinned by tests). Since December 2026 the fee is also shown to players **as its own
+itemised line before payment** — "Platform fee" / "رسوم المنصة" on the host's
+pre-publish cost summary and on the payment sheet (staging app; the line reaches
+production with the next production release, not the deployed build today).
+Venue partners are paid
 through a settlement rail after matches complete; a settlement can be voided by
 finance (pending-only, with an audit trail). Payout to a partner bank account is
 **not yet implemented** — the partner payout shape is an open product question.
@@ -71,12 +79,19 @@ decide the partner settlement document trail before the first real payout.
 questions, rights requests and complaints. The domain currently has **no reachable
 mail infrastructure** — a rights request sent there would bounce. The underlying
 rights tooling (access, rectification, erasure, restriction, portability, objection)
-is **built and live-verified**.
+is **built and live-verified**. Tooling facts for this answer (status after the
+D-20261204-03 build): (a) the data export includes the user's OWN match-lobby
+chat, personal messages and venue reviews (schemaVersion 2, `users.service.ts
+exportUserData`) — other players' content stays out; (b) account purge now
+deletes the stored avatar FILE from object storage (best-effort, after the
+anonymization tx commits), not just the `avatar_url` reference.
 
 **Question.** Is a single shared mailbox sufficient as the contact channel, or does
 PDPL/its Implementing Regulations require a named data-protection officer or
 representative for a Saudi controller? Are there statutory response deadlines we must
-meet, and what must the notice say about them?
+meet, and what must the notice say about them? Does own-authored-only export
+satisfy the portability right, and does best-effort file deletion satisfy
+erasure, or must deletion be guaranteed?
 
 **What we will do with the answer.** Provision the mailbox (or a DPD) and put the
 correct channel + response time into the notice.
@@ -104,8 +119,13 @@ analytics.
 
 ## Q6 — Transfer safeguards for the processors outside the Kingdom 🟠 needed before launch
 
-**Facts.** Production hosting, database and object storage are **inside the Kingdom
-(Riyadh)**. Three processors operate outside it: **Brevo (EU)** for email, **Sentry
+**Facts.** Production hosting and database are **inside the Kingdom (Riyadh)**
+(verified from the production probes and instance metadata). Media storage
+(self-hosted S3) is verified on **staging only** today — production carries no
+storage keys and uploads are disabled there, so no user media files exist on
+production until the owner decides the production storage posture (flagged
+UNVERIFIED in the processors table). Three processors operate outside the
+Kingdom: **Brevo (EU)** for email, **Sentry
 (EU)** for crash reporting, and the **push provider** (region per contract). The
 notice says transfers rely on "the transfer mechanisms permitted by PDPL (such as risk
 assessment, contractual safeguards, or your consent)" and that a record of transfers
@@ -122,19 +142,29 @@ processor clauses, and possibly name the push provider in the copy.
 
 ---
 
-## Q7 — Offsite encrypted backup outside the Kingdom 🟡 short after launch
+## Q7 — Offsite encrypted backup outside the Kingdom 🟠 needed before launch (transfer ALREADY happening)
 
-**Facts.** Nightly encrypted database dumps (age/X25519) are planned to be pushed to a
-**private GitHub repository outside the Kingdom** (owner action NEW-10; the repo and
-the age-key escrow are still owner steps and are **not** done). The dump contains the
-whole user database. Local backups stay inside the Kingdom.
+**Facts.** Nightly encrypted database dumps (age/X25519) are **already being pushed to a
+private GitHub repository outside the Kingdom — live since 2026-12-02** (nightly at 04:00
+UTC via `koralink-offsite.service`; each push is decrypted and byte-verified against the
+source dump before it is considered done; the private encryption key is held with the
+owner). The dump contains the whole user database. Local backups stay inside the Kingdom.
+The earlier plan wording ("owner action NEW-10 still open") is obsolete — the transfer
+**already happens every night**, so this is no longer a future decision.
 
 **Question.** Is storing an encrypted full-database copy on a non-Saudi platform
 acceptable, and does it need its own transfer basis distinct from the processor
-transfers in Q6? Should the backup stay in the Kingdom instead?
+transfers in Q6? Should the backup stay in the Kingdom instead? If it must stop or
+move, how quickly must the existing offsite copies be removed?
 
-**What we will do with the answer.** Keep NEW-10 blocked until answered, or adjust the
-backup target (e.g. a Kingdom-hosted object store) and change the backup scripts.
+**Retention fact (for the erasure answer).** The offsite push is upload-only
+(`scripts/db-offsite-push.sh` never deletes or prunes remote copies); only the
+LOCAL backups rotate on the 30-day cycle. Offsite copies therefore persist until
+affirmative action. The privacy notice now states this verbatim (retention §7).
+
+**What we will do with the answer.** If ruled unacceptable, engineering switches the
+backup target (e.g. a Kingdom-hosted object store), stops the nightly push, and removes
+the offsite copies; otherwise we document the transfer basis in the transfer record.
 
 ---
 
@@ -155,6 +185,38 @@ to the email signup path, or record why the existing position suffices.
 
 ---
 
+## Q9 — Terms wording for a launch with LIVE card payments 🔴 critical path
+
+**Facts.** The published terms (EN `termsPaymentsBody3`, Arabic twin) currently say
+top-ups "**use the Moyasar sandbox — test money only, nothing real is charged until
+go-live**" (you can read the exact sentence in `terms.en.md` §5 in this package).
+The "nothing real is charged" promise in it is true today. The "use the Moyasar
+sandbox" part describes the test environment only: production card top-up is
+switched OFF (`WALLET_TOPUP_ENABLED=false`) and no Moyasar keys are installed in
+production, so production offers no top-up at all today and processes no payments,
+sandbox or live. A boot-time guard refuses to start the API if a live secret key is
+present without `MOYASAR_LIVE_ALLOWED=true`. The published sentence becomes
+**false the day live keys are
+enabled**. The proposed replacement sentence for a launch with real card payments,
+English and Arabic, is in **`payments-live-wording.md`** in this package, marked
+DRAFT FOR REVIEW, shown next to the current sentence. The owner has not yet decided
+whether launch is email-only or adds Unifonic SMS; the account copy ("a phone number
+or email address") stays true either way.
+
+**Question.** Review the proposed replacement wording in `payments-live-wording.md`
+(EN + AR): is it accurate and sufficient for a launch with live Moyasar card
+payments, and does anything else in the "Payments and wallet" section need to change
+at the same time (for example chargebacks, refund timing on live cards, or recurring
+charges)? Second, the published sentence describes a wallet top-up feature that
+production does not offer today (top-up is switched off there): is that acceptable
+for launch, or should the sentence change before launch?
+
+**What we will do with the answer.** Put the approved EN + AR sentences into the
+app's legal message files, re-run `scripts/build-lawyer-package.py`, and ship the
+wording with the live-key cutover.
+
+---
+
 ## Appendix — what is NOT a question (engineering has already decided)
 
 These were owner decisions or shipped engineering facts; they are listed so the
@@ -165,6 +227,9 @@ lawyer knows they are settled and needs no time spent on them.
 | Wallet withdrawals | Deferred past launch; balance is in-app credit only, disclosed in the terms EN+AR | D-20261106-08; built run #240 (PR #312) |
 | Host late-cancel forfeit | Pitch cost forfeited to the venue inside 12h of kick-off; joining players always refunded | D-20261115-04; built run #225 (PR #290) |
 | Player no-show fee | The player's own paid share is debited; reversible exactly if the mark is cleared | D-20261113-10; built run #225 (PR #290) |
-| Sandbox payments | Only Moyasar **sandbox** keys are used; a boot guard throws if a live secret key is present without an explicit override | D-20261113-03; built run #240 (PR #312) |
+| Payments today | Card top-up switched OFF in production; no Moyasar keys installed there; sandbox keys only in the test environment; live-key boot guard (details in Q9; live-launch wording under review) | D-20261113-03; built run #240 (PR #312) |
 | Hosting location | Production is inside the Kingdom (Riyadh VPS) since 2026-11-16; copy pinned by a test | PR #318; `p218-legal-truth-pins.test.ts` |
+| Object storage location | **UNVERIFIED — owner decision pending (flagged 2026-12-08):** storage infra is staging-only today (`apps/api/.env.example` §storage; prod carries no S3 keys), so no user files are stored on production; the notice's "storage … inside the Kingdom" sentence must not be relied on until the owner sets the production storage posture | D-20261208-03; `processors-and-transfers.md` §2 |
+| Calendar subscribe feed | Opt-in + revocable; shares the user's OWN roster (date/time + venue name/address) with their calendar app; dies with the account (deleted/banned/purged → same 404) | Built run #260 (PR #360) + run #261 (PR #361); `users.calendar_token`, migration 0065 |
+| Signup consent record | Every login stamps the accepted terms version + time (`users.terms_accepted_at`/`terms_version`, migration 0063); no backfill by design (a fabricated stamp would be a false legal record) | Built run #257 (PR #354) |
 | Card data | Full card numbers and CVC never touch KoraLink servers (Moyasar-hosted form, tokenised) | `termsPaymentsBody2`; wallet stores payment references only |

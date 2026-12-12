@@ -18,6 +18,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as Sentry from '@sentry/node';
 import { and, eq, inArray, sql, desc } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
@@ -103,6 +104,8 @@ export const TOPUP_VERIFY_CODES = {
   ALREADY_CREDITED: 'topup_already_credited',
   INTENT_MISMATCH: 'payment_intent_mismatch',
   NOT_PAID: TOPUP_CONFLICT_NOT_PAID_PREFIX,
+  /** t_eadbc741 (D1): Moyasar reports the payment TERMINALLY failed (declined/insufficient funds). */
+  PAYMENT_FAILED: 'payment_failed_terminal',
   CURRENCY_MISMATCH: 'currency_mismatch',
   AMOUNT_MISMATCH: 'amount_mismatch',
 } as const;
@@ -230,6 +233,22 @@ export class WalletTopupService {
       return { intent: existing as TopupIntentRow, publishableKey };
     }
 
+    // t_eadbc741 (D4): the planned intent-RESUME (reuse the newest pending
+    // payment-less same-amount intent to cut form-open row noise) was
+    // BUILT and then REVERTED during PR #340 review. Three rounds of review
+    // (PR-Agent r1/r2/r3) proved no claim mechanism without a reservation
+    // STATE can close the two-tab window: a later session legitimately
+    // re-reads (and re-claims) the still-pending payment-less intent while
+    // the first session's payment is mid-3DS, so the second real charge can
+    // strand uncredited — a worse money outcome than the ops noise D4
+    // targets. The owner brief gates D4 on "only if it is small and safe":
+    // full closure needs an intent-reservation state machine (schema change
+    // + every consumer: verify, webhook, reconcile, expiry, banner) — NOT
+    // DONE here, listed in the card's return packet. Every form-open still
+    // pins a fresh intent (the topology the exactly-once machinery was
+    // designed around); a second paid payment on a credited intent remains
+    // impossible by construction and alerts loudly if it ever appears.
+
     try {
       const [intent] = await this.db
         .insert(wallet_topup_intents)
@@ -309,6 +328,24 @@ export class WalletTopupService {
     }
 
     if (payment.status !== 'paid') {
+      // t_eadbc741 (D1): Moyasar 'failed' is TERMINAL per its status reference
+      // (docs.moyasar.com — cardholder/merchant error, e.g. a declined or
+      // insufficient-funds card). The intent must not sit 'pending' for the
+      // 24h expiry sweep: flip it to 'failed' right here. NOT a violation of
+      // t_b8468d98: the credit path's status predicate
+      // (['pending','failed']) re-heals a failed intent if a paid payment is
+      // ever proven — money truth stays exactly-once.
+      // 'initiated' (3DS still in flight) and any other transitional status
+      // keeps the LEGACY payment_not_paid conflict so the reconcile sweep
+      // keeps re-verifying the intent on later ticks (run #189 contract).
+      if (payment.status === 'failed') {
+        await this.flipIntentFailed(intent.id);
+        throw new ConflictException({
+          message:
+            'payment_failed_terminal: the payment failed at the payment provider — no money was credited, no money was taken',
+          code: TOPUP_VERIFY_CODES.PAYMENT_FAILED,
+        });
+      }
       throw new ConflictException({
         message: `${TOPUP_CONFLICT_NOT_PAID_PREFIX}: the payment is not completed yet — no money was credited`,
         code: TOPUP_VERIFY_CODES.NOT_PAID,
@@ -407,6 +444,21 @@ export class WalletTopupService {
     // bound to this intent is refused (never a second, untracked credit).
     if (intent.status === 'credited') {
       if (payment.id !== intent.payment_id) {
+        // t_eadbc741 (D4): with intent reuse, this 409 can now mean a SECOND
+        // paid charge arrived on an intent another session already completed
+        // (two sessions, same amount). The refusal keeps money truth intact
+        // (exactly-once), but the second REAL charge must never strand
+        // silently — alert ops for a PSP-side refund (no Moyasar refund path
+        // exists yet; owner-known gap).
+        Sentry.captureMessage('Wallet top-up: second paid payment bound to an already-credited intent', {
+          level: 'warning',
+          tags: { scope: 'wallet.topup', intentId: intent.id },
+          extra: {
+            creditedPaymentId: intent.payment_id,
+            refusedPaymentId: payment.id,
+            userId,
+          },
+        });
         throw new ConflictException({
           message:
             'topup_already_credited: this top-up was already completed with a different payment — no money was credited',
@@ -561,6 +613,27 @@ export class WalletTopupService {
       ledgerEntry: { amount: existing.amount },
       wallet_balance: user?.wallet_balance ?? '0',
     };
+  }
+
+  /**
+   * t_eadbc741 (D1): best-effort intent flip to 'failed' after Moyasar reports
+   * the payment terminally failed (declined / insufficient funds). Guarded on
+   * status='pending' so it can NEVER overwrite a credited row (a late success
+   * heals through the ['pending','failed'] predicate in the credit path
+   * instead — t_b8468d98). Cosmetic on failure: the 409 response below is the
+   * authoritative answer to the caller either way.
+   */
+  private async flipIntentFailed(intentId: string): Promise<void> {
+    try {
+      await this.db
+        .update(wallet_topup_intents)
+        .set(withTimestamp({ status: 'failed' }))
+        .where(
+          and(eq(wallet_topup_intents.id, intentId), eq(wallet_topup_intents.status, 'pending')),
+        );
+    } catch {
+      // Never mask the verify rejection with a bookkeeping error.
+    }
   }
 
   /** Best-effort intent flip for replay paths (the credit tx already flipped it). */

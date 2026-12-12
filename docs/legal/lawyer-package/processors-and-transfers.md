@@ -1,7 +1,8 @@
 # KoraLink — Processors, Data Locations & Transfers
 
 *Prepared by the engineering team for legal review — facts only, no legal conclusions.*
-*Refreshed 2026-11-30 (factory run #245, Life OS worker request D-20261130-02).*
+*Refreshed 2026-12-03 (kanban card t_1d638d90; prior refresh 2026-11-30, factory run
+#245, Life OS worker request D-20261130-02).*
 *Every row cites the product source of truth (`apps/player-pwa/src/messages/en.json`,
 `legal` namespace) or an owner decision ID.*
 
@@ -10,7 +11,7 @@
 | Processor | Service | Data shared | Location | Disclosure in app copy |
 |---|---|---|---|---|
 | **Moyasar** | Card payment processing (wallet top-up) | Payment reference, amount, card token. **Full card numbers and CVC never reach KoraLink servers** — the card form is Moyasar-hosted | KSA (SAMA-licensed per Moyasar's public statements — *verify*) | `privacySharingBody1`, `termsPaymentsBody2` |
-| **Unifonic** | SMS one-time-code delivery | Phone number, one-time code | KSA company | `privacySharingBody1` |
+| **Unifonic** | SMS one-time-code delivery | Phone number, one-time code | KSA company | `privacySharingBody1` — **configured in code, not active in production on 2026-12-02; owner decision pending** (production has no SMS provider; sign-in opens on Email) |
 | **Brevo** | Transactional email (email one-time code, notifications) | Email address | EU (Brevo SAS) | `privacySharingBody1` |
 | **Push notification service** | Web push (VAPID) | Push token, device identifier, notification payload | Provider-operated (region per provider contract — *confirm*) | `privacySharingBody1` (unnamed in copy) |
 | **Sentry** | Crash / error monitoring | Error payloads (may contain data fragments) | **EU** (`de.sentry.io`, project region pinned) | `privacySharingBody1`, `privacyCookiesBody1` |
@@ -44,11 +45,11 @@ create a disclosure obligation, and does the copy need a launch-state qualifier?
 
 | Layer | Where it runs today (production) | Notes |
 |---|---|---|
-| Web app (PWA) | **Riyadh, KSA** — VPS, Coolify `release/v2` | Cutover completed 2026-11-16 (verified live 2026-11-29) |
-| API + primary database (PostgreSQL) | **Riyadh, KSA** — same VPS | Object storage (SeaweedFS S3) is co-located |
-| Object storage (avatars, venue photos, dispute evidence) | **Riyadh, KSA** — same VPS | Buckets `koralink-venues` / `koralink-avatars`; dispute evidence under the `disputes/` prefix |
+| Web app (PWA) | **Riyadh, KSA** — VPS, Coolify `release/v3` | Cutover completed 2026-11-16; `release/v3` live (verified 2026-12-03, commit `727d7bb9`) |
+| API + primary database (PostgreSQL) | **Riyadh, KSA** — same VPS | Primary DB verified live (prod `/health` commit probes + instance metadata `me-riyadh-1`, 2026-12-03) |
+| Object storage (avatars, venue photos, dispute evidence) | **Riyadh, KSA** — same VPS (co-located) | ⚠ **UNVERIFIED claim (flagged 2026-12-08, D-20261208-03 — do not rely on it without an owner check):** the self-hosted S3 storage (`koralink-storage.service`, SeaweedFS) is documented **staging-only** in `apps/api/.env.example` (lines 152-168), and the production environment carries **no S3 keys** — meaning production uploads degrade typed (404/503) and NO user files are stored on prod today. Whether to call storage "co-located in Riyadh" is therefore only true of staging infra; the owner must confirm the production storage posture (enable prod storage on the VPS, or keep uploads off at launch) before this row or the privacy notice's storage sentence is relied on. |
 | Nightly database backups | **Riyadh, KSA** — same VPS | `scripts/db-backup-prod.sh`, 30-day retention, restored-and-verified drill (run #239) |
-| Offsite encrypted backup | **Outside the Kingdom** — private GitHub repository | Owner action NEW-10 (repo + age-key escrow) still open; **the transfer decision is the lawyer's** — see Q7 |
+| Offsite encrypted backup | **Outside the Kingdom** — private GitHub repository | **LIVE since 2026-12-02**: every night at 04:00 UTC a full database dump is encrypted with age (X25519) and pushed to the private repo; the copy is decrypted and byte-verified after each push (roundtrip + remote verify). The dump therefore **already leaves the Kingdom nightly** — the transfer decision is the lawyer's, see Q7. The private encryption key is held **with the owner**; no further detail is disclosed here. |
 | Crash reporting | EU (Sentry) | See processors above |
 | Transactional email | EU (Brevo) | See processors above |
 | Product analytics | US cloud (PostHog) | **Off at launch** — see §1 |
@@ -75,10 +76,12 @@ Engineering's read of the current transfer set:
 3. **Push provider** — push token + device identifier + message content.
 4. **PostHog (US)** — pseudonymous identifiers + app events, **only if the key is
    enabled** (off at launch).
-5. **Offsite backup (outside the Kingdom)** — a full database dump, encrypted with
-   age (X25519), pushed to a private GitHub repository. This is the largest and
-   newest transfer: it contains the whole user database. **Owner action NEW-10 must
-   not be completed until the lawyer rules on it.**
+5. **Offsite backup (outside the Kingdom)** — **LIVE since 2026-12-02**: a full
+   database dump, encrypted with age (X25519), pushed nightly (04:00 UTC) to a
+   private GitHub repository and byte-verified after each push. This is the largest
+   transfer: it contains the whole user database, and it **already happens every
+   night**. **The lawyer must rule on it (Q7); if ruled unacceptable, engineering
+   will switch the backup target and re-verify.**
 
 ## 4. In-app data rights (already implemented)
 

@@ -115,6 +115,20 @@ export default function VenueDetailPage() {
                     : '—'}
                 </dd>
               </div>
+              <div>
+                <dt className="text-xs text-gray-500">{t('coords')}</dt>
+                <dd className="mt-0.5 text-gray-900">
+                  {data.lat != null && data.lng != null ? (
+                    <span dir="ltr" className="tabular-nums">
+                      {Number(data.lat).toFixed(5)}, {Number(data.lng).toFixed(5)}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                      {t('coordsMissingBadge')}
+                    </span>
+                  )}
+                </dd>
+              </div>
             </dl>
 
             <h3 className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-gray-500">{t('pitches')}</h3>

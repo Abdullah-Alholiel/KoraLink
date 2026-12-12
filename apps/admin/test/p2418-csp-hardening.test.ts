@@ -72,3 +72,38 @@ describe('admin CSP hardening (P2-418, run #241 — fail-closed)', () => {
     expect(scriptSrc).toContain("'unsafe-inline'");
   });
 });
+
+// ── t_5b44559a (admin prod login): the Turnstile widget is the ONLY third-
+// party script/frame the login page loads — CSP must allow
+// challenges.cloudflare.com in script-src (api.js loader), frame-src (the
+// challenge iframe), and connect-src (token fetch), in BOTH env shapes
+// (unlike the dev-only :9460 origin, Turnstile is a production surface).
+describe('admin CSP turnstile allowances (t_5b44559a)', () => {
+  it.each([
+    ['scrubbed env (no NEXT_PHASE)', {}],
+    ['production build phase', { NEXT_PHASE: 'phase-production-build' }],
+    ['dev server phase', { NEXT_PHASE: 'phase-development-server' }],
+  ])('%s: challenges.cloudflare.com allowed in script/frame/connect-src', (_label, env) => {
+    const csp = renderCsp(env as Record<string, string>);
+    const directive = (name: string) => csp.split('; ').find((d) => d.startsWith(name))!;
+    expect(directive('script-src')).toContain('https://challenges.cloudflare.com');
+    expect(directive('frame-src')).toContain('https://challenges.cloudflare.com');
+    expect(directive('connect-src')).toContain('https://challenges.cloudflare.com');
+    // The widget iframe is the only sanctioned embed — frame-src must not
+    // regress to 'none' (the player app carries the identical allowance).
+    expect(directive('frame-src')).not.toContain("'none'");
+  });
+
+  it('the layout ships the deferred turnstile loader and the page arms per /health only', () => {
+    const { readFileSync } = require('fs') as typeof import('fs');
+    const { resolve } = require('path') as typeof import('path');
+    const layout = readFileSync(resolve(__dirname, '../src/app/layout.tsx'), 'utf8');
+    const page = readFileSync(resolve(__dirname, '../src/app/login/page.tsx'), 'utf8');
+    expect(layout).toContain('challenges.cloudflare.com/turnstile/v0/api.js?render=explicit');
+    expect(layout).toContain('defer');
+    // The page mounts the widget ONLY from the health signal (never unconditionally).
+    // t_2b34eebe: the same hook also carries sms.enabled (default-tab decision).
+    expect(page).toContain('useHealthSignals');
+    expect(page).toContain('turnstileArmed');
+  });
+});

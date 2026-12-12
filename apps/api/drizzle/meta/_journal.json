@@ -442,6 +442,34 @@
       "when": 1793115756734,
       "tag": "0061_pitch_forfeit_no_show_karma",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1793115756735,
+      "tag": "0062_broadcast_sent_verb",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1796576400000,
+      "tag": "0063_signup_consent_record",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796751600000,
+      "tag": "0064_broadcast_deliveries",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1796838000000,
+      "tag": "0065_calendar_feed_token",
+      "breakpoints": true
     }
   ]
 }

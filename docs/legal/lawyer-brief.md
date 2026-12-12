@@ -11,13 +11,25 @@ This brief exists so the lawyer's first pass can start from facts, not discovery
 
 > **2026-11-30 refresh (factory run #245, Life OS worker request D-20261130-02):** the
 > send-ready package now lives in **`docs/legal/lawyer-package/`** — a README index, a
-> one-tap cover email, the 8 questions, the processor/transfer table, and the privacy
+> one-tap cover email, the 9 questions, the processor/transfer table, and the privacy
 > notice + terms + PDPL/refund extracts in **EN + AR**, all generated from the product's
 > own message files (`scripts/build-lawyer-package.py`, which asserts EN/AR parity).
 > §3 and §4 claims 1–2 below were refreshed against live state: production hosting is
 > **inside the Kingdom** since the 2026-11-16 cutover (the legacy Render/Vercel/Neon
 > rows are retired), and the privacy copy **already names PostHog (US cloud)** while the
 > key is deliberately **empty at launch** (D-20261124-03).
+>
+> **2026-12-03 refresh (kanban card t_1d638d90):** production now runs Coolify
+> **`release/v3`** (commit `727d7bb9`, verified live 2026-12-03). The offsite
+> encrypted backup **went LIVE 2026-12-02** — the nightly age-encrypted dump is
+> pushed to the private GitHub repository and byte-verified after every push (the
+> old "NEW-10 still open" wording is obsolete; the transfer already happens every
+> night). Production has **no SMS provider** — the login opens on Email; Unifonic
+> stays configured in code with the owner decision pending (the copy's "phone
+> number or email address" remains true either way). The package now carries
+> **9 questions**: Q7 became "the transfer is already happening", and new **Q9**
+> asks the lawyer to review the proposed **live-payments terms wording**
+> (`docs/legal/lawyer-package/payments-live-wording.md`, DRAFT FOR REVIEW).
 
 ---
 
@@ -38,39 +50,51 @@ before registration vs after.
   engineering runs). Accounts open via **Saudi phone + SMS OTP (Unifonic)** or
   **email + OTP (Brevo)** — both paths active in code
   (`apps/api/src/modules/auth/auth.controller.ts`, `email-auth.controller.ts`).
-- Money: player wallet topped up by card via **Moyasar**; join fees are debited from the
-  wallet; a **SAR 5 per-joiner platform fee** is embedded in pricing
-  (`apps/player-pwa/src/lib/pricing.ts`, pinned by tests); refunds per a **12-hour rule**
+- Money: player wallet topped up by card via **Moyasar** (switched off in production
+  today — see the payments bullet below); join fees are debited from the
+  wallet; a **SAR 5 per-joiner platform fee** is part of the price
+  (`apps/player-pwa/src/lib/match-pricing.ts`, pinned by tests) and is shown to
+  players as its own itemised "Platform fee" / "رسوم المنصة" line on the cost
+  summary and payment sheet before they pay (staging app; the line reaches
+  production with the next production release); refunds per a **12-hour rule**
   (full refund ≥12h before start, forfeit inside it — owner decision D-20261110-06,
   enforced in `apps/api/src/modules/matches/matches.service.ts`).
-- Payments are currently **Moyasar SANDBOX only** (owner decision D-20261113-03 — no real
-  money until production keys, which are gated on company registration).
+- Payments are switched OFF in production today: `WALLET_TOPUP_ENABLED=false` and no
+  Moyasar keys are installed there, so production processes no payments — sandbox or
+  live. The test environment uses Moyasar **sandbox** keys (owner decision
+  D-20261113-03 — no real money until production keys, which are gated on company
+  registration).
 - Data rights tooling is built: account deletion/anonymisation, data export, restore,
   purge (PDPL-rights family P0-6, live-verified).
 - Backups: nightly encrypted-at-rest dumps, **30-day retention**
   (`scripts/db-backup-prod.sh`).
 
-## 3. Processors & data locations (as of 2026-11-21)
+## 3. Processors & data locations (as of 2026-12-03)
 
 | Processor | Service | Data shared | Location TODAY |
 |---|---|---|---|
-| Unifonic | SMS/OTP delivery | phone number, OTP codes | KSA company |
+| Unifonic | SMS/OTP delivery | phone number, OTP codes | KSA company — **configured in code, not active in production on 2026-12-02; owner decision pending** |
 | Moyasar | card processing | card data (tokenized; full numbers never stored by KoraLink) | KSA company (SAMA-licensed per Moyasar's public statements — **TODO-lawyer verify**) |
 | Brevo | transactional email (OTP + notifications) | email address | EU (Brevo SAS) |
 | Sentry | error monitoring (project region EU: de.sentry.io) | error payloads (may contain data fragments) | EU |
 | PostHog | product analytics | pseudonymous IDs + app events | **US cloud** (`us.i.posthog.com`) — **OFF at launch** (key empty per owner decision D-20261124-03; see §4 claim 2) |
 | Oracle Cloud | app + DB hosting (this VPS) | full user DB | **Riyadh, KSA** (region me-riyadh-1, verified from the instance metadata today) |
-| SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS |
+| SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS — **STAGING-ONLY TODAY (UNVERIFIED for production):** production carries no storage keys and uploads are disabled there; no user media files are stored on production until the owner decides the storage posture (D-20261208-03) |
 | Render (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod API host | n/a (retired) |
 | Vercel | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod PWA host | n/a (retired) |
 | Neon (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod Postgres | n/a (retired) |
 
 **Cutover note (verified):** the production cutover plan (docs/plans/prod-on-vps.md) moved
-prod API + DB onto the **Riyadh VPS** (completed 2026-11-16, Coolify `release/v2`; confirmed
-live 2026-11-29). "Hosting inside the Kingdom" is now TRUE for prod traffic. Database,
-object storage and local backups live on the Riyadh VPS; the planned offsite backup copy
-(encrypted, private GitHub repository — owner item NEW-10) would be stored **outside the
-Kingdom**, so the lawyer should rule on that transfer. No legal conclusions here.
+prod API + DB onto the **Riyadh VPS** (completed 2026-11-16; Coolify `release/v3` since
+the release/v3 bookkeeping merge — verified live 2026-12-03, commit `727d7bb9`).
+"Hosting inside the Kingdom" is now TRUE for prod traffic. Database and
+local backups live on the Riyadh VPS. Media storage (self-hosted S3) is
+**staging-only today** — production uploads are disabled (no storage keys), so no
+user media files are stored on production until the owner decides the posture
+(D-20261208-03; flagged UNVERIFIED in the processors table). The offsite backup copy
+(age-encrypted, private GitHub repository — **live since 2026-12-02**, byte-verified
+nightly) is stored **outside the Kingdom**, so the lawyer should rule on that transfer
+(Q7). No legal conclusions here.
 
 ## 4. Product claims that are FALSE or unverifiable TODAY (TODO-lawyer each)
 
@@ -88,7 +112,7 @@ Source file: `apps/player-pwa/src/messages/en.json` (Arabic mirror carries the s
 | 2 | `privacySharingBody1` (en.json:1169) / `privacyCookiesBody1` (en.json:1200) | **DISCLOSED NOW** — the notice names product analytics as a processor: *"and product analytics (PostHog, US cloud)"*; the cookies paragraph repeats it. | **REFRESHED 2026-11-30 (run #245):** the "no disclosure" premise is STALE — the copy names PostHog (US cloud) in both the sharing and cookies paragraphs (EN + AR, `privacySharingBody1` / `privacyCookiesBody1`). What is true NOW is the **launch state**: owner decision **D-20261124-03** launches with the PostHog key **empty**, and engineering verified analytics is inert while it is (`apps/player-pwa/src/providers/ObservabilityProvider.tsx:44-46` — `initPostHog()` returns immediately on an empty key; `autocapture: false` + `disable_session_recording: true` at :53-54 regardless). The key is a build-time baked `NEXT_PUBLIC_*` value, so enabling analytics is a redeploy. | Does naming a processor that is **not running at launch** create a disclosure obligation (i.e. must the notice say "no product analytics are collected"), and if analytics is enabled later (a redeploy), does the notice need re-issue / a consent banner / a fresh PDPL consent basis? **Now packaged as Q5 in `docs/legal/lawyer-package/questions.md`.** |
 | 3 | en.json `privacyChildrenBody1` / `termsAccountsBody1` | ~~"…Saudi phone number verified by one-time code."~~ **FIXED by PR #283** — copy now says a phone number **or email address**, verified by one-time code (EN+AR pinned). | Underlying reality unchanged: email-OTP signup creates accounts without a phone (`email-otp.service.ts`). | **STILL OPEN:** whether an age gate must apply to BOTH signup channels and what verification is reasonable. |
 | 4 | en.json:1138/:1176/:1196 | "…complaints: hello@koralink.sa" | **UNCHANGED/UNVERIFIABLE** — koralink.sa has no reachable mail infrastructure; rights requests would bounce. | n/a (ops fix: provision the mailbox before launch; factory flagged to owner 2026-11-14). |
-| 5 | en.json:1219 `termsPaymentsBody2` | "…our licensed processor (Moyasar)…" | **UNCHANGED** — Moyasar publicly states SAMA licensing; KoraLink's own contract/merchant status unverifiable by the factory. | Confirm the licensing statement is accurate to repeat in terms; confirm what happens contractually while only sandbox keys exist. |
+| 5 | en.json:1219 `termsPaymentsBody2` | "…our licensed processor (Moyasar)…" | **UNCHANGED** — Moyasar publicly states SAMA licensing; KoraLink's own contract/merchant status unverifiable by the factory. | Confirm the licensing statement is accurate to repeat in terms; confirm what happens contractually while there are no live keys (production has no Moyasar keys; the test environment uses sandbox keys). |
 
 Claims that are TRUE and verified (no action): the 12-hour refund rule (en.json:1204 —
 matches shipped code + owner decision D-20261110-06); 30-day backup overwrite
@@ -181,7 +205,8 @@ commit).
    `GET /wallet/receipt/:txId` — not tax invoices)?
 3. **PDPL cross-border transfers:** the §4 claim-1 position pre- and post-cutover;
    required transfer mechanism and record-keeping.
-4. **Entity form & CR** (§1): minimum legal form to launch with sandbox payments, and to
+4. **Entity form & CR** (§1): minimum legal form to launch with card payments
+   switched off in production (the test environment runs on sandbox keys), and to
    later enable live keys.
 5. **Terms-of-service risk allocation:** host/venue liability for pitch quality and
    no-shows; minors on the platform (§4 claim 3).

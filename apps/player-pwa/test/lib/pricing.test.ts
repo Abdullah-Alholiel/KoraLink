@@ -4,6 +4,7 @@ import {
   pitchCostForDuration,
   round2,
   PLATFORM_MARGIN_SAR,
+  estimatePricing,
 } from '@/lib/api-adapter';
 
 describe('pitchCostForDuration', () => {
@@ -21,6 +22,38 @@ describe('pitchCostForDuration', () => {
 
   it('prorates a fractional result without rounding error', () => {
     expect(pitchCostForDuration(150, 45)).toBe(112.5);
+  });
+});
+
+describe('estimatePricing — P2-441 live margin (run #255)', () => {
+  it('uses the LIVE margin when provided (server truth, not the bundle)', () => {
+    // (200 / 13) + 7.5 = 22.8846… → ceil 2dp = 22.89; fee = the exact margin.
+    const est = estimatePricing(200, 14, 7.5);
+    expect(est.playerShare).toBe(22.89);
+    expect(est.platformFeeSar).toBe(7.5);
+  });
+
+  it('margin 0 drops the fee line AND the per-player charge (host sees SAR 0 fee)', () => {
+    // Worker request D-20261205-02: with pitch rate 0 and margin 0 the host
+    // must see SAR 0 — same as players are charged.
+    const free = estimatePricing(0, 14, 0);
+    expect(free.playerShare).toBe(0);
+    expect(free.platformFeeSar).toBeNull();
+
+    const zeroMarginPricedPitch = estimatePricing(200, 14, 0);
+    expect(zeroMarginPricedPitch.playerShare).toBe(round2(200 / 13));
+    expect(zeroMarginPricedPitch.platformFeeSar).toBeNull();
+  });
+
+  it('falls back to the bundled constant while the live margin loads (null)', () => {
+    // null = not loaded yet → today's behavior (PLATFORM_MARGIN_SAR = 5).
+    const est = estimatePricing(200, 14, null);
+    expect(est.playerShare).toBe(pricePerPlayer(200, 14));
+    expect(est.platformFeeSar).toBe(5);
+  });
+
+  it('single-player (maxPlayers < 2) keeps the legacy shape', () => {
+    expect(estimatePricing(200, 1, 5)).toEqual({ playerShare: 200, platformFeeSar: null });
   });
 });
 

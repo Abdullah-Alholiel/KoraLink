@@ -1,4 +1,4 @@
-import { Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
+import { BadRequestException, Injectable, Inject, Optional, forwardRef } from '@nestjs/common';
 import { eq, inArray, and, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
@@ -50,7 +50,9 @@ export type ActivityVerb =
   | 'venue_ownership_added'
   | 'venue_ownership_removed'
   // ── Partner money flows (P1-67, run #141): settlement paid → venue owner ──
-  | 'payout_paid';
+  | 'payout_paid'
+  // ── Ops broadcast (P1-45, run #249 — D-20261202-01 admin push composer) ──
+  | 'broadcast_sent';
 
 /** Verbs that appear in the bell (directed notifications), not just the feed. */
 const DIRECTED_VERBS = [
@@ -75,6 +77,8 @@ const DIRECTED_VERBS = [
   // returned — DIRECTED_VERBS gates both bell queries + ranking.
   'waitlist_removed',
   'payout_paid',
+  // ── Ops broadcast (P1-45, run #249): composer bell rows are directed ──
+  'broadcast_sent',
 ] as const;
 
 /** Raw SQL list for `verb = ANY(...)` filters below (compile-time constant — no injection). */
@@ -88,6 +92,12 @@ interface RecordParams {
   recipients: string[];
   /** When true (default), the actor is excluded from their own feed item. */
   excludeActor?: boolean;
+  /**
+   * P1-45 (run #249): optional payload snapshot stored on the activities row
+   * (broadcasts: {audience, venueId?, title, body, recipients, delivered,
+   * failed}); every other verb omits it (column stays NULL).
+   */
+  content?: Record<string, unknown>;
 }
 
 export interface FeedItem {
@@ -98,7 +108,14 @@ export interface FeedItem {
   subjectUserId: string | null;
   isRead: boolean;
   createdAt: Date;
+  /** P1-45 (run #249): broadcast payload snapshot — broadcast_sent rows only. */
+  content?: { title?: string; body?: string; audience?: string } | null;
 }
+
+/** Fan-out write chunk (run #250): keeps each INSERT far under PG's 65,535 bind ceiling. */
+const FEED_CHUNK = 5000;
+/** Unread-count read chunk (run #250): bounds the per-chunk inArray size. */
+const UNREAD_CHUNK = 1000;
 
 @Injectable()
 export class ActivitiesService {
@@ -116,7 +133,7 @@ export class ActivitiesService {
    * Deduplicates recipients and excludes the actor. No-ops when empty.
    * Also emits a `notification` WS event to each recipient's personal room.
    */
-  async record(params: RecordParams): Promise<void> {
+  async record(params: RecordParams): Promise<{ activityId: string; createdAt: Date } | null> {
     const { excludeActor = true } = params;
     let recipients = [...new Set(params.recipients)].filter(
       (r) => r && (excludeActor ? r !== params.actorId : true),
@@ -127,7 +144,7 @@ export class ActivitiesService {
     if (params.verb === 'no_show_marked') {
       recipients = recipients.filter((r) => r !== params.actorId);
     }
-    if (recipients.length === 0) return;
+    if (recipients.length === 0) return null;
 
     const [activity] = await this.db
       .insert(activities)
@@ -136,15 +153,25 @@ export class ActivitiesService {
         verb: params.verb,
         match_id: params.matchId ?? null,
         subject_id: params.subjectId ?? null,
+        // P1-45 (run #249): broadcasts snapshot {title, body, audience,
+        // delivery stats} here; every other verb leaves it NULL.
+        content: params.content ?? null,
       })
       .returning({ id: activities.id, created_at: activities.created_at });
 
-    await this.db.insert(feed_items).values(
-      recipients.map((recipientId) => ({
-        recipient_id: recipientId,
-        activity_id: activity.id,
-      })),
-    );
+    // Chunked fan-out write (run #250, PR #331 review): one INSERT with
+    // 2 bind params/row hits PG's 65,535-param ceiling at ~32.7k recipients
+    // (broadcast "all users") — the push would already be out and the API
+    // would 500, inviting a duplicate re-send. Batches of 5,000 rows keep
+    // every statement at ~10k binds; small verbs (join/leave) take ONE batch.
+    for (let i = 0; i < recipients.length; i += FEED_CHUNK) {
+      await this.db.insert(feed_items).values(
+        recipients.slice(i, i + FEED_CHUNK).map((recipientId) => ({
+          recipient_id: recipientId,
+          activity_id: activity.id,
+        })),
+      );
+    }
 
     // Real-time fan-out: push a notification event to each recipient.
     // Fire-and-forget — delivery failure never breaks the recording.
@@ -179,6 +206,8 @@ export class ActivitiesService {
           );
       });
     }
+
+    return { activityId: activity.id, createdAt: activity.created_at };
   }
 
   /** Push `notification` + authoritative unread count to user rooms. */
@@ -198,21 +227,27 @@ export class ActivitiesService {
       .where(eq(users.id, base.actorId))
       .limit(1);
 
-    const unreadCounts = await this.db
-      .select({
-        recipient_id: feed_items.recipient_id,
-        count: sql<number>`COUNT(*)::int`,
-      })
-      .from(feed_items)
-      .where(
-        and(
-          inArray(feed_items.recipient_id, recipients),
-          eq(feed_items.is_read, false),
-        ),
-      )
-      .groupBy(feed_items.recipient_id);
-
-    const byUser = new Map(unreadCounts.map((r) => [r.recipient_id, r.count]));
+    // Chunked unread-count read (run #250): inArray over EVERY recipient of
+    // a broadcast-sized fan-out is one unbounded query; per-chunk reads
+    // bound it (union'd into the same map).
+    const byUser = new Map<string, number>();
+    for (let i = 0; i < recipients.length; i += UNREAD_CHUNK) {
+      const part = recipients.slice(i, i + UNREAD_CHUNK);
+      const unreadCounts = await this.db
+        .select({
+          recipient_id: feed_items.recipient_id,
+          count: sql<number>`COUNT(*)::int`,
+        })
+        .from(feed_items)
+        .where(
+          and(
+            inArray(feed_items.recipient_id, part),
+            eq(feed_items.is_read, false),
+          ),
+        )
+        .groupBy(feed_items.recipient_id);
+      for (const r of unreadCounts) byUser.set(r.recipient_id, r.count);
+    }
     for (const userId of recipients) {
       this.realtime.emitToUser(userId, 'notification', {
         id: base.id,
@@ -248,8 +283,19 @@ export class ActivitiesService {
     return this.queryFeed(userId, 'all', page, perPage);
   }
 
-  async getNotifications(userId: string, page = 1, perPage = 20) {
-    return this.queryFeed(userId, 'directed', page, perPage);
+  async getNotifications(
+    userId: string,
+    page = 1,
+    perPage = 20,
+    /** P2-455 (run #262): 'broadcast' narrows the directed feed to announcements. */
+    verbFilter?: 'broadcast',
+  ) {
+    if (verbFilter !== undefined && verbFilter !== 'broadcast') {
+      // Whitelist guard (mirrors the controller check — the service is also
+      // called internally; never let an unknown value widen the query).
+      throw new BadRequestException('Unsupported verb filter. Supported: broadcast.');
+    }
+    return this.queryFeed(userId, 'directed', page, perPage, verbFilter);
   }
 
   private async queryFeed(
@@ -257,6 +303,7 @@ export class ActivitiesService {
     filter: 'all' | 'directed',
     page: number,
     perPage: number,
+    verbFilter?: 'broadcast',
   ) {
     const offset = (Math.max(1, page) - 1) * Math.min(100, Math.max(1, perPage));
 
@@ -267,6 +314,12 @@ export class ActivitiesService {
             OR (a.verb = 'joined_match' AND m.host_id = ${userId}::text)
           )`
         : sql``;
+
+    // P2-455 (run #262): additive predicate — announcements = the
+    // broadcast_sent subset of the directed feed. ANDed, never a
+    // short-circuit of the directed/status clauses (venue-feed rule).
+    const verbClause =
+      verbFilter === 'broadcast' ? sql`AND a.verb = 'broadcast_sent'` : sql``;
 
     const rows = await this.db.execute(sql`
       SELECT
@@ -284,7 +337,8 @@ export class ActivitiesService {
         m.id      AS m_match_id,
         m.title   AS match_title,
         m.scheduled_at AS match_scheduled_at,
-        v.name    AS match_venue_name
+        v.name    AS match_venue_name,
+        a.content AS content
       FROM ${feed_items} fi
       INNER JOIN ${activities} a ON a.id = fi.activity_id
       INNER JOIN ${users} u ON u.id = a.actor_id
@@ -293,6 +347,7 @@ export class ActivitiesService {
       LEFT JOIN ${venues} v ON v.id = p.venue_id
       WHERE fi.recipient_id = ${userId}::text
         ${directedClause}
+        ${verbClause}
       ORDER BY
         (
           3.0 * exp(-1.0 * EXTRACT(EPOCH FROM (NOW() - a.created_at)) / 86400.0)
@@ -317,6 +372,7 @@ export class ActivitiesService {
       LEFT JOIN ${matches} m ON m.id = a.match_id
       WHERE fi.recipient_id = ${userId}::text
         ${directedClause}
+        ${verbClause}
     `)) as unknown as Array<{ total: number }>;
 
     const items = (rows as unknown as RawFeedRow[]).map((r) => this.mapRow(r));
@@ -364,6 +420,7 @@ export class ActivitiesService {
       subjectUserId: r.subject_id,
       isRead: r.is_read,
       createdAt: r.created_at,
+      content: (r.content as FeedItem['content']) ?? null,
     };
   }
 }
@@ -384,4 +441,6 @@ interface RawFeedRow {
   match_title: string | null;
   match_scheduled_at: Date | null;
   match_venue_name: string | null;
+  /** P1-45 (run #249): raw activities.content json (broadcast rows only). */
+  content: unknown;
 }

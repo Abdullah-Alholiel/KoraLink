@@ -13,6 +13,7 @@ import MetricCard from '@/components/MetricCard';
 import StatusBadge from '@/components/StatusBadge';
 import WeeklyTrendChart from '@/components/WeeklyTrendChart';
 import DataTable, { type ColumnDef } from '@/components/DataTable';
+import PartnerBroadcastCard from '@/components/PartnerBroadcastCard';
 
 /** Row shape of PartnerDashboard.scheduleToday. */
 interface ScheduleSlot {
@@ -73,6 +74,9 @@ export default function PartnerDashboardPage() {
             <Zap className="h-3.5 w-3.5" /> {t2('manageSchedules')}
           </Link>
         </div>
+
+        {/* P1-45 (run #249): venue-scoped broadcast composer (own roster only). */}
+        <PartnerBroadcastCard />
 
         {/* Metrics row */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">

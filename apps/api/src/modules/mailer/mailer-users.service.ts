@@ -43,10 +43,17 @@ export class MailerUsersService {
     // The verification LINK must open the API-served HTML page, so it points
     // at the API's publicly reachable origin (Tailscale HTTPS proxy in this
     // deployment). Falls back to PLAYER_URL when unset (dev).
+    // Run #261 (Reviewer A): PLAYER_URL may be a comma-list (staging's 5-origin
+    // CORS allowlist) — take the FIRST origin and strip CR/LF, mirroring the
+    // calendar-token ensure + matches ICS guards (run #260 hotfix e5a723f7).
     this.apiPublicUrl = (
       config.get<string>('API_PUBLIC_URL', '') ||
       config.get<string>('PLAYER_URL', 'http://localhost:3000')
-    ).replace(/\/+$/, '');
+    )
+      .split(',')[0]
+      .trim()
+      .replace(/[\r\n]+/g, '')
+      .replace(/\/+$/, '');
   }
 
   /**

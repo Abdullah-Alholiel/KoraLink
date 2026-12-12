@@ -50,6 +50,9 @@ export interface Match {
     intensity: string; // e.g. "Mixed Skill", "High Intensity", "Competitive"
     price: number;
     currency: string;
+    /** D-20261204-03: itemised platform fee (SAR) derived from the server
+     *  pitch cost; null when the cost is unknown (line is then hidden). */
+    platformFeeSar?: number | null;
     totalSpots: number;
     filledSpots: number;
     status: 'open' | 'closing_soon' | 'full' | 'cancelled' | 'in_progress' | 'completed';

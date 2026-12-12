@@ -21,6 +21,9 @@ export type ConsoleSection =
   | 'settlements'
   | 'settings'
   | 'audit'
+  // P1-45 (run #249): ops broadcast composer — Admin-only (owner decision
+  // D-20261106-06; venue owners use the partner.dashboard composer card).
+  | 'broadcasts'
   | 'partner.dashboard'
   | 'partner.venues'
   | 'partner.pitches'
@@ -43,6 +46,7 @@ export const SECTION_BY_ROLE: Record<Role, ConsoleSection[]> = {
     'settlements',
     'settings',
     'audit',
+    'broadcasts',
     // HQ only — admins manage pitches/venues through the HQ tabs (pitches,
     // venues) and the /admin/* API. The partner portal is the VenueOwner's
     // surface; showing its tabs to admins was removed (Abdullah, 2026-08-31).

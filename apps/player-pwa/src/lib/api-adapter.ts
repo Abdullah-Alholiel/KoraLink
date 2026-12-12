@@ -71,6 +71,8 @@ export interface MatchDetailApi {
   duration_mins: number;
   completed_at?: string | null;
   price_per_player: string | number;
+  /** D-20261204-03: server-persisted pitch cost (fee-line derivation source). */
+  pitch_cost_sar?: string | number;
   max_players: number;
   location?: unknown; // PostGIS geography (may be absent in JSON)
   visibility?: 'public' | 'private';
@@ -209,6 +211,7 @@ export {
   round2,
   pitchCostForDuration,
   pricePerPlayer,
+  estimatePricing,
   isPotmVotingOpen,
 } from '@/lib/match-pricing';
 
@@ -417,6 +420,20 @@ export function adaptMatchDetail(
     intensity: detail.match_type,
     price: toNum(detail.price_per_player),
     currency: 'SAR',
+    // D-20261204-03: itemised platform-fee line before payment. Derived from
+    // the server-persisted pitch cost — the same truth the server debits —
+    // NOT from re-deriving client-side from max_players (a reschedule or a
+    // margin change would make a derived cost lie). margin = price − cost
+    // share: pricePerPlayer = cost/(maxPlayers−1) + margin, so
+    // margin = price − cost/(maxPlayers−1). Absent/zero cost → null (the
+    // sheet hides the line rather than showing a wrong number).
+    platformFeeSar: (() => {
+      const cost = toNum(detail.pitch_cost_sar ?? 0);
+      if (!cost || detail.max_players < 2) return null;
+      const share = cost / (detail.max_players - 1);
+      const fee = toNum(detail.price_per_player) - share;
+      return Number.isFinite(fee) && fee > 0 ? Math.round(fee * 100) / 100 : null;
+    })(),
     totalSpots: detail.max_players,
     filledSpots: players.length,
     status,

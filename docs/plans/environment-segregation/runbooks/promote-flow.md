@@ -12,6 +12,21 @@
 - [ ] staging deploy green: `bash scripts/deploy-staging.sh` exit 0, matrix H1/H2/H3/H5/H6 ok
 - [ ] working tree committed and pushed on `staging` (`git status` clean of YOUR work)
 - [ ] CI green on the PR (ci.yml builds + type-checks)
+- [ ] `scripts/release-preflight.sh --env-file <production-api-env>` PASSes on the
+      required-settings set (default: REDIS_HOST, REDIS_PORT, REDIS_PASSWORD,
+      DATABASE_URL). Since PR #335 the API **refuses to boot** in a prod-like
+      runtime without a real redis store (`assertCacheStore`,
+      apps/api/src/common/security/cache-store.ts) — a promote that ships
+      without the REDIS_* names on the production API app boot-fails every
+      Coolify deploy of the release. This preflight catches it before the
+      merge spends anyone's time. Values are never printed.
+- [ ] The production API app runs against a DEDICATED production redis (not the
+      staging redis). Since PR #335 the cache/OTP store is fail-loud in
+      prod-like runtimes: OTP codes, cooldowns, and lockout counters live in
+      redis — a shared staging redis would cross tenant state between
+      environments. Provision the instance, set REDIS_HOST / REDIS_PORT /
+      REDIS_PASSWORD on the production API app (Coolify environment), and
+      include it in the release preflight above.
 - [ ] If migrations ship in this promotion: staging DB has them journaled AND the prod
       migration runbook (`prod-migrations.md`) has been EXECUTED on the PRODUCTION
       DATABASE (Coolify `koralink-prod-pg` container `pueuhjtpfzarvotzbpqtude4`,
@@ -44,20 +59,39 @@ still verified; if it goes red, re-run the workflow after the apps come up
 
 ```bash
 scripts/release-verify.sh https://api.145.241.109.213.sslip.io/api/v1 \
-  https://app.145.241.109.213.sslip.io https://admin.145.241.109.213.sslip.io <SHA>
+  https://app.145.241.109.213.sslip.io https://admin.145.241.109.213.sslip.io <SHA> [VAPID_KEY_PREFIX]
 ```
+
+> **Push-key bake check (D-20261209-01, run #263):** when the release sets
+> `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, pass the key's literal prefix as the 5th
+> argument. Next.js inlines the VALUE into the client chunks — a runtime-only
+> Coolify variable deploys push silently OFF, and this is the only probe that
+> catches it (it greps the served JS for the prefix; absent = FAIL). Keyless
+> releases omit the argument and the check is skipped. The key MUST be set as
+> a **Coolify Build Variable on the PWA app** (player-pwa/Dockerfile bakes it
+> at build; `usePushNotifications.ts` reports "not-configured" otherwise).
 
 1. API `/api/v1/health` → 200 with `commit` == the released SHA (release-verify FAILs
    on mismatch — this is the stale-build tripwire, P2-387).
 2. `/health` must show the production DB identity: the Coolify `koralink-prod-pg`
    container (resolve via `docker ps --filter label=coolify.resourceName=...`, NEVER a
-   container-name grep — Coolify names containers by uuid; the "no koralink-prod
+   container-name grep — the "no koralink-prod
    containers" run-report line was this exact trap).
 3. Chunk-grep the prod bundles: dev-login markers ABSENT
    (`NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=true` baked).
 4. CORS preflight from the PWA origin → allowed; foreign origins → rejected.
 5. Sentry: new release visible, `environment=production`.
 6. Append ops-log entry (T2) with the SHA + verify result.
+
+**Health checks (since release/v3, 2026-12-02):** the PWA and admin Coolify apps carry
+container health checks — PWA `GET http://127.0.0.1:3000/en/login`, admin
+`GET http://127.0.0.1:3000/login`, start period 10 s. The host MUST stay `127.0.0.1`:
+`localhost` resolves to IPv6 inside the Next standalone containers while the server
+listens on IPv4. Consequence for this runbook: a failed build/boot no longer takes a
+route down — Coolify keeps the OLD container serving and marks the new deploy
+unhealthy. So a release-verify SHA mismatch now usually means the OLD build is still
+serving: check the app's health status in the Coolify panel (and redeploy the healthy
+image) before re-running the workflow.
 
 ## Rollback
 

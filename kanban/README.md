@@ -16,7 +16,7 @@ and prioritized. This also satisfies the requirement that all gate/cycle plans l
 | `BOARD.md` | The living kanban: P0/P1/P2 across PWA, Admin, API, DB/Infra |
 | `STATE.json` | Machine-readable hand-off between runs (last run, commits, blockers) |
 | `RUNS/<UTC-timestamp>.md` | Append-only per-run reports: findings, what was built, verification evidence |
-| `LOCK.json` | Transient overlap guard (gitignored) — a run < 4.5h old means "skip" |
+| `LOCK.json` | Transient overlap guard (gitignored). Liveness = the systemd scope recorded in it (`systemctl --user is-active <scope>`), NEVER the pid — a lock without live-scope proof is removed only per the LOCK REMOVAL RULE (proof + STATE.json tombstone, factory-loop skill Phase 0) |
 
 ## The loop (each tick)
 
