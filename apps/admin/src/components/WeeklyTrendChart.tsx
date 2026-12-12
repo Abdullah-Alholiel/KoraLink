@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
+import { formatMoney } from '@/lib/utils';
 import {
   Bar,
   CartesianGrid,
@@ -71,7 +72,7 @@ export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
             <Tooltip
               contentStyle={{ borderRadius: 12, border: '1px solid #e5e7eb', fontSize: 12 }}
               formatter={(value, name) => {
-                if (name === 'revenue') return [formatSar(Number(value)), t('trendRevenue')];
+                if (name === 'revenue') return [formatMoney(Number(value)), t('trendRevenue')];
                 return [value, t('trendBooked')];
               }}
             />
@@ -100,6 +101,7 @@ export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
   );
 }
 
-function formatSar(v: number): string {
-  return `SAR ${v.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
-}
+// P2-468 (run #269): the private hardcoded `SAR ` + en-US formatter that
+// used to live here was REMOVED — the tooltip routes through the console's
+// locale-aware money helper `formatMoney` (@/lib/utils): `SAR 1,234` (en) /
+// `1,234 ر.س` (ar), per the console's recorded finance-numerals convention.
