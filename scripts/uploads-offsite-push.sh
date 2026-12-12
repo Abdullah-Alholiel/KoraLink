@@ -370,9 +370,11 @@ MANIFEST_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
 # mid-stream slice is undefined — integrity was proven on the WHOLE ciphertext
 # by checks 1-3 and the local reassembly proof).
 push_verified() {
-  # $1 = local encrypted file, $2 = repo path, $3 = local plaintext (for raw
-  # compare) OR empty → raw mode against the encrypted file itself
-  local LOCAL_ENC="$1" REPO_PATH="$2" LOCAL_PLAIN="$3"
+  # $1 = local ENCRYPTED file, $2 = repo path. $3 must stay EMPTY: the fetched
+  # remote blob is the ciphertext, so it raw-compares against the local
+  # ciphertext file (never the plaintext — r1 CRITICAL on PR #373). Plaintext
+  # integrity was already proven locally by checks 1-3 (age round-trip).
+  local LOCAL_ENC="$1" REPO_PATH="$2" LOCAL_PLAIN="${3:-}"
   local COMMIT
   COMMIT="$(push_blob "$LOCAL_ENC" "$REPO_PATH")" \
     || fail "gh api push failed for $REPO_PATH (repo exists? PAT has Contents:write? network?)"
@@ -403,7 +405,7 @@ for PART in "${PARTS[@]}"; do
   push_verified "$PART" "${ARCHIVE_PATH}.part-${SUF}-of-${N_PARTS}" ""
   log "REMOTE OK: part ${IDX}/${N_PARTS} raw byte-identical"
 done
-push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age" "$MANIFEST_PATH" "$MANIFEST"
+push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age" "$MANIFEST_PATH" ""
 log "REMOTE OK: ${MANIFEST_PATH} decrypts byte-identical"
 
 # --- 6) mark done ----------------------------------------------------------------

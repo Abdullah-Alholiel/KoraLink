@@ -124,6 +124,18 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     const manifestPush = UPLOADS.indexOf('push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age"');
     expect(partsPush).toBeGreaterThan(-1);
     expect(manifestPush).toBeGreaterThan(partsPush);
+    // r1 CRITICAL (PR #373): the manifest verifies RAW against its own
+    // encrypted file — the third arg (plaintext compare target) must stay
+    // empty; a plaintext compare can never match the fetched ciphertext.
+    expect(UPLOADS.slice(manifestPush)).toMatch(
+      /push_verified "\$WORK\/\$ARCHIVE_BASE\.manifest\.json\.age" "\$MANIFEST_PATH" ""/,
+    );
+    // and push_verified must document+implement the ciphertext-only compare
+    expect(UPLOADS).toContain('local LOCAL_ENC="$1" REPO_PATH="$2" LOCAL_PLAIN="${3:-}"');
+  });
+
+  it('db: ciphertext cache pruned after 14 days (state dir does not grow forever)', () => {
+    expect(DB).toContain("-name 'koralink-prod-*.age' -mtime +14 -delete");
   });
 
   it('uploads: skip-push exit carries the part count (operator sees the sharded shape)', () => {

@@ -297,4 +297,8 @@ done
 # --- 5) mark done ----------------------------------------------------------
 printf '%s  %s\n' "$LOCAL_SHA" "$BASE" > "$DIGEST_FILE"
 date -u '+%Y-%m-%dT%H:%M:%SZ' > "$STATE_DIR/last-success"
+# prune ciphertext caches older than 14 days (r1 MINOR on PR #373: the cache
+# must outlive a failed run for the retry-resume, but must not grow forever —
+# 14 nightly caches ≈ tens of MB at current dump sizes)
+find "$STATE_DIR" -name 'koralink-prod-*.age' -mtime +14 -delete 2>/dev/null || true
 log "OFFSITE OK: $BASE encrypted+restored+pushed+remote-verified"
