@@ -71,6 +71,8 @@ trap cleanup EXIT
 
 log() { echo "[offsite] $*"; }
 fail() { echo "OFFSITE FAIL: $*" >&2; exit 1; }
+# fail-shard: same loudness as fail(), distinct tag for shard-config errors.
+fail-shard() { echo "OFFSITE FAIL (shard config): $*" >&2; exit 1; }
 
 # --- single-flight lock ----------------------------------------------------
 mkdir -p "$STATE_DIR"
@@ -98,6 +100,17 @@ command -v gh >/dev/null || fail "gh CLI not on PATH"
 NEWEST="$(ls -1t "$BACKUP_DIR"/koralink-prod-*.sql.gz 2>/dev/null | head -1 || true)"
 [ -n "$NEWEST" ] && [ -s "$NEWEST" ] || fail "no prod dump found in $BACKUP_DIR"
 # A dump still being written would canary-fail confusingly — require 5min age.
+
+# P2-452 (run #268): ENCRYPT-THEN-SPLIT — see scripts/uploads-offsite-push.sh
+# for the full rationale. The WHOLE ciphertext is produced and verified first
+# (checks 1-3 unchanged), then split into byte-range parts pushed as
+# `<path>.part-NNN-of-MMM` and remote-verified RAW per part. Restore:
+#   cat koralink-prod-<date>.sql.gz.age.part-* \   # zero-padded = glob order
+#     | age -d -i /home/ubuntu/.config/koralink/koralink-offsite.key \
+#     > koralink-prod-<date>.sql.gz
+PART_BYTES="${OFFSITE_PART_BYTES:-$((64 * 1024 * 1024))}"
+case "$PART_BYTES" in ''|*[!0-9]*) fail-shard "OFFSITE_PART_BYTES must be a positive integer (got '$PART_BYTES')" ;; esac
+[ "$PART_BYTES" -ge 4096 ] || fail-shard "OFFSITE_PART_BYTES must be >= 4096 (got $PART_BYTES)"
 DUMP_MTIME=$(stat -c %Y "$NEWEST")
 [ $(( $(date +%s) - DUMP_MTIME )) -ge 300 ] || fail "newest dump modified <5min ago (still being written?) — run later"
 
@@ -113,22 +126,57 @@ fi
 ENC="$WORK/$BASE.age"
 ENC_TMP="$WORK/$BASE.age.tmp"
 DEC="$WORK/$BASE.dec.sql.gz"
-ENC_B64="$WORK/enc.b64"
-BODY_JSON="$WORK/body.json"
 
 # --- 1) encrypt (atomic: tmp → mv) ----------------------------------------
-"$AGE_BIN" -r "$RECIPIENT" -o "$ENC_TMP" "$NEWEST"
-[ -s "$ENC_TMP" ] || fail "encryption produced empty output"
-mv "$ENC_TMP" "$ENC"
+# Per-dump ciphertext cache (P2-452): age is NON-deterministic — re-encrypting
+# the same dump yields different bytes, which would make a mid-push retry
+# overwrite every already-pushed part and leave a mixed-ciphertext remote
+# during the retry window. The cache pins ONE ciphertext per dump digest: a
+# retry reuses it (byte-identical parts → the per-part SKIP path works), and
+# the cache is only trusted after proving it decrypts to THIS dump.
+CACHED_ENC="$STATE_DIR/$BASE.age"
+if [ -s "$CACHED_ENC" ]; then
+  if "$AGE_BIN" -d -i "$KEY_FILE" "$CACHED_ENC" 2>/dev/null \
+    | sha256sum | cut -d' ' -f1 | grep -q "$LOCAL_SHA"; then
+    cp "$CACHED_ENC" "$ENC"
+    log "REUSING cached ciphertext for $BASE (decrypts to the source dump)"
+  else
+    log "cached ciphertext does not match this dump — re-encrypting"
+    rm -f "$CACHED_ENC"
+  fi
+fi
+if [ ! -s "$ENC" ]; then
+  "$AGE_BIN" -r "$RECIPIENT" -o "$ENC_TMP" "$NEWEST"
+  [ -s "$ENC_TMP" ] || fail "encryption produced empty output"
+  mv "$ENC_TMP" "$ENC"
+fi
 ENC_SIZE=$(stat -c%s "$ENC")
-[ "$ENC_SIZE" -le "$MAX_CIPHER_BYTES" ] || fail "ciphertext $ENC_SIZE bytes exceeds the GitHub 100MB blob limit — shard/retention needed"
 log "ENCRYPTED $BASE ($(du -h "$ENC" | cut -f1) ciphertext, age X25519)"
+
+# --- 1b) split the ciphertext into byte-range parts (P2-452, run #268) ----
+# Local reassembly proof BEFORE any push: cat parts in order must equal the
+# ciphertext byte-for-byte (restore path proven with the exact pushed bytes).
+# Round-trip + canary checks 2-3 still run on the WHOLE ciphertext.
+split -b "$PART_BYTES" -d -a 3 "$ENC" "$ENC.part-"
+PARTS=( "$ENC.part-"* )
+[ "${#PARTS[@]}" -ge 1 ] || fail-shard "split produced no parts"
+[ "${#PARTS[@]}" -le 999 ] || fail-shard "ciphertext needs ${#PARTS[@]} parts (split -a 3 caps at 999) — not shardable, redesign needed"
+N_PARTS="${#PARTS[@]}"
+cat "${PARTS[@]}" > "$WORK/reassembled.age"
+cmp -s "$WORK/reassembled.age" "$ENC" \
+  || fail-shard "local reassembly proof FAILED — parts do not rebuild the ciphertext"
+log "SHARDED: $N_PARTS part(s) x $PART_BYTES bytes (reassembly proof OK)"
+if [ "$ENC_SIZE" -gt "$MAX_CIPHER_BYTES" ]; then
+  log "SHARD NOTE: ciphertext $ENC_SIZE bytes exceeds the $MAX_CIPHER_BYTES single-blob ceiling — sharded layout keeps every push under GitHub's 100MB blob limit (P2-452)"
+fi
 
 # --- 2) restore check A: decrypt-own-ciphertext round-trip -----------------
 "$AGE_BIN" -d -i "$KEY_FILE" -o "$DEC" "$ENC" || fail "decrypt FAILED — keypair/ciphertext mismatch"
 DEC_SHA="$(sha256sum "$DEC" | cut -d' ' -f1)"
 [ "$DEC_SHA" = "$LOCAL_SHA" ] || fail "round-trip mismatch: local $LOCAL_SHA vs decrypted $DEC_SHA"
 log "ROUNDTRIP OK: decrypted ciphertext byte-identical to source dump"
+# persist the ciphertext cache only after the round-trip proof (atomic tmp+mv)
+cp "$ENC" "$ENC.cache.tmp" && mv "$ENC.cache.tmp" "$CACHED_ENC"
 
 # --- 3) restore check B: canary restore into a throwaway DB ----------------
 # Defense-in-depth: a dump that switches databases (\connect / CREATE
@@ -158,25 +206,17 @@ if [ "$restore_ok" != "1" ]; then
 fi
 log "RESTORE OK: $TABLES public tables restored in throwaway DB (dropped by trap)"
 
-# --- 4) push ciphertext to the private GitHub repo (gh api, no git) --------
+# --- 4) push ciphertext parts to the private GitHub repo (gh api, no git) --
+# P2-452 (run #268): every part of the split ciphertext pushes through the
+# SAME primitive and is remote-verified RAW byte-identical (an age decrypt of
+# a mid-stream slice is undefined — the whole-ciphertext integrity was proven
+# by checks 1-3 + the local reassembly proof). Per-part idempotency: a part
+# that already exists remotely and raw-compares identical is SKIPPED, so a
+# retry after a mid-push failure re-pushes only the missing parts.
 # Path derives from the DUMP's date (in its filename), not the run date — a
 # month-boundary retry must land on the same path the original push used.
 YYYY="${BASE:12:4}"; MM="${BASE:16:2}"
 case "$YYYY$MM" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) YYYY="$(date -u +%Y)"; MM="$(date -u +%m)" ;; esac
-API_URL="repos/${GH_BACKUP_REPO}/contents/${YYYY}/${MM}/${BASE}.age"
-EXISTING_SHA="$(gh api "$API_URL" --jq .sha 2>/dev/null || true)"
-# A 404 body makes jq emit the literal string "null" — only a 40-char hex
-# blob SHA means the file really exists remotely.
-[ ${#EXISTING_SHA} -eq 40 ] || EXISTING_SHA=""
-
-verify_remote_blob() {
-  # Fetch RAW (Contents JSON .content is empty for files >1MB), decrypt,
-  # byte-compare. Returns non-zero on any mismatch/failure.
-  gh api "$API_URL" -H "Accept: application/vnd.github.raw" > "$WORK/remote.age" 2>/dev/null || return 1
-  [ -s "$WORK/remote.age" ] || return 1
-  "$AGE_BIN" -d -i "$KEY_FILE" -o "$WORK/remote.sql.gz" "$WORK/remote.age" 2>/dev/null || return 1
-  [ "$(sha256sum "$WORK/remote.sql.gz" | cut -d' ' -f1)" = "$LOCAL_SHA" ]
-}
 
 # GitHub Contents PUT takes a JSON body whose `content` field is the file
 # base64-encoded. The ciphertext is BINARY — it must NEVER pass through jq's
@@ -185,48 +225,74 @@ verify_remote_blob() {
 # a corrupted, undecryptable blob (found on the first real push, 2026-11-29:
 # 23,374-byte blob with 42 U+FFFD runs, age -d rejects the payload chunk).
 # So: base64 OUTSIDE jq with `base64 -w0` (pure ASCII, always valid UTF-8) —
-# jq only ever touches ASCII text. Built ONCE here; both the fresh push and
-# the recovery overwrite below PUT from this same proven-intact encoding.
-base64 -w0 "$ENC" > "$ENC_B64"
-[ -s "$ENC_B64" ] || fail "base64 encoding of ciphertext produced empty output"
+# jq only ever touches ASCII text.
+push_part_fresh() {
+  # $1 = local encrypted part, $2 = repo path; echoes the commit sha
+  local LOCAL_ENC="$1" REPO_PATH="$2" B64 BODY
+  B64="$WORK/part.b64"; BODY="$WORK/part-body.json"
+  base64 -w0 "$LOCAL_ENC" > "$B64"
+  [ -s "$B64" ] || fail "base64 encoding produced empty output ($REPO_PATH)"
+  jq -n --arg msg "offsite backup ${BASE}: ${REPO_PATH} (age-encrypted part)" \
+        --rawfile content "$B64" \
+        '{message: $msg, content: $content}' > "$BODY"
+  gh api --method PUT "repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}" --input "$BODY" \
+    --jq '.commit.sha'
+}
 
-if [ -n "$EXISTING_SHA" ]; then
-  if verify_remote_blob; then
-    log "SKIP push: ${YYYY}/${MM}/${BASE}.age already exists and decrypts byte-identical"
-  else
-    # RECOVERY OVERWRITE: the remote file exists but does not decrypt to the
-    # source dump — exactly the state the 2026-11-29 corrupt first push left
-    # behind. Without this path the corrupt blob would block this dump's
-    # digest mark forever ("exists but does NOT decrypt" on every run).
-    # The local ciphertext is proven intact by checks 1-3, so overwrite via
-    # Contents PUT carrying the CURRENT remote sha, then re-verify; fail
-    # loud only if the SECOND verification fails too.
-    log "existing remote blob corrupt — RECOVERY OVERWRITE (remote sha ${EXISTING_SHA})"
-    jq -n --arg msg "offsite backup ${BASE} (age-encrypted; recovery overwrite of corrupt blob)" \
+verify_remote_part() {
+  # $1 = repo path, $2 = local part file. Fetch RAW (Contents JSON .content
+  # is empty for files >1MB) and byte-compare. Non-zero on any mismatch.
+  gh api "repos/${GH_BACKUP_REPO}/contents/$1" -H "Accept: application/vnd.github.raw" \
+    > "$WORK/remote-part.age" 2>/dev/null || return 1
+  [ -s "$WORK/remote-part.age" ] || return 1
+  cmp -s "$WORK/remote-part.age" "$2"
+}
+
+remote_sha_of() {
+  # 40-char hex blob sha, or empty. A 404 body makes jq emit the literal
+  # string "null" — only a 40-char hex blob SHA means the file really exists.
+  local SHA
+  SHA="$(gh api "repos/${GH_BACKUP_REPO}/contents/$1" --jq .sha 2>/dev/null || true)"
+  if [ ${#SHA} -eq 40 ]; then printf '%s' "$SHA"; else printf ''; fi
+}
+
+IDX=0
+for PART in "${PARTS[@]}"; do
+  IDX=$((IDX + 1))
+  SUF="${PART##*.part-}"
+  REPO_PATH="${YYYY}/${MM}/${BASE}.age.part-${SUF}-of-${N_PARTS}"
+  EXISTING_SHA="$(remote_sha_of "$REPO_PATH")"
+  if [ -n "$EXISTING_SHA" ]; then
+    if verify_remote_part "$REPO_PATH" "$PART"; then
+      log "SKIP part ${IDX}/${N_PARTS}: ${REPO_PATH} exists, raw byte-identical"
+      continue
+    fi
+    # RECOVERY OVERWRITE (the 2026-11-29 corrupt-blob lesson, per part): the
+    # remote part exists but does NOT match the locally proven ciphertext —
+    # overwrite via Contents PUT carrying the CURRENT remote sha, then
+    # re-verify; fail loud only if the SECOND verification fails too.
+    log "part ${IDX}/${N_PARTS} corrupt remotely — RECOVERY OVERWRITE (remote sha ${EXISTING_SHA})"
+    # reuse $B64/$BODY (fresh-push vars): the branches are sequential per part
+    B64="$WORK/part.b64"; BODY="$WORK/part-body.json"
+    base64 -w0 "$PART" > "$B64"
+    [ -s "$B64" ] || fail "base64 encoding produced empty output ($REPO_PATH)"
+    jq -n --arg msg "offsite backup ${BASE}: ${REPO_PATH} (recovery overwrite of corrupt part)" \
           --arg sha "$EXISTING_SHA" \
-          --rawfile content "$ENC_B64" \
-          '{message: $msg, sha: $sha, content: $content}' > "$BODY_JSON"
-    gh api --method PUT "$API_URL" --input "$BODY_JSON" \
-      --jq '.commit.sha' > "$WORK/push.sha" \
-      || fail "recovery overwrite PUT failed (remote sha moved? re-run the push)"
-    log "RECOVERY OVERWRITE DONE: new commit $(cat "$WORK/push.sha")"
-    verify_remote_blob \
-      || fail "recovery overwrite verification FAILED — remote blob still not intact; run NOT marked pushed"
-    log "REMOTE OK: recovered GitHub blob decrypts byte-identical"
+          --rawfile content "$B64" \
+          '{message: $msg, sha: $sha, content: $content}' > "$BODY"
+    gh api --method PUT "repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}" --input "$BODY" \
+      --jq '.commit.sha' > "$WORK/part.sha" \
+      || fail "recovery overwrite PUT failed for ${REPO_PATH} (remote sha moved? re-run the push)"
+    log "RECOVERY OVERWRITE DONE: new commit $(cat "$WORK/part.sha")"
+  else
+    COMMIT="$(push_part_fresh "$PART" "$REPO_PATH")" \
+      || fail "gh api push failed for $REPO_PATH (repo created? PAT has Contents:write? network?)"
+    log "PUSHED part ${IDX}/${N_PARTS}: ${REPO_PATH} commit ${COMMIT}"
   fi
-else
-  jq -n --arg msg "offsite backup ${BASE} (age-encrypted)" \
-        --rawfile content "$ENC_B64" \
-        '{message: $msg, content: $content}' > "$BODY_JSON"
-  gh api --method PUT "$API_URL" --input "$BODY_JSON" \
-    --jq '.commit.sha' > "$WORK/push.sha" \
-    || fail "gh api push failed (repo created? PAT has Contents:write? network?)"
-  log "PUSHED ${YYYY}/${MM}/${BASE}.age commit $(cat "$WORK/push.sha")"
-  # Remote-blob verification: re-fetch and decrypt what GitHub actually holds.
-  verify_remote_blob \
-    || fail "remote blob verification FAILED — upload not provably intact; run NOT marked pushed"
-  log "REMOTE OK: GitHub blob decrypts byte-identical"
-fi
+  verify_remote_part "$REPO_PATH" "$PART" \
+    || fail "remote part verification FAILED for $REPO_PATH — upload not provably intact; run NOT marked pushed"
+  log "REMOTE OK: part ${IDX}/${N_PARTS} raw byte-identical"
+done
 
 # --- 5) mark done ----------------------------------------------------------
 printf '%s  %s\n' "$LOCAL_SHA" "$BASE" > "$DIGEST_FILE"

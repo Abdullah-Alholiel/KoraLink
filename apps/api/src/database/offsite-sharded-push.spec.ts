@@ -1,0 +1,139 @@
+/**
+ * P2-452 tripwire (run #268): the offsite push scripts must SHARD, not die,
+ * when the archive ciphertext crosses GitHub's 100MB blob limit.
+ *
+ * The old behavior `fail "…exceeds the GitHub 100MB blob limit — shard/retention
+ * needed"` turned the nightly backup RED exactly when data growth made backups
+ * matter most (first ~50 venue photos / a growing prod dump). The fix:
+ * ENCRYPT-THEN-SPLIT — the whole ciphertext is produced and verified exactly as
+ * before (age round-trip + canary), then split into byte-range parts pushed as
+ * `<path>.part-NNN-of-MMM` and remote-verified RAW per part.
+ *
+ * These pins are STATIC (readFileSync source assertions) following the
+ * db-backup-floor.spec.ts / db-offsite-body-builder.spec.ts discipline — the
+ * scripts are not importable modules.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const SCRIPTS = join(__dirname, '..', '..', '..', '..', 'scripts');
+const UPLOADS = readFileSync(join(SCRIPTS, 'uploads-offsite-push.sh'), 'utf8');
+const DB = readFileSync(join(SCRIPTS, 'db-offsite-push.sh'), 'utf8');
+
+describe('P2-452 offsite sharded push (run #268)', () => {
+  it('uploads: the old hard-fail on the blob ceiling is GONE', () => {
+    expect(UPLOADS).not.toContain('exceeds the GitHub 100MB blob limit');
+  });
+
+  it('db: the old hard-fail on the blob ceiling is GONE', () => {
+    expect(DB).not.toContain('exceeds the GitHub 100MB blob limit');
+  });
+
+  it('uploads: MAX_CIPHER_BYTES retained as the NOTE threshold (not removed)', () => {
+    expect(UPLOADS).toContain('MAX_CIPHER_BYTES=$((95 * 1024 * 1024))');
+    expect(UPLOADS).toContain('SHARD NOTE');
+  });
+
+  it('db: MAX_CIPHER_BYTES retained as the NOTE threshold (not removed)', () => {
+    expect(DB).toContain('MAX_CIPHER_BYTES');
+    expect(DB).toContain('SHARD NOTE');
+  });
+
+  it('uploads: splits the ciphertext into byte-range parts (split -b -d -a 3)', () => {
+    expect(UPLOADS).toContain(
+      'split -b "$PART_BYTES" -d -a 3 "$WORK/$ARCHIVE_BASE.tar.gz.age" "$WORK/$ARCHIVE_BASE.tar.gz.age.part-"',
+    );
+  });
+
+  it('db: splits the ciphertext into byte-range parts (split -b -d -a 3)', () => {
+    expect(DB).toContain('split -b "$PART_BYTES" -d -a 3 "$ENC" "$ENC.part-"');
+  });
+
+  it('both: local reassembly proof runs BEFORE any push', () => {
+    for (const [name, src] of [['uploads', UPLOADS], ['db', DB]] as const) {
+      const reassembly = src.indexOf('local reassembly proof');
+      const pushSection = src.indexOf('# --- 4) push');
+      const upPushSection = src.indexOf('push_verified()');
+      const firstPush = pushSection === -1 ? upPushSection : pushSection;
+      expect(firstPush).toBeGreaterThan(-1);
+      expect(reassembly).toBeGreaterThan(-1);
+      expect(reassembly).toBeLessThan(firstPush);
+    }
+  });
+
+  it('uploads: push/verify loop never decrypts a part (raw compare only)', () => {
+    expect(UPLOADS).toContain('cmp -s "$WORK/remote-verify.age" "$CMP_SRC"');
+    // per-part age decrypt is undefined — the PUSH LOOP region (from the part
+    // loop to the done-mark) must contain no age invocation at all; the
+    // header's documented RESTORE recipe is the only place age -d touches parts.
+    const loopStart = UPLOADS.indexOf('for PART in "${PARTS[@]}"');
+    const loopEnd = UPLOADS.indexOf('# --- 6) mark done');
+    expect(loopStart).toBeGreaterThan(-1);
+    expect(loopEnd).toBeGreaterThan(loopStart);
+    expect(UPLOADS.slice(loopStart, loopEnd)).not.toContain('age -d');
+  });
+
+  it('db: per-part push loop carries idempotent skip + recovery overwrite', () => {
+    expect(DB).toContain('SKIP part ${IDX}/${N_PARTS}');
+    expect(DB).toContain('RECOVERY OVERWRITE');
+    expect(DB).toContain("'{message: $msg, sha: $sha, content: $content}'");
+  });
+
+  it('db: per-dump ciphertext cache pins ONE ciphertext per dump (age is non-deterministic)', () => {
+    expect(DB).toContain('CACHED_ENC="$STATE_DIR/$BASE.age"');
+    expect(DB).toContain('REUSING cached ciphertext');
+    // cache persists only after the round-trip proof (atomic tmp+mv)
+    const rt = DB.indexOf('ROUNDTRIP OK');
+    const persist = DB.indexOf('cp "$ENC" "$ENC.cache.tmp"');
+    expect(rt).toBeGreaterThan(-1);
+    expect(persist).toBeGreaterThan(rt);
+  });
+
+  it('both: part naming is .part-NNN-of-MMM (zero-padded 3)', () => {
+    expect(UPLOADS).toContain('.part-${SUF}-of-${N_PARTS}');
+    expect(DB).toContain('.part-${SUF}-of-${N_PARTS}');
+  });
+
+  it('both: 999-part cap fails loud (split -a 3 ceiling)', () => {
+    expect(UPLOADS).toContain('-le 999');
+    expect(DB).toContain('-le 999');
+  });
+
+  it('both: OFFSITE_PART_BYTES override honored with a 4096 floor + integer guard', () => {
+    for (const src of [UPLOADS, DB]) {
+      expect(src).toContain('PART_BYTES="${OFFSITE_PART_BYTES:-$((64 * 1024 * 1024))}"');
+      expect(src).toContain('must be >= 4096');
+      expect(src).toContain('*[!0-9]*');
+    }
+  });
+
+  it('both: header carries the cat|age -d restore recipe', () => {
+    expect(UPLOADS).toMatch(/cat koralink-uploads-<stamp>\.tar\.gz\.age\.part-\*/);
+    expect(DB).toMatch(/cat koralink-prod-<date>\.sql\.gz\.age\.part-\*/);
+    expect(UPLOADS).toContain('| age -d -i');
+    expect(DB).toContain('| age -d -i');
+  });
+
+  it('db: digest-skip and state marks survive (pushed state written only by the final mark)', () => {
+    expect(DB).toContain('SKIP: $BASE already pushed (digest match)');
+    expect(DB).toContain("printf '%s  %s\\n' \"$LOCAL_SHA\" \"$BASE\" > \"$DIGEST_FILE\"");
+  });
+
+  it('uploads: manifest stays a single small blob (pushed after the parts)', () => {
+    const partsPush = UPLOADS.indexOf('for PART in "${PARTS[@]}"');
+    const manifestPush = UPLOADS.indexOf('push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age"');
+    expect(partsPush).toBeGreaterThan(-1);
+    expect(manifestPush).toBeGreaterThan(partsPush);
+  });
+
+  it('uploads: skip-push exit carries the part count (operator sees the sharded shape)', () => {
+    expect(UPLOADS).toContain('$N_PARTS part(s), remote push skipped');
+  });
+
+  it('uploads: fail-shard defined before first use (validation ordering)', () => {
+    const def = UPLOADS.indexOf('fail-shard() {');
+    const firstUse = UPLOADS.indexOf('fail-shard "OFFSITE_PART_BYTES');
+    expect(def).toBeGreaterThan(-1);
+    expect(firstUse).toBeGreaterThan(def);
+  });
+});
