@@ -51,12 +51,28 @@ export default function WeeklyTrendChart({ data }: WeeklyTrendChartProps) {
     [data],
   );
 
-  if (!labels.length) return null;
+  // P2-469 (run #270): an empty series used to `return null`, silently
+  // removing the whole "Last 7 days" card for a new/quiet partner (Reviewer B
+  // design lens: 5-UX-state violation — no empty state). The card shell now
+  // renders in every data state; the chart body carries an accessible name.
+  if (!labels.length) {
+    return (
+      <div className="rounded-xl border border-gray-200 bg-white p-5">
+        <h2 className="mb-4 text-sm font-semibold text-gray-900">{t('trendTitle')}</h2>
+        <p className="py-10 text-center text-sm text-gray-500">{t('trendEmpty')}</p>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-5">
       <h2 className="mb-4 text-sm font-semibold text-gray-900">{t('trendTitle')}</h2>
-      <div className="h-56 w-full" dir="ltr">
+      <div
+        className="h-56 w-full"
+        dir="ltr"
+        role="img"
+        aria-label={`${t('trendTitle')} — ${t('trendBooked')} / ${t('trendRevenue')}`}
+      >
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={labels} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />

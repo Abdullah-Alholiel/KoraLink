@@ -140,6 +140,19 @@
     "switchToEnglish": "English"
   },
   "partner": {
+      "dashboard2": {
+        "upcomingTitle": "Upcoming matches",
+        "upcomingEmpty": "No upcoming matches",
+        "trendTitle": "Last 7 days",
+        "trendBooked": "Booked slots",
+        "trendRevenue": "Revenue (SAR)",
+        "trendEmpty": "No bookings in the last 7 days",
+        "quickActions": "Quick actions",
+        "addPitch": "Add pitch",
+        "manageSchedules": "Manage schedules",
+        "venuesLabel": "Venues",
+        "pitchesLabel": "Pitches"
+      },
     "matches": {
       "title": "Matches",
       "subtitle": "Games booked on your pitches",
@@ -592,18 +605,6 @@
     "saved": "Saved",
     "failed": "Action failed",
     "loading": "Loading…"
-  },
-  "partner.dashboard2": {
-    "upcomingTitle": "Upcoming matches",
-    "upcomingEmpty": "No upcoming matches",
-    "trendTitle": "Last 7 days",
-    "trendBooked": "Booked slots",
-    "trendRevenue": "Revenue (SAR)",
-    "quickActions": "Quick actions",
-    "addPitch": "Add pitch",
-    "manageSchedules": "Manage schedules",
-    "venuesLabel": "Venues",
-    "pitchesLabel": "Pitches"
   },
   "venueForm": {
     "createTitle": "New venue",

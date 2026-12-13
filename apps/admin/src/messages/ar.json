@@ -140,6 +140,19 @@
     "switchToEnglish": "English"
   },
   "partner": {
+      "dashboard2": {
+        "upcomingTitle": "المباريات القادمة",
+        "upcomingEmpty": "لا توجد مباريات قادمة",
+        "trendTitle": "آخر ٧ أيام",
+        "trendBooked": "الحجوزات",
+        "trendRevenue": "الإيراد (ريال)",
+        "trendEmpty": "لا حجوزات في آخر ٧ أيام",
+        "quickActions": "إجراءات سريعة",
+        "addPitch": "إضافة ملعب",
+        "manageSchedules": "إدارة الجداول",
+        "venuesLabel": "المرافق",
+        "pitchesLabel": "الملاعب"
+      },
     "matches": {
       "title": "المباريات",
       "subtitle": "المباريات المحجوزة على ملاعبك",
@@ -592,18 +605,6 @@
     "saved": "تم الحفظ",
     "failed": "فشل الإجراء",
     "loading": "جارٍ التحميل…"
-  },
-  "partner.dashboard2": {
-    "upcomingTitle": "المباريات القادمة",
-    "upcomingEmpty": "لا توجد مباريات قادمة",
-    "trendTitle": "آخر ٧ أيام",
-    "trendBooked": "الحجوزات",
-    "trendRevenue": "الإيراد (ريال)",
-    "quickActions": "إجراءات سريعة",
-    "addPitch": "إضافة ملعب",
-    "manageSchedules": "إدارة الجداول",
-    "venuesLabel": "المرافق",
-    "pitchesLabel": "الملاعب"
   },
   "venueForm": {
     "createTitle": "مرفق جديد",
