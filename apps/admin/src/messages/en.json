@@ -29,7 +29,7 @@
     "loadErrorTitle": "Failed to load this data",
     "loadErrorHint": "Check your connection, then try again. The technical detail is shown above for support.",
     "pageErrorTitle": "This page hit an unexpected error",
-    "pageErrorHint": "The error has been reported. Try again, or open another section from the sidebar.",
+    "pageErrorHint": "Try again, or open another section from the sidebar.",
     "offlineBanner": "You're offline — live updates paused, showing last loaded data.",
     "dataLive": "Live",
     "dataStale": "Stale — reconnecting",
