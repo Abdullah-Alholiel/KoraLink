@@ -119,6 +119,45 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
     expect(arRaw).not.toContain('وأي رسوم منصة تُعلن قبل الدفع');
   });
 
+  // D-20261214-01: launch runs with NEXT_PUBLIC_POSTHOG_KEY empty (owner
+  // decision D-20261124-03) and initPostHog() is a no-op then — so the notice
+  // must say analytics are NOT active at launch, never that they run today.
+  it('analytics truth-at-launch: not active, disclosed before any switch-on (EN + AR)', () => {
+    const EN_OFF = 'Product analytics are not active at launch';
+    const AR_OFF = 'تحليلات الاستخدام غير مفعّلة عند الإطلاق';
+    for (const key of ['privacySharingBody1', 'privacyCookiesBody1'] as const) {
+      expect(en[key]).toContain(EN_OFF);
+      expect(en[key]).toContain('disclose it here before it is enabled');
+      expect(ar[key]).toContain(AR_OFF);
+      expect(ar[key]).toContain('قبل تفعيلها');
+      // Sentry crash reporting IS live and stays disclosed.
+      expect(en[key]).toMatch(/Sentry[ (,]+EU region/);
+      expect(ar[key]).toContain('Sentry');
+    }
+    // The old "analytics run today" phrasings are banned.
+    expect(en.privacySharingBody1).not.toContain('product analytics (PostHog, US cloud)');
+    expect(en.privacyCookiesBody1).not.toContain('product analytics run on PostHog (US cloud)');
+    expect(ar.privacySharingBody1).not.toContain('وتحليلات الاستخدام (PostHog، سحابة أمريكية)');
+    expect(ar.privacyCookiesBody1).not.toContain('وتُشغَّل تحليلات الاستخدام على PostHog');
+    // Kingdom-hosting truth survives the reword.
+    expect(en.privacySharingBody1).toContain('servers inside the Kingdom (Riyadh)');
+    expect(ar.privacySharingBody1).toContain('على خوادم داخل المملكة (الرياض)');
+    // Cookie/push-token content kept.
+    expect(en.privacyCookiesBody1).toContain('Push tokens are stored only after you enable notifications');
+    expect(ar.privacyCookiesBody1).toContain('رمز الإشعارات');
+  });
+
+  it('EN/AR full message catalogs keep equal leaf-key sets (D-20261214-01)', () => {
+    const leaves = (o: Record<string, unknown>, p = ''): string[] =>
+      Object.entries(o).flatMap(([k, v]) =>
+        v && typeof v === 'object' ? leaves(v as Record<string, unknown>, `${p}${k}.`) : [`${p}${k}`],
+      );
+    const enLeaves = leaves(JSON.parse(enRaw)).sort();
+    const arLeaves = leaves(JSON.parse(arRaw)).sort();
+    expect(enLeaves.length).toBe(arLeaves.length);
+    expect(enLeaves).toEqual(arLeaves);
+  });
+
   it('truth-fix kept the draft-pending-lawyer framing and EN/AR leaf parity', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(ar).sort());
     expect(en.draftBanner).toMatch(/Draft|pending lawyer/i);
