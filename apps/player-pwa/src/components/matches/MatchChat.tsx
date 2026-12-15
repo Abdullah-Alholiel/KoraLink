@@ -307,7 +307,10 @@ export default function MatchChat({
 
   const handleRetry = (msg: MatchMessage) => {
     if (msg.client_message_id) {
-      retryMessage(msg.client_message_id, msg.content);
+      // PR-Agent r2 (run #275): a failed PHOTO-ONLY message has empty content
+      // — the retry must carry attachment_path or the send trips the
+      // both-empty guard (400 / WS reject).
+      retryMessage(msg.client_message_id, msg.content, msg.attachment_path ?? undefined);
     }
   };
 

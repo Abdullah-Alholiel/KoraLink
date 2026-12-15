@@ -999,8 +999,10 @@ export function useMatchChat(
   });
 
   const retryMessage = useCallback(
-    (clientMessageId: string, content: string) => {
-      sendMessage.mutate({ content, clientMessageId });
+    // PR-Agent r2 (run #275): photo-only retries ride the same idempotent
+    // path with their attachment (upload already stored server-side).
+    (clientMessageId: string, content: string, attachmentPath?: string) => {
+      sendMessage.mutate({ content, clientMessageId, attachmentPath });
     },
     [sendMessage],
   );
