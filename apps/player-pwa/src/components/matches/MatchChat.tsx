@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, Fragment } from 'react';
-import { Loader2, MessageSquare, AlertTriangle, AlertCircle, X, Send, Wifi, WifiOff, MoreVertical, Clock, ArrowLeft, Maximize2 } from 'lucide-react';
+import { Loader2, MessageSquare, AlertTriangle, AlertCircle, X, Send, Wifi, WifiOff, MoreVertical, Clock, ArrowLeft, Maximize2, Image as ImageIcon } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useMatchChat } from '@/hooks/useMessages';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -11,7 +11,12 @@ import { uuid } from '@/lib/uuid';
 import { resolveDateLocale, formatCount, type AppLocale } from '@/lib/format';
 import { useNow } from '@/hooks/useNow';
 import { classifyError, errorKey, type ErrorKind } from '@/lib/error-classify';
+import { chatUrl } from '@/lib/media-url';
+import { fetcher } from '@/lib/fetcher';
 import ReportSheet from '@/components/matches/ReportSheet';
+
+/** Client-side mirror of the API's MAX_CHAT_BYTES (storage.service.ts). */
+const MAX_CLIENT_PHOTO_BYTES = 3 * 1024 * 1024;
 
 /**
  * P2-281 M-2 — the shared match-lobby chat surface.
@@ -129,6 +134,26 @@ export default function MatchChat({
   const isOnline = useOnlineStatus();
 
   const [input, setInput] = useState('');
+  // ── P1-3 media leg (run #275): chat photo upload ──
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  // Authored, localized upload-failure copy (photoTooLarge / photoSendFail) —
+  // kept separate from chatNoticeKind so a failed upload never locks the
+  // composer the way a chat-closed failure does.
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  // P1-3 media leg (run #275): immediate local preview for photo sends —
+  // keyed to the optimistic message's client_message_id so the blob: URL
+  // drops exactly when reconcile swaps in the authoritative message (which
+  // carries the managed /media/chat path). The effect revokes the URL when
+  // the preview is replaced or the component unmounts.
+  const [localPreview, setLocalPreview] = useState<{ url: string; clientMessageId: string } | null>(
+    null,
+  );
+  useEffect(() => {
+    return () => {
+      if (localPreview) URL.revokeObjectURL(localPreview.url);
+    };
+  }, [localPreview]);
   // P2-111 (run #81): why the last send failed — the classified ErrorKind,
   // rendered via errors.* (what happened + why + what to do next). A
   // transient failure clears when the user types again; a chat-closed
@@ -204,6 +229,48 @@ export default function MatchChat({
     if (!trimmed) return;
     sendMessage.mutate({ content: trimmed, clientMessageId: uuid() });
     setInput('');
+  };
+
+  // ── P1-3 media leg (run #275): pick → upload → send-with-path ──
+  // The upload returns a MANAGED path (/media/chat/...); the message send
+  // then references it (upload-then-reference, same contract as dispute
+  // evidence). The optimistic bubble shows the photo immediately via a
+  // blob: URL; the authoritative echo swaps in the managed path.
+  const handlePhotoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking the same file
+    if (!file) return;
+    if (file.size > MAX_CLIENT_PHOTO_BYTES) {
+      setPhotoNotice(t('chatSheet.photoTooLarge'));
+      return;
+    }
+    setPhotoNotice(null);
+    setIsUploadingPhoto(true);
+    let blobUrl: string | null = null;
+    try {
+      blobUrl = URL.createObjectURL(file);
+      const form = new FormData();
+      form.append('file', file);
+      const { path } = await fetcher<{ path: string; bytes: number }>(
+        `/media/chat?matchId=${encodeURIComponent(matchId)}`,
+        { method: 'POST', body: form },
+      );
+      const clientMessageId = uuid();
+      sendMessage.mutate({
+        content: input.trim(),
+        clientMessageId,
+        attachmentPath: path,
+      });
+      setInput('');
+      setLocalPreview({ url: blobUrl, clientMessageId });
+      blobUrl = null; // ownership transferred to state
+    } catch (err) {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      const status = (err as { status?: number }).status;
+      setPhotoNotice(t(status === 413 || status === 400 ? 'chatSheet.photoTooLarge' : 'chatSheet.photoSendFail'));
+    } finally {
+      setIsUploadingPhoto(false);
+    }
   };
 
   const handleRetry = (msg: MatchMessage) => {
@@ -353,6 +420,17 @@ export default function MatchChat({
 
               {group.messages.map((msg) => {
                 const isMine = msg.user_id === currentUserId;
+                // P1-3 media leg (run #275): resolve the photo URL — managed
+                // path via chatUrl (null on a foreign path → fallback copy);
+                // the optimistic preview uses its own blob: URL, keyed to
+                // the client id so it drops when the echo reconciles.
+                const isLocal = msg.id.startsWith('local-') || msg.id.startsWith('queued-');
+                const photoUrl =
+                  isLocal &&
+                  localPreview !== null &&
+                  localPreview.clientMessageId === msg.client_message_id
+                    ? localPreview.url
+                    : chatUrl(msg.attachment_path);
                 // PR-Agent run-#196 r2 MINOR: localized fallback for unnamed
                 // senders (chatSheet.typingPlayer = "Player"/"لاعب") — the
                 // avatar initial derives from it too ('P' / 'ل').
@@ -417,6 +495,20 @@ export default function MatchChat({
                         <p className="text-[10px] font-semibold text-brand-green mb-0.5">
                           {msg.user?.full_name ?? msg.user?.handle ?? senderFallback}
                         </p>
+                      )}
+                      {/* P1-3 media leg (run #275): photo bubble — the image
+                          rides the auth-gated media route with the session
+                          cookie (same as the dispute-evidence grid); caption
+                          renders only when the sender typed text. */}
+                      {photoUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element -- auth-gated cross-origin API media path (cookie auth; next/image optimizer cannot send the member cookie — ReportDisputeSheet precedent)
+                        <img
+                          src={photoUrl}
+                          alt={msg.content?.trim() || t('chatSheet.photoAlt')}
+                          className="mb-1.5 max-h-64 w-auto max-w-full rounded-xl"
+                          loading="lazy"
+                          decoding="async"
+                        />
                       )}
                       <p className={`text-sm leading-relaxed ${isMine ? 'text-white' : 'text-gray-700'}`}>
                         {msg.content}
@@ -497,7 +589,7 @@ export default function MatchChat({
         )}
 
         {/* P2-111 (run #81): send-failure notice — what happened + what to do
-            next, localized from the API's stable code. role=status so assistive
+            next, localized from the stable API code. role=status so assistive
             tech announces it without stealing focus. */}
         {chatNoticeKind && (
           <div
@@ -505,6 +597,18 @@ export default function MatchChat({
             className="px-4 py-2 text-xs bg-brand-red/10 text-brand-red flex-shrink-0"
           >
             {t(errorKey(chatNoticeKind))}
+          </div>
+        )}
+
+        {/* P1-3 media leg (run #275): photo upload failure — authored copy
+            (too large / couldn't send). Transient: picking a new photo or
+            typing clears it (input onChange below). */}
+        {photoNotice && (
+          <div
+            role="status"
+            className="px-4 py-2 text-xs bg-brand-red/10 text-brand-red flex-shrink-0"
+          >
+            {photoNotice}
           </div>
         )}
 
@@ -533,6 +637,34 @@ export default function MatchChat({
 
         {/* Input row */}
         <div className="flex items-center gap-2 px-4 py-3 pb-safe border-t border-gray-100 flex-shrink-0 bg-white">
+          {/* P1-3 media leg (run #275): photo picker — opens the device
+              gallery/camera chooser. Hidden while the chat is closed-locked;
+              the button shows an uploading spinner instead of disabling the
+              composer. */}
+          {!chatClosedLocked && (
+            <>
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => void handlePhotoPick(e)}
+              />
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={isUploadingPhoto}
+                className="w-10 h-10 min-h-hit min-w-hit rounded-full flex items-center justify-center flex-shrink-0 transition-all active:scale-95 bg-gray-100 text-gray-500 disabled:opacity-60"
+                aria-label={t('chatSheet.sendPhoto')}
+              >
+                {isUploadingPhoto ? (
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                ) : (
+                  <ImageIcon className="w-5 h-5" strokeWidth={1.5} />
+                )}
+              </button>
+            </>
+          )}
           <div className="flex-1 flex items-center gap-2 bg-gray-50 rounded-full px-4 py-2.5 border border-gray-100 focus-within:border-brand-green focus-within:bg-white transition-colors">
             <MessageSquare className="w-4 h-4 text-gray-400 flex-shrink-0" strokeWidth={1.5} />
             <input
@@ -545,6 +677,8 @@ export default function MatchChat({
                 // P2-111: a new attempt clears a transient failure notice
                 // (a chat-closed notice is permanent — see chatClosedLocked).
                 setChatNoticeKind((prev) => (prev === 'chatClosed' ? prev : null));
+                // P1-3 media leg: typing clears the photo-upload notice too.
+                setPhotoNotice(null);
                 // P2-99: typing ping — throttled to 1 emit / 3s inside the hook.
                 if (e.target.value) emitTyping();
               }}

@@ -19,6 +19,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { match_players, match_messages, match_waitlist, users } from '../../database/schema';
 import { isChatClosed, CHAT_CLOSED_ERROR_CODE } from '../matches/chat-status.predicate';
+import { CHAT_PATH_RE } from '../../common/storage/storage.service';
 import { ConversationsService } from '../conversations/conversations.service';
 import { ActivitiesService } from '../activities/activities.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -54,6 +55,27 @@ function normalizeClientMessageId(v: unknown): string | null {
   }
   const trimmed = v.trim();
   return trimmed || null;
+}
+
+/**
+ * P1-3 media leg (run #275): normalize the optional attachmentPath socket
+ * field — absent/null → undefined, string → trimmed (empty → undefined),
+ * anything else → WsException. The MANAGED-path shape itself is enforced
+ * against CHAT_PATH_RE here (REST enforces the same pin via the DTO), so a
+ * foreign/other-surface path is rejected before the rate limiter spends a
+ * token on it.
+ */
+function normalizeAttachmentPath(v: unknown): string | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'string') {
+    throw new WsException('attachmentPath must be a string.');
+  }
+  const trimmed = v.trim();
+  if (!trimmed) return undefined;
+  if (!CHAT_PATH_RE.test(trimmed)) {
+    throw new WsException('attachmentPath must be a managed /media/chat/ path.');
+  }
+  return trimmed;
 }
 
 /**
@@ -484,7 +506,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
 
   @SubscribeMessage('send-message')
   async handleMessage(
-    @MessageBody() data: { matchId: string; content: string; clientMessageId?: string },
+    @MessageBody() data: { matchId: string; content: string; clientMessageId?: string; attachmentPath?: string },
     @ConnectedSocket() client: AuthenticatedSocket,
   ): Promise<void> {
     if (!client.userId) throw new WsException('Unauthenticated');
@@ -494,9 +516,19 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
     if (!isUuidShape(data.matchId)) throw new WsException('Invalid id format.');
     // P1-48 (run #57): mid-session moderation gate (see requireActiveUser).
     await this.requireActiveUser(client.userId);
-    if (!data.content?.trim()) throw new WsException('Message cannot be empty.');
 
-    const content = data.content.trim();
+    // ── P1-3 media leg (run #275): WS payload parity with the REST DTO ──
+    // A hostile socket payload can carry numbers/objects in ANY field; every
+    // field is shape-checked before use (normalizeClientMessageId precedent).
+    const attachmentPath = normalizeAttachmentPath(data.attachmentPath);
+    const hasContent = typeof data.content === 'string' && data.content.trim().length > 0;
+    if (!hasContent && !attachmentPath) {
+      throw new WsException('Message cannot be empty.');
+    }
+    // Oversized TEXT still rejects on a photo+caption pair — the cap is per
+    // the text field, matching the REST DTO's @MaxLength(2000).
+    const content = hasContent ? data.content.trim() : '';
+
     const clientMessageId = normalizeClientMessageId(data.clientMessageId);
     // Cap before the DB: an oversized id would surface a raw Postgres
     // 'value too long' error, leaking column internals to the client.
@@ -510,7 +542,6 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
     if (content.length > WS_MESSAGE_MAX_LENGTH) {
       throw new WsException(`Message is too long (max ${WS_MESSAGE_MAX_LENGTH} characters).`);
     }
-
     // P2-172 reconcile pre-read (run #148, PR-Agent review follow-up on the
     // P2-220-twin): checked BEFORE the rate limiter so a retried send whose
     // clientMessageId was already accepted returns the ORIGINAL row even if
@@ -624,6 +655,7 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
           user_id: userId,
           content,
           client_message_id: clientMessageId,
+          attachment_path: attachmentPath ?? null,
         })
         .onConflictDoNothing()
         .returning();
@@ -705,9 +737,13 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
         // Web push for users with no live socket at all (PWA closed).
         const offline = absent.filter((uid) => !this.realtime.isUserOnline(uid));
         if (offline.length > 0) {
+          // P1-3 media leg: a photo-only message has no text to preview —
+          // a locale-neutral emoji stands in (push bodies otherwise carry
+          // the sender's own words, so there is no single locale to honor).
+          const preview = hasContent ? content.slice(0, 80) : '📸';
           await this.notificationsService.sendPushToUsers(offline, {
             title: `${user.full_name ?? 'KoraLink'}`,
-            body: `${data.content.trim().slice(0, 80)} · ${matchRow[0]?.title ?? ''}`,
+            body: `${preview} · ${matchRow[0]?.title ?? ''}`,
             data: { type: 'match-chat', matchId: data.matchId },
           });
         }

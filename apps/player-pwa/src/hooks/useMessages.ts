@@ -37,6 +37,12 @@ export interface QueuedChatMessage {
   clientMessageId: string;
   queuedAt: string;
   /**
+   * P1-3 media leg (run #275): a parked photo message replays WITH its
+   * managed attachment path — the object is already stored server-side
+   * (upload happened before the send), so the replay send references it.
+   */
+  attachmentPath?: string | null;
+  /**
    * P2-226: set when the server PERMANENTLY rejected the send (4xx except
    * 401/408/429/5xx — 401 is recoverable via re-auth). A retired entry is
    * never re-POSTed by the flusher; it stays queued so the open sheet can
@@ -234,6 +240,7 @@ export async function flushOfflineQueue(): Promise<void> {
             body: JSON.stringify({
               content: entry.content,
               clientMessageId: entry.clientMessageId,
+              attachmentPath: entry.attachmentPath ?? undefined,
             }),
           },
         );
@@ -334,6 +341,11 @@ export interface MatchMessage {
   };
   /** Client-generated idempotency key (present on optimistic + echoed messages). */
   client_message_id?: string | null;
+  /**
+   * P1-3 media leg (run #275): managed chat-photo path for photo messages
+   * (`/media/chat/<matchId>/<sha256>.<ext>`), null/absent for text-only.
+   */
+  attachment_path?: string | null;
   /** Local-only delivery status. Absent on authoritative server messages. */
   status?: MessageStatus;
 }
@@ -843,25 +855,25 @@ export function useMatchChat(
   const sendMessage = useMutation<
     MatchMessage | undefined,
     Error,
-    { content: string; clientMessageId: string }
+    { content: string; clientMessageId: string; attachmentPath?: string }
   >({
-    mutationFn: async ({ content, clientMessageId }) => {
+    mutationFn: async ({ content, clientMessageId, attachmentPath }) => {
       // P2-172: an offline send never reaches the wire — the onError branch
       // parks it in the persisted queue; flushOfflineQueue replays it with
       // the SAME clientMessageId on reconnect (server dedupes replays).
       if (!isNetworkOnline()) throw new OfflineSendSignal();
       if (rt.isConnected()) {
-        rt.emit('send-message', { matchId, content, clientMessageId });
+        rt.emit('send-message', { matchId, content, clientMessageId, attachmentPath });
         // Authoritative message arrives via the `new-message` echo.
         return undefined;
       }
       // REST fallback when the socket is not connected.
       return fetcher<MatchMessage>(`/matches/${matchId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ content, clientMessageId }),
+        body: JSON.stringify({ content, clientMessageId, attachmentPath }),
       });
     },
-    onMutate: ({ content, clientMessageId }) => {
+    onMutate: ({ content, clientMessageId, attachmentPath }) => {
       // P2-196: composing a message means the user has seen the backfilled
       // window — clear the "new while you were away" marker.
       setMissedMarker(null);
@@ -878,6 +890,7 @@ export function useMatchChat(
           avatar_url: currentUser?.avatarUrl ?? '',
         },
         client_message_id: clientMessageId,
+        attachment_path: attachmentPath ?? null,
         status: 'sending',
       };
 
@@ -915,7 +928,7 @@ export function useMatchChat(
         reconcile(data);
       }
     },
-    onError: (err, { content, clientMessageId }) => {
+    onError: (err, { content, clientMessageId, attachmentPath }) => {
       // P2-172: offline send — park the message in the persisted queue and
       // keep the bubble in a `queued` state (no failure UX, no error copy).
       // The flusher replays it with the SAME clientMessageId on reconnect.
@@ -944,6 +957,7 @@ export function useMatchChat(
           matchId: matchId ?? '',
           content: content,
           clientMessageId: clientMessageId,
+          attachmentPath: attachmentPath ?? null,
           queuedAt: new Date().toISOString(),
           // Owner binding (PR-Agent #149): entries replay only under the
           // authoring session — never under a different account.
@@ -1030,6 +1044,9 @@ export function useMatchChat(
             avatar_url: currentUser?.avatarUrl ?? null,
           },
           client_message_id: q.clientMessageId,
+          // P1-3 media leg: parked photo messages render their photo while
+          // queued (the object is already stored server-side).
+          attachment_path: q.attachmentPath ?? null,
           status: (q.retiredAt ? 'failed' : 'queued') as 'failed' | 'queued',
         }))
     : [];

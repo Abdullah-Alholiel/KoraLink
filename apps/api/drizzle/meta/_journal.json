@@ -470,6 +470,13 @@
       "when": 1796838000000,
       "tag": "0065_calendar_feed_token",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796838001000,
+      "tag": "0066_chat_message_attachment",
+      "breakpoints": true
     }
   ]
 }
