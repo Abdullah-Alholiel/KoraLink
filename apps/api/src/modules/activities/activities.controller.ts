@@ -9,6 +9,7 @@ import { ActivitiesService } from './activities.service';
 import { JwtCookieAuthGuard } from '../../common/guards/jwt-cookie-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { MarkReadDto } from './dto/mark-read.dto';
+import { parseIntParam } from '../../common/utils/parse-int-param';
 
 @ApiTags('feed')
 @ApiCookieAuth('access_token')
@@ -27,8 +28,8 @@ export class ActivitiesController {
   ) {
     return this.activitiesService.getFeed(
       user.sub,
-      page ? parseInt(page, 10) : 1,
-      perPage ? parseInt(perPage, 10) : 20,
+      parseIntParam(page, 1),
+      parseIntParam(perPage, 20),
     );
   }
 
@@ -50,8 +51,8 @@ export class ActivitiesController {
     }
     return this.activitiesService.getNotifications(
       user.sub,
-      page ? parseInt(page, 10) : 1,
-      perPage ? parseInt(perPage, 10) : 20,
+      parseIntParam(page, 1),
+      parseIntParam(perPage, 20),
       verbFilter,
     );
   }

@@ -23,6 +23,7 @@ import { ParseUuidShapePipe } from '../../common/validation/id-shape';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { ListConversationsQueryDto } from './dto/list-conversations-query.dto';
+import { parseIntParam } from '../../common/utils/parse-int-param';
 
 @ApiTags('conversations')
 @ApiCookieAuth('access_token')
@@ -70,8 +71,8 @@ export class ConversationsController {
     return this.conversationsService.listMessages(
       user.sub,
       id,
-      page ? parseInt(page, 10) : 1,
-      perPage ? parseInt(perPage, 10) : 30,
+      parseIntParam(page, 1),
+      parseIntParam(perPage, 30),
     );
   }
 
