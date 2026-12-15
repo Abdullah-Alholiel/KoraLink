@@ -6,18 +6,17 @@
  * `LIMIT NaN` reaches PostgreSQL → SQL syntax error → HTTP 500. Junk
  * query params must fall back to the default, not 500.
  *
- * Asymmetric shape (the users.controller.ts:96-97 house pattern):
- * - ABSENT param → `undefined` → caller keeps its own default. Keeping the
- *   caller-side default means each endpoint's own documented default
- *   (20/20/30) survives in the diff; a shared DEFAULT would change the
- *   wire contract if an endpoint's default ever changes.
+ * Shape (matches the users.controller.ts:96-97 house pattern):
+ * - ABSENT param → the provided fallback (each call site names its own
+ *   documented default — 20/20/30 — so the wire contract stays visible
+ *   in the diff).
  * - PRESENT junk → the provided fallback → clean 200 with defaults.
  * - VALID number → the number (fractional values truncate; "0" stays 0
  *   and is clamped by the service `Math.max(1, …)` as today).
  *
  * @example
- *   page: parseIntParam(page) ?? 1,
- *   perPage: parseIntParam(perPage) ?? 20,
+ *   page: parseIntParam(page, 1),
+ *   perPage: parseIntParam(perPage, 20),
  */
 export function parseIntParam(
   raw: string | undefined,
