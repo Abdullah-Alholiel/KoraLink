@@ -3008,6 +3008,16 @@ export class MatchesService {
     if (attachmentPath && !CHAT_PATH_RE.test(attachmentPath)) {
       throw new BadRequestException('attachmentPath must be a managed /media/chat/ path.');
     }
+    // PR-Agent r1 (run #275): the path must name THIS match. A member of two
+    // matches could otherwise attach match B's photo to a match A message;
+    // match A members not in match B would then see a uniform 404 forever,
+    // and any future purge of match B's objects would break match A history.
+    if (
+      attachmentPath &&
+      attachmentPath.split('/')[3].toLowerCase() !== matchId.toLowerCase()
+    ) {
+      throw new BadRequestException('attachmentPath does not belong to this match.');
+    }
 
     const clientMessageIdValue = clientMessageId?.trim() || null;
 

@@ -521,6 +521,14 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
     // A hostile socket payload can carry numbers/objects in ANY field; every
     // field is shape-checked before use (normalizeClientMessageId precedent).
     const attachmentPath = normalizeAttachmentPath(data.attachmentPath);
+    // PR-Agent r1 (run #275): the path must name THIS match — REST sendMessage
+    // enforces the same comparison (matches.service.ts).
+    if (
+      attachmentPath &&
+      attachmentPath.split('/')[3].toLowerCase() !== data.matchId.toLowerCase()
+    ) {
+      throw new WsException('attachmentPath does not belong to this match.');
+    }
     const hasContent = typeof data.content === 'string' && data.content.trim().length > 0;
     if (!hasContent && !attachmentPath) {
       throw new WsException('Message cannot be empty.');

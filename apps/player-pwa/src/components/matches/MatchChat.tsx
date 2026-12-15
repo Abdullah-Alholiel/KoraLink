@@ -144,16 +144,38 @@ export default function MatchChat({
   // P1-3 media leg (run #275): immediate local preview for photo sends —
   // keyed to the optimistic message's client_message_id so the blob: URL
   // drops exactly when reconcile swaps in the authoritative message (which
-  // carries the managed /media/chat path). The effect revokes the URL when
-  // the preview is replaced or the component unmounts.
+  // carries the managed /media/chat path).
   const [localPreview, setLocalPreview] = useState<{ url: string; clientMessageId: string } | null>(
     null,
   );
+  // PR-Agent r1 MINOR (run #275): revoke the blob the moment the optimistic
+  // message reconciles (id no longer local/queued) — not on the NEXT pick or
+  // unmount — so a long-lived chat session doesn't retain image bytes for
+  // every photo ever sent. The unmount cleanup below covers the still-local
+  // case.
+  const localPreviewRef = useRef(localPreview);
+  localPreviewRef.current = localPreview;
+  useEffect(() => {
+    if (!localPreview) return;
+    const stillLocal = messages.some(
+      (m) =>
+        m.client_message_id === localPreview.clientMessageId &&
+        (m.id.startsWith('local-') || m.id.startsWith('queued-')),
+    );
+    if (!stillLocal) {
+      URL.revokeObjectURL(localPreview.url);
+      setLocalPreview(null);
+    }
+    // Keyed on the client id only: messages changes drive it, the guard reads
+    // the freshest state via the closure over this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- revocation effect, reads `messages` intentionally
+  }, [localPreview?.clientMessageId, messages]);
+  // Unmount: revoke whatever preview is still held (never replaced).
   useEffect(() => {
     return () => {
-      if (localPreview) URL.revokeObjectURL(localPreview.url);
+      if (localPreviewRef.current) URL.revokeObjectURL(localPreviewRef.current.url);
     };
-  }, [localPreview]);
+  }, []);
   // P2-111 (run #81): why the last send failed — the classified ErrorKind,
   // rendered via errors.* (what happened + why + what to do next). A
   // transient failure clears when the user types again; a chat-closed
@@ -266,8 +288,18 @@ export default function MatchChat({
       blobUrl = null; // ownership transferred to state
     } catch (err) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
+      // PR-Agent r1 MINOR (run #275): map the API's authored 400s honestly —
+      // an unsupported-type rejection (e.g. a GIF renamed .jpg) must not read
+      // as "too large". FetchError carries the API message + status.
       const status = (err as { status?: number }).status;
-      setPhotoNotice(t(status === 413 || status === 400 ? 'chatSheet.photoTooLarge' : 'chatSheet.photoSendFail'));
+      const msg = err instanceof Error ? err.message : '';
+      if (status === 413 || msg.includes('3 MB')) {
+        setPhotoNotice(t('chatSheet.photoTooLarge'));
+      } else if (msg.includes('JPEG, PNG or WebP')) {
+        setPhotoNotice(t('chatSheet.photoUnsupported'));
+      } else {
+        setPhotoNotice(t('chatSheet.photoSendFail'));
+      }
     } finally {
       setIsUploadingPhoto(false);
     }

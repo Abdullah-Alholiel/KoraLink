@@ -404,15 +404,15 @@ describe('MatchesService.sendMessage attachment contract (run #275)', () => {
     expect(insertedValues).toHaveLength(0);
   });
 
-  it('the OTHER match id in an attachment path is a DTO-shaped value the service accepts but never validates cross-match (upload already proved membership)', async () => {
-    // Documenting the boundary: membership is proven at UPLOAD time on the
-    // match the path names; the send path shape-checks the path but does not
-    // re-parse the match id out of it. (Cross-match leakage is structurally
-    // impossible: the upload minted the path under THIS match's membership,
-    // and serve re-checks membership against the path's match id.)
+  it('foreign attachment path (other match id) → 400 before any tx (PR-Agent r1, run #275)', async () => {
+    // The path must name THIS match: a member of two matches could otherwise
+    // attach match B's photo to a match A message; match A members not in
+    // match B would get a uniform 404 on serve forever.
     const { db, insertedValues } = makeSendHarness({ member: true });
     const svc = makeSvc(db);
-    await svc.sendMessage(USER, MATCH, 'x', undefined, `/media/chat/${OTHER_MATCH}/${SHA}.jpg`);
-    expect(insertedValues[0].attachment_path).toBe(`/media/chat/${OTHER_MATCH}/${SHA}.jpg`);
+    await expect(
+      svc.sendMessage(USER, MATCH, 'x', undefined, `/media/chat/${OTHER_MATCH}/${SHA}.jpg`),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(insertedValues).toHaveLength(0);
   });
 });
