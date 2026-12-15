@@ -115,6 +115,9 @@ re-issue, a consent banner, or a fresh PDPL consent basis?
 qualifier, or change the copy now, and define the pre-launch gate for enabling
 analytics.
 
+- If analytics are enabled later, the US-transfer basis for PostHog (US cloud) must be
+  settled first, before the key is set — see Q6 for the transfer-mechanism question.
+
 ---
 
 ## Q6 — Transfer safeguards for the processors outside the Kingdom 🟠 needed before launch
@@ -214,6 +217,28 @@ for launch, or should the sentence change before launch?
 **What we will do with the answer.** Put the approved EN + AR sentences into the
 app's legal message files, re-run `scripts/build-lawyer-package.py`, and ship the
 wording with the live-key cutover.
+
+---
+
+## Q10 — Free invite beta clause 🟡 short after launch
+
+**Facts.** The service starts as a **free, invite-only beta**. During the beta,
+players do not pay through the app: venues are **paid offline** (directly, outside the
+platform). The service is still being built and may change or break, and beta data
+(accounts, matches, messages, balances) **may be reset** before general availability.
+The current terms do not contain a beta-specific clause.
+
+**Question.** Please review (or draft) a short free-beta clause for the terms covering:
+(1) venues are paid offline during the free invite beta, and the platform is not a
+party to that payment; (2) no warranty — the service is provided "as is" during the
+beta; (3) beta data may be reset. Is such a clause enforceable as written under Saudi
+law, does the no-warranty part need any carve-outs, and does a data reset need prior
+notice to users (and interact with the retention and erasure statements in the
+privacy notice)?
+
+**What we will do with the answer.** Put the approved EN + AR clause into the app's
+legal message files, re-run `scripts/build-lawyer-package.py`, and ship it before the
+invite beta opens (or record why the existing terms suffice).
 
 ---
 
