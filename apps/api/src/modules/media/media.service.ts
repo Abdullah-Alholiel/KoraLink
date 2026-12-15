@@ -12,6 +12,8 @@ import {
   MAX_AVATAR_BYTES,
   MAX_DISPUTE_BYTES,
   MAX_DISPUTE_UPLOAD_OBJECTS,
+  MAX_CHAT_BYTES,
+  MAX_CHAT_UPLOAD_OBJECTS,
 } from '../../common/storage/storage.service';
 
 type DB = PostgresJsDatabase<typeof schema>;
@@ -458,6 +460,84 @@ export class MediaService {
       .where(and(eq(match_players.match_id, matchId), eq(match_players.user_id, userId)))
       .limit(1);
     return !!row;
+  }
+
+  // ── Match-chat photos (P1-3 media leg, run #275) ─────────────────────────
+
+  /**
+   * Store one match-chat image. Authorization mirrors the lobby itself: the
+   * caller must be a roster member of the match (Admins are NOT exempt —
+   * unlike disputes there is no admin workflow over lobby chat; a non-member
+   * admin gets 403 like anyone else). The returned managed path is then
+   * referenced by the client's message send (`attachmentPath`); the message
+   * row is the source of truth for which object belongs to which message
+   * (same upload-then-reference contract as dispute evidence).
+   * Error mapping mirrors uploadVenueImage/uploadAvatar/uploadDisputeAttachment.
+   */
+  async uploadChatImage(
+    actorId: string,
+    matchId: string,
+    file: { buffer: Buffer; size: number; mimetype?: string },
+  ): Promise<{ path: string; bytes: number }> {
+    if (!file || !file.buffer || !file.buffer.length) {
+      throw new BadRequestException('No file uploaded (multipart field "file").');
+    }
+    if (file.size > MAX_CHAT_BYTES) {
+      throw new BadRequestException('Photo exceeds the 3 MB limit.');
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matchId)) {
+      throw new BadRequestException('matchId must be a valid match id.');
+    }
+    if (!(await this.isRosterMember(actorId, matchId))) {
+      throw new ForbiddenException('Only match participants can send chat photos.');
+    }
+
+    let stored: { path: string; bytes: number; mime: string };
+    try {
+      stored = await this.storage.putChatImage(matchId, file.buffer, file.mimetype);
+    } catch (err) {
+      if (err instanceof StorageNotConfiguredError) {
+        throw new ServiceUnavailableException('Chat photo storage is not configured.');
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('unsupported image type')) {
+        throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+      }
+      if (msg.includes('too large')) {
+        throw new BadRequestException('Photo exceeds the 3 MB limit.');
+      }
+      if (msg.includes('chat upload cap reached')) {
+        // Abuse-cost ceiling — stable code so the PWA renders authored copy.
+        throw new ConflictException({
+          message: `This match's chat already holds the maximum of ${MAX_CHAT_UPLOAD_OBJECTS} photos.`,
+          code: 'CHAT_UPLOAD_CAP',
+        });
+      }
+      Sentry.captureException(err, { tags: { scope: 'media.chatUpload' } });
+      throw new InternalServerErrorException('Image storage is unavailable — try again shortly.');
+    }
+    return { path: stored.path, bytes: stored.bytes };
+  }
+
+  /**
+   * PR-Agent r7 precedent (run #244): member-scoped read — the caller must be
+   * a roster member of the match the image belongs to. Returns null on ANY
+   * denial (foreign caller, unknown key) so the route renders a uniform 404
+   * that never reveals whether the object exists.
+   */
+  async serveChatImageForActor(
+    actorId: string,
+    key: string,
+  ): Promise<{ body: Buffer; contentType: string } | null> {
+    const s3key = key.startsWith('chat/') ? key : `chat/${key}`;
+    const path = `/media/${s3key}`;
+    if (!this.storage.isManagedChatPath(path)) return null;
+    // /media/chat/<uuid>/<sha256>.<ext> → split ['','media','chat',<uuid>,…] → [3].
+    // (The run #244 live-E2E catch: index [2] reads the literal 'chat' segment.)
+    const matchId = path.split('/')[3];
+    if (!(await this.isRosterMember(actorId, matchId))) return null;
+    const img = await this.storage.getChatImage(path);
+    return img ? { body: img.body, contentType: img.contentType } : null;
   }
 
   /** Current avatar_url of a user, or null when missing/unset; null-null = no user. */

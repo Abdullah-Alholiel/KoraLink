@@ -15,7 +15,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { disputes, matches, match_messages, match_players, match_votes, match_waitlist, pitch_slots, pitches, transactions, users } from '../../database/schema';
 import { escapeLikePattern } from '../../common/utils/escape-like';
-import { DISPUTE_PATH_RE, MAX_DISPUTE_ATTACHMENTS } from '../../common/storage/storage.service';
+import { DISPUTE_PATH_RE, MAX_DISPUTE_ATTACHMENTS, CHAT_PATH_RE } from '../../common/storage/storage.service';
 
 /** One entry of the disputes.evidence jsonb array (run #244 adds `paths` for action='attach'). */
 type DisputeEvidenceEntry = { action: string; reason?: string; paths?: string[]; at: string };
@@ -2995,10 +2995,28 @@ export class MatchesService {
     matchId: string,
     content: string,
     clientMessageId?: string,
+    attachmentPath?: string,
   ) {
     const trimmed = content?.trim();
-    if (!trimmed) {
+    // A photo-only message (no text) is valid — empty content only rejects
+    // when there is no attachment either. The WS path shares this guard.
+    if (!trimmed && !attachmentPath) {
       throw new BadRequestException('Message cannot be empty.');
+    }
+    // Defense-in-depth beside the DTO pin: a foreign/other-surface path can
+    // never reach the INSERT even if a future caller skips validation.
+    if (attachmentPath && !CHAT_PATH_RE.test(attachmentPath)) {
+      throw new BadRequestException('attachmentPath must be a managed /media/chat/ path.');
+    }
+    // PR-Agent r1 (run #275): the path must name THIS match. A member of two
+    // matches could otherwise attach match B's photo to a match A message;
+    // match A members not in match B would then see a uniform 404 forever,
+    // and any future purge of match B's objects would break match A history.
+    if (
+      attachmentPath &&
+      attachmentPath.split('/')[3].toLowerCase() !== matchId.toLowerCase()
+    ) {
+      throw new BadRequestException('attachmentPath does not belong to this match.');
     }
 
     const clientMessageIdValue = clientMessageId?.trim() || null;
@@ -3084,6 +3102,7 @@ export class MatchesService {
           user_id: userId,
           content: trimmed,
           client_message_id: clientMessageIdValue,
+          attachment_path: attachmentPath ?? null,
         })
         .onConflictDoNothing()
         .returning();

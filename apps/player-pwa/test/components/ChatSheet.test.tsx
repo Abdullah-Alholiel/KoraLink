@@ -319,7 +319,10 @@ describe('ChatSheet', () => {
     fireEvent.click(retryButton);
 
     expect(retryMessage).toHaveBeenCalledTimes(1);
-    expect(retryMessage).toHaveBeenCalledWith('abc', 'stuck message');
+    // PR-Agent r2 (run #275): retry carries attachment_path — text-only
+    // retries pass undefined (photo-only retries pass the managed path so a
+    // retry never trips the both-empty guard).
+    expect(retryMessage).toHaveBeenCalledWith('abc', 'stuck message', undefined);
   });
 
   it('CS-9: received messages carry a report button; own messages do NOT (P1-31 parity)', () => {

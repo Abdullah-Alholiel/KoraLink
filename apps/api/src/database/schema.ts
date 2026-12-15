@@ -617,6 +617,14 @@ export const match_messages = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     content: text('content').notNull(),
+    /**
+     * P1-3 media leg (run #275): optional managed chat-photo path
+     * (`/media/chat/<matchId>/<sha256>.<ext>` — content-addressed, written
+     * exclusively by the API media service). Null for text-only messages.
+     * Validated against the managed-path shape on EVERY send (SendMessageDto
+     * + MediaService upload + the storage-level pin can never drift).
+     */
+    attachment_path: varchar('attachment_path', { length: 255 }),
     client_message_id: varchar('client_message_id', { length: 36 }),
     created_at: timestamp('created_at', { withTimezone: true })
       .notNull()

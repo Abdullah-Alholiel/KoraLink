@@ -16,7 +16,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtCookieAuthGuard } from '../../common/guards/jwt-cookie-auth.guard';
-import { MAX_DISPUTE_BYTES, MAX_UPLOAD_BYTES } from '../../common/storage/storage.service';
+import { MAX_DISPUTE_BYTES, MAX_UPLOAD_BYTES, MAX_CHAT_BYTES } from '../../common/storage/storage.service';
 import { MediaService } from './media.service';
 
 /** PR-Agent r3 MINOR (run #170): a malformed venueId must 400, not reach a Drizzle eq() (PG cast error = 500). */
@@ -197,6 +197,73 @@ export class MediaController {
       throw new BadRequestException('Bad upload id.');
     }
     return this.media.deleteDisputeUpload(user.sub, user.role, disputeId, uploadId);
+  }
+
+  // ── Match-chat photos (P1-3 media leg, run #275) ──────────────────────────
+
+  /**
+   * POST /media/chat?matchId=… — upload one chat photo (auth; roster-member
+   * of the match ONLY — no admin exemption, lobby rule; ≤3MB jpeg/png/webp
+   * by magic bytes; 10/min). Returns the managed path the client then sends
+   * in the message payload (`attachmentPath`) over WS or REST.
+   */
+  @Post('chat')
+  @UseGuards(JwtCookieAuthGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_CHAT_BYTES, files: 1 } }))
+  uploadChatImage(
+    @CurrentUser() user: { sub: string },
+    @UploadedFile() file: Express.Multer['File'] | undefined,
+    @Query('matchId') matchId: string,
+  ) {
+    if (!matchId || !UUID_RE.test(matchId)) {
+      throw new BadRequestException('matchId must be a valid match id.');
+    }
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('No file uploaded (multipart field "file").');
+    }
+    return this.media.uploadChatImage(user.sub, matchId, {
+      buffer: file.buffer,
+      size: file.size,
+      mimetype: file.mimetype,
+    });
+  }
+
+  /**
+   * GET /media/chat/* — AUTH-GATED serve (lobby photos are members-only,
+   * mirroring the chat itself). 30/min/IP; prefix-pinned inside
+   * StorageService (a /media/chat key can never read venues/avatars/disputes
+   * objects); member-scoped inside MediaService (uniform 404 on any denial);
+   * 404 unknown key; nosniff. Cache is `private` so shared caches never keep
+   * a members-only copy.
+   */
+  @UseGuards(JwtCookieAuthGuard)
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Get('chat/*')
+  async serveChatImage(
+    @CurrentUser() user: { sub: string },
+    @Param() params: Record<string, string>,
+    @Res() res: Response,
+  ): Promise<void> {
+    const tail = params['0'] ?? '';
+    let key: string;
+    try {
+      key = decodeURIComponent(tail);
+    } catch {
+      throw new BadRequestException('Bad image path encoding.');
+    }
+    if (!key || key.includes('..') || !/^[A-Za-z0-9/._-]+$/.test(key)) {
+      throw new BadRequestException('Bad image path.');
+    }
+    const img = await this.media.serveChatImageForActor(user.sub, key);
+    if (!img) {
+      res.status(404).json({ message: 'Image not found.' });
+      return;
+    }
+    res.setHeader('Content-Type', img.contentType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(img.body);
   }
 
   /**

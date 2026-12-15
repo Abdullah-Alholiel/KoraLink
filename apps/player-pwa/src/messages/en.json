@@ -1130,7 +1130,13 @@
     "typingOne": "{} is typing…",
     "typingTwo": "{} and {} are typing…",
     "typingMany": "Several players are typing…",
-    "typingPlayer": "Player"
+    "typingPlayer": "Player",
+    "sendPhoto": "Send a photo",
+    "photoTooLarge": "This photo is larger than 3 MB — pick a smaller one.",
+    "photoUnsupported": "That file type isn't supported — use JPG, PNG or WebP.",
+    "photoUploading": "Uploading photo…",
+    "photoSendFail": "Photo couldn't be sent. Check your connection and try again.",
+    "photoAlt": "Shared photo"
   },
   "pom": {
     "title": "Player of the Match",

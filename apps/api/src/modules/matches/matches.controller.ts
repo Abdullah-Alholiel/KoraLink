@@ -218,7 +218,13 @@ export class MatchesController {
     @Param('id', ParseUuidShapePipe) id: string,
     @Body() dto: CreateMatchMessageDto,
   ) {
-    return this.matchesService.sendMessage(user.sub, id, dto.content, dto.clientMessageId);
+    return this.matchesService.sendMessage(
+      user.sub,
+      id,
+      dto.content ?? '',
+      dto.clientMessageId,
+      dto.attachmentPath,
+    );
   }
 
   // ── POST /matches/:id/messages/read — advance match-chat read watermark (P2-58) ──

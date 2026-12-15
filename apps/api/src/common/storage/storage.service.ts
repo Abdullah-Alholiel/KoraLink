@@ -31,6 +31,14 @@ export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 /** 3 MB — dispute evidence (transaction screenshots / pitch photos), run #244. */
 export const MAX_DISPUTE_BYTES = 3 * 1024 * 1024;
 /**
+ * 3 MB — match-chat photos (P1-3 media leg, run #275). Phone-camera shots at
+ * chat resolution; same ceiling class as dispute evidence. The PWA mirrors
+ * this client-side pre-check (chatSheet.photoTooLarge).
+ */
+export const MAX_CHAT_BYTES = 3 * 1024 * 1024;
+/** Hard ceiling on STORED chat-image objects per match (abuse-cost guard). */
+export const MAX_CHAT_UPLOAD_OBJECTS = 100;
+/**
  * Hard ceiling on dispute-evidence objects stored per dispute, INCLUDING
  * never-attached uploads (P2-428, run #247). The attach path counts evidence
  * entries (MAX_DISPUTE_ATTACHMENTS); this counts STORED OBJECTS under
@@ -47,6 +55,17 @@ export const MAX_DISPUTE_UPLOAD_OBJECTS = 12;
  */
 export const DISPUTE_PATH_RE =
   /^\/media\/disputes\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[A-Za-z0-9_-]{1,128}\.(jpg|png|webp)$/i;
+
+/**
+ * Managed chat-photo path: `/media/chat/<matchId>/<sha256>.<ext>` (P1-3 media
+ * leg, run #275). Strict shape — uuid match id, 64-hex content-addressed
+ * upload id (same idempotency property as dispute keys: a retried upload of
+ * the same bytes lands on the same key), image ext only. Shared by
+ * StorageService.isManagedChatPath, MediaService and SendMessageDto so the
+ * DTO-level 400 and the storage-level pin can never drift apart.
+ */
+export const CHAT_PATH_RE =
+  /^\/media\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{64}\.(jpg|png|webp)$/i;
 
 /** Max evidence attachments per dispute submission (run #244). */
 export const MAX_DISPUTE_ATTACHMENTS = 3;
@@ -112,6 +131,8 @@ export class StorageService {
   private warnedAvatarDelete = false;
   private warnedDisputeServe = false;
   private warnedDisputeDelete = false;
+  private warnedChatServe = false;
+  private warnedChatDelete = false;
   private readonly logger = new Logger(StorageService.name);
 
   constructor(config: ConfigService) {
@@ -372,8 +393,11 @@ export class StorageService {
   /** Bucket + S3 key for a managed path, or null when the prefix is not one this module owns. */
   resolveManagedObject(
     path: string,
-  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' } | null {
+  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' | 'chat' } | null {
     if (typeof path !== 'string' || path.includes('..')) return null;
+    if (this.isManagedChatPath(path)) {
+      return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'chat' };
+    }
     if (this.isManagedDisputePath(path)) {
       return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'disputes' };
     }
@@ -547,6 +571,173 @@ export class StorageService {
     } catch {
       // Orphan cleanup is best-effort.
     }
+  }
+
+  // ── Match-chat photos (P1-3 media leg, run #275) — venues bucket,
+  //    `chat/<matchId>/` key prefix. Same decision as run #244's dispute
+  //    surface: NO new bucket — bucket pinning is by PATH PREFIX via
+  //    resolveManagedObject, and every chat getter/deleter refuses anything
+  //    that does not resolve to the `chat` surface (a /media/chat key can
+  //    never read a venues/, avatars/ or disputes/ object, and vice versa).
+
+  /** True when the path is a managed chat-photo path (strict shape, no traversal). */
+  isManagedChatPath(path: string): boolean {
+    return typeof path === 'string' && !path.includes('..') && CHAT_PATH_RE.test(path);
+  }
+
+  /**
+   * Store a match-chat image. Returns the canonical /media/chat/... path.
+   * Keys are CONTENT-ADDRESSED (sha256): a retried upload of the same bytes
+   * PUTs the same object — idempotent by construction. Throws
+   * StorageNotConfiguredError / Error('unsupported image type') /
+   * Error('file too large') / storage PUT errors — same contract as every
+   * other put* on this class.
+   */
+  async putChatImage(matchId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
+    if (!this.venuesConfigured) throw new StorageNotConfiguredError('venues');
+    void declaredMime; // never trusted — magic bytes only
+    if (!UUID_RE.test(matchId)) throw new Error('invalid match id');
+    if (!buf.length) throw new Error('empty body');
+    if (buf.length > MAX_CHAT_BYTES) throw new Error('file too large');
+    const mime = sniffMime(buf);
+    if (!mime || !ALLOWED_MIME.has(mime)) throw new Error('unsupported image type');
+
+    const uploadId = createHash('sha256').update(buf).digest('hex');
+    const key = `chat/${matchId.toLowerCase()}/${uploadId}.${MIME_EXT[mime]}`;
+
+    // Abuse-cost ceiling (P2-428 pattern, run #247): the PUT is refused when
+    // the prefix already holds the ceiling; identical content is idempotent
+    // (same sha256 key → the PUT replaces the same object). LIST-then-PUT is
+    // deliberately NON-atomic — the same accepted trade-off documented on
+    // the dispute surface — while the chat-closed guard bounds a match's
+    // posting window in time and the idempotent message send (unique index
+    // on client_message_id) bounds duplicate sends at the DB layer.
+    const existing = await this.listChatObjectIds(matchId);
+    if (!existing.includes(uploadId) && existing.length >= MAX_CHAT_UPLOAD_OBJECTS) {
+      throw new Error(`chat upload cap reached (${MAX_CHAT_UPLOAD_OBJECTS} objects)`);
+    }
+
+    const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
+      'Content-Type': mime,
+    });
+    if (res.status !== 200) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
+    }
+    return { path: `/media/${key}`, bytes: buf.length, mime };
+  }
+
+  /**
+   * List stored objects under a `chat/...` key prefix
+   * (`chat/<matchId>/<sha256>.<ext>`). Same SigV4 LIST shape as
+   * listDisputeObjects (sorted canonical query; fail-open → [] so a list
+   * hiccup can never block an upload — the DB-level unique index and the
+   * chat-closed guard remain the correctness owners).
+   */
+  async listChatObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    if (!this.venuesConfigured) return [];
+    if (!prefix.startsWith('chat/')) return [];
+    const out: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
+    let token: string | null = null;
+    try {
+      do {
+        const listQ = token
+          ? `continuation-token=${encodeURIComponent(token)}&list-type=2&prefix=${encodeURIComponent(prefix)}`
+          : `list-type=2&prefix=${encodeURIComponent(prefix)}`;
+        const res = await this.sigv4Request(
+          'GET' as const,
+          `/${this.bucket}?${listQ}`,
+          null,
+          {},
+          listQ,
+        );
+        if (!res.ok) break;
+        const xml = await res.text();
+        for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+          const block = c[1];
+          const key = /<Key>([^<]+)<\/Key>/.exec(block)?.[1];
+          if (!key || !key.startsWith(prefix)) continue;
+          const base = key.slice(prefix.length);
+          const dot = base.lastIndexOf('.');
+          const uploadId = dot > 0 ? base.slice(0, dot) : base;
+          const lm = /<LastModified>([^<]+)<\/LastModified>/.exec(block)?.[1] ?? null;
+          out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
+        }
+        token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
+        if (out.length > 10_000) break; // paranoid loop guard
+      } while (token);
+    } catch {
+      return []; // fail-open (see docstring)
+    }
+    return out;
+  }
+
+  /** Stored-object upload ids for one match (the upload cap's counter). */
+  async listChatObjectIds(matchId: string): Promise<string[]> {
+    if (!UUID_RE.test(matchId)) return [];
+    const objects = await this.listChatObjects(`chat/${matchId.toLowerCase()}/`);
+    return objects.map((o) => o.uploadId);
+  }
+
+  /** Fetch a managed chat image (member-gated serve route backing; prefix-pinned). */
+  async getChatImage(
+    path: string,
+  ): Promise<{ body: Buffer; contentType: string; length: number } | null> {
+    if (!this.venuesConfigured) {
+      if (!this.warnedChatServe) {
+        this.warnedChatServe = true;
+        this.logger.warn(
+          'Chat image reads degrade to 404: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+        );
+        Sentry.captureMessage('chat media serving degraded: storage env incomplete', {
+          level: 'warning',
+          tags: { scope: 'storage.degraded' },
+        });
+      }
+      return null;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'chat') return null;
+    try {
+      const res = await this.sigv4Request('GET', `/${resolved.bucket}/${resolved.key}`, null, {});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw new Error(`storage GET ${res.status}`);
+      const body = Buffer.from(await res.arrayBuffer());
+      return { body, contentType: res.headers.get('content-type') ?? 'application/octet-stream', length: body.length };
+    } catch (err) {
+      Sentry.captureException(err, { tags: { scope: 'media.chatServe' } });
+      return null;
+    }
+  }
+
+  /** Best-effort delete of one chat image (prefix-pinned; orphan cleanup only). */
+  async deleteChatImage(path: string): Promise<void> {
+    if (!this.venuesConfigured) {
+      this.warnChatDeleteDegraded();
+      return;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'chat') return;
+    try {
+      await this.sigv4Request('DELETE', `/${resolved.bucket}/${resolved.key}`, null, {});
+    } catch {
+      // Orphan cleanup is best-effort.
+    }
+  }
+
+  /** Shared degraded-mode warn (once) for chat deletes. */
+  private warnChatDeleteDegraded(): void {
+    if (this.warnedChatDelete) return;
+    this.warnedChatDelete = true;
+    this.logger.warn(
+      'Chat image deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+    );
+    Sentry.captureMessage('chat media deletion degraded: storage env incomplete', {
+      level: 'warning',
+      tags: { scope: 'storage.degraded' },
+    });
   }
 
   /**
