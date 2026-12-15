@@ -130,9 +130,12 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
       expect(en[key]).toContain('disclose it here before it is enabled');
       expect(ar[key]).toContain(AR_OFF);
       expect(ar[key]).toContain('قبل تفعيلها');
-      // Sentry crash reporting IS live and stays disclosed.
+      // Sentry crash reporting IS live and stays disclosed — including the EU
+      // region qualifier on BOTH locales (the AR string is the legally
+      // material transfer-safeguard disclosure; PR-Agent #379 r1 MINOR).
       expect(en[key]).toMatch(/Sentry[ (,]+EU region/);
       expect(ar[key]).toContain('Sentry');
+      expect(ar[key]).toContain('منطقة الاتحاد الأوروبي');
     }
     // The old "analytics run today" phrasings are banned.
     expect(en.privacySharingBody1).not.toContain('product analytics (PostHog, US cloud)');
