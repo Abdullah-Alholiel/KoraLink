@@ -1,7 +1,12 @@
 import { ConflictException } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
 import { createHash } from 'node:crypto';
-import { MediaService, ORPHAN_GRACE_HOURS } from './media.service';
+import {
+  MediaService,
+  ORPHAN_CANDIDATE_LIMIT,
+  ORPHAN_GRACE_HOURS,
+  ORPHAN_LEG_LIMIT,
+} from './media.service';
 import { MediaOrphanScheduler } from './media.orphan-scheduler';
 import {
   MAX_DISPUTE_UPLOAD_OBJECTS,
@@ -420,7 +425,23 @@ describe('reapOrphanChatAttachments (P2-479)', () => {
     return {
       select: jest.fn().mockReturnValue({
         from: jest.fn().mockReturnValue({
-          where: jest.fn().mockImplementation(() => Promise.resolve(results[Math.min(i++, 1)])),
+          // P2-484 (run #277): leg A ends .orderBy().limit(…) while leg B is
+          // awaited straight off .where(…) — the mock is a thenable hybrid.
+          where: jest.fn().mockImplementation(() => {
+            const res = Promise.resolve(results[Math.min(i++, 1)]);
+            return {
+              orderBy: jest.fn().mockReturnValue({
+                limit: jest.fn().mockReturnValue({
+                  // P2-484 r1: the bounded window ROTATES via .offset(...)
+                  offset: jest.fn(() => res),
+                }),
+              }),
+              then: (
+                onFulfilled: (v: unknown) => unknown,
+                onRejected?: (e: unknown) => unknown,
+              ) => res.then(onFulfilled, onRejected),
+            };
+          }),
         }),
       }),
     } as never;
@@ -559,5 +580,157 @@ describe('MediaOrphanScheduler (P2-428)', () => {
     const media = { reapOrphanDisputeAttachments: jest.fn().mockRejectedValue(new Error('down')) };
     const scheduler = new MediaOrphanScheduler(media as never);
     await expect(scheduler.handleOrphanSweep()).resolves.toBeUndefined();
+  });
+});
+
+// ── P2-484 (run #277): reaper input bounds ─────────────────────────────────
+
+describe('chat reaper bounds (P2-484, run #277)', () => {
+  const uuid = (n: number) => `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
+
+  it('LEG A select is ordered + capped (OLDEST first, limit in the builder chain)', async () => {
+    const rows = [{ id: 'aaaaaaa1-1111-4111-8111-111111111111', updatedAt: new Date() }];
+    const orderBy = jest.fn().mockReturnThis();
+    const limit = jest.fn().mockReturnThis();
+    const offset = jest.fn().mockResolvedValue(rows);
+    const where = jest.fn(() => ({ orderBy, limit, offset }));
+    const db = {
+      select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
+    };
+    const svc = new MediaService(db as never, {
+      listChatObjects: jest.fn().mockResolvedValue([]),
+    } as never);
+    await svc.reapOrphanChatAttachments();
+    expect(orderBy).toHaveBeenCalled();
+    expect(limit).toHaveBeenCalledWith(ORPHAN_LEG_LIMIT);
+    expect(offset).toHaveBeenCalledWith(0);
+    expect(ORPHAN_LEG_LIMIT).toBeGreaterThan(0);
+  });
+
+  it('LEG A window ROTATES: offset advances across ticks instead of re-selecting rows 1..1000 forever (PR-Agent r1)', async () => {
+    const fullWindow = Array.from({ length: ORPHAN_LEG_LIMIT }, (_, i) => ({
+      id: uuid(i),
+      updatedAt: new Date(Date.now() - 999 * 3_600_000),
+    }));
+    const orderBy = jest.fn().mockReturnThis();
+    const limit = jest.fn().mockReturnThis();
+    const offset = jest.fn().mockResolvedValue(fullWindow); // every tick returns a full window
+    const where = jest.fn(() => ({ orderBy, limit, offset }));
+    const db = {
+      select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
+    };
+    const svc = new MediaService(db as never, {
+      listChatObjects: jest.fn().mockResolvedValue([]),
+      deleteChatImage: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    await svc.reapOrphanChatAttachments();
+    expect(offset).toHaveBeenLastCalledWith(0);
+    await svc.reapOrphanChatAttachments();
+    expect(offset).toHaveBeenLastCalledWith(ORPHAN_LEG_LIMIT); // second tick walks the NEXT window
+    await svc.reapOrphanChatAttachments();
+    expect(offset).toHaveBeenLastCalledWith(2 * ORPHAN_LEG_LIMIT);
+  });
+
+  it('LEG A offset RESETS when a tick sees a partial window (set covered)', async () => {
+    const full = Array.from({ length: ORPHAN_LEG_LIMIT }, (_, i) => ({
+      id: uuid(1000 + i),
+      updatedAt: new Date(Date.now() - 999 * 3_600_000),
+    }));
+    const tail = full.slice(0, 10); // after the set shrinks, a partial window arrives
+    const orderBy = jest.fn().mockReturnThis();
+    const limit = jest.fn().mockReturnThis();
+    const offset = jest
+      .fn()
+      .mockResolvedValueOnce(full)
+      .mockResolvedValueOnce(tail);
+    const where = jest.fn(() => ({ orderBy, limit, offset }));
+    const db = {
+      select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
+    };
+    const svc = new MediaService(db as never, {
+      listChatObjects: jest.fn().mockResolvedValue([]),
+      deleteChatImage: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    await svc.reapOrphanChatAttachments(); // offset(0) → full → offset field = LIMIT
+    await svc.reapOrphanChatAttachments(); // offset(LIMIT) → partial → field resets to 0
+    await svc.reapOrphanChatAttachments(); // proves the reset: queried at offset 0 again
+    expect(offset).toHaveBeenLastCalledWith(0);
+  });
+
+  it('LEG B candidates are capped before the IN query (ORPHAN_CANDIDATE_LIMIT)', async () => {
+    const objects = Array.from({ length: ORPHAN_CANDIDATE_LIMIT + 50 }, (_, i) => ({
+      key: `chat/${uuid(i)}/obj.jpg`,
+      uploadId: 'u',
+      lastModified: new Date(Date.now() - 999 * 3_600_000),
+    }));
+    const inWhere = jest.fn().mockResolvedValue([]); // leg B IN query: no live rows → all candidates ownerless
+    const orderBy = jest.fn().mockReturnThis();
+    const limit = jest.fn().mockReturnThis();
+    const offset = jest.fn().mockResolvedValue([]); // leg A returns none
+    const db = {
+      select: jest
+        .fn()
+        .mockReturnValueOnce({ from: jest.fn().mockReturnValue({ where: jest.fn(() => ({ orderBy, limit, offset })) }) })
+        .mockReturnValueOnce({ from: jest.fn().mockReturnValue({ where: inWhere }) }),
+    };
+    const svc = new MediaService(db as never, {
+      // Real shape: the prefix list returns only that prefix's objects.
+      listChatObjects: jest.fn((prefix: string) =>
+        Promise.resolve(objects.filter((o) => o.key.startsWith(prefix))),
+      ),
+      deleteChatImage: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    // First tick (offset 0): exactly ORPHAN_CANDIDATE_LIMIT prefixes processed.
+    const deleted = await svc.reapOrphanChatAttachments();
+    expect(inWhere).toHaveBeenCalledTimes(1); // the IN query was issued once
+    expect(deleted).toBeLessThanOrEqual(ORPHAN_CANDIDATE_LIMIT);
+    expect(deleted).toBe(ORPHAN_CANDIDATE_LIMIT); // 2050 candidates → 2000 processed this tick
+    expect(ORPHAN_CANDIDATE_LIMIT).toBeGreaterThan(0);
+  });
+
+  it('LEG B window ROTATES: second tick processes the NEXT candidate slice (PR-Agent r1)', async () => {
+    const total = ORPHAN_CANDIDATE_LIMIT + 500;
+    const objects = Array.from({ length: total }, (_, i) => ({
+      key: `chat/${uuid(i)}/obj.jpg`,
+      uploadId: 'u',
+      lastModified: new Date(Date.now() - 999 * 3_600_000),
+    }));
+    const inWhere = jest.fn().mockResolvedValue([]);
+    // Thenable hybrid serves BOTH legs on every tick: leg A walks
+    // .orderBy().limit().offset(...) (resolving []), leg B awaits the
+    // where-result directly (also []) — unlimited ticks, one chain.
+    const orderBy = jest.fn().mockReturnThis();
+    const limit = jest.fn().mockReturnThis();
+    const offset = jest.fn().mockReturnThis();
+    const where = jest.fn(() => {
+      const res = Promise.resolve([] as unknown[]);
+      return {
+        orderBy: jest.fn(() => ({ limit: jest.fn(() => ({ offset: jest.fn(() => res) })) })),
+        then: (onF: (v: unknown) => unknown, onR?: (e: unknown) => unknown) => res.then(onF, onR),
+      };
+    });
+    const db = {
+      select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
+    };
+    const svc = new MediaService(db as never, {
+      listChatObjects: jest.fn((prefix: string) =>
+        Promise.resolve(objects.filter((o) => o.key.startsWith(prefix))),
+      ),
+      deleteChatImage: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    const tick1 = await svc.reapOrphanChatAttachments();
+    const tick2 = await svc.reapOrphanChatAttachments();
+    expect(tick1).toBe(ORPHAN_CANDIDATE_LIMIT);
+    expect(tick2).toBe(ORPHAN_CANDIDATE_LIMIT);
+    // Coverage guarantee (PR-Agent r1): tick 1 walked candidates [0..1999];
+    // tick 2 wrapped and walked [2000..2499] + [0..1499] — so EVERY one of
+    // the 2500 candidates was visited within 2 ticks (re-visits after
+    // wrapping are harmless: the per-object age floor protects anything
+    // live, and in production reaped prefixes shrink the candidate set).
+    // Work stays bounded at exactly the cap per tick.
+    const del = (svc as unknown as { storage: { deleteChatImage: jest.Mock } }).storage;
+    const keys = del.deleteChatImage.mock.calls.map((c) => c[0] as string);
+    expect(new Set(keys).size).toBe(total); // full coverage — no candidate starved
+    expect(keys.length).toBe(2 * ORPHAN_CANDIDATE_LIMIT); // bounded per tick
   });
 });
