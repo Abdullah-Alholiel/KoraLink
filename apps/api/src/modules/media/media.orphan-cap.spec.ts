@@ -1,7 +1,12 @@
 import { ConflictException } from '@nestjs/common';
 import * as Sentry from '@sentry/node';
 import { createHash } from 'node:crypto';
-import { MediaService, ORPHAN_GRACE_HOURS } from './media.service';
+import {
+  MediaService,
+  ORPHAN_CANDIDATE_LIMIT,
+  ORPHAN_GRACE_HOURS,
+  ORPHAN_LEG_LIMIT,
+} from './media.service';
 import { MediaOrphanScheduler } from './media.orphan-scheduler';
 import {
   MAX_DISPUTE_UPLOAD_OBJECTS,
@@ -420,7 +425,20 @@ describe('reapOrphanChatAttachments (P2-479)', () => {
     return {
       select: jest.fn().mockReturnValue({
         from: jest.fn().mockReturnValue({
-          where: jest.fn().mockImplementation(() => Promise.resolve(results[Math.min(i++, 1)])),
+          // P2-484 (run #277): leg A ends .orderBy().limit(…) while leg B is
+          // awaited straight off .where(…) — the mock is a thenable hybrid.
+          where: jest.fn().mockImplementation(() => {
+            const res = Promise.resolve(results[Math.min(i++, 1)]);
+            return {
+              orderBy: jest.fn().mockReturnValue({
+                limit: jest.fn(() => res),
+              }),
+              then: (
+                onFulfilled: (v: unknown) => unknown,
+                onRejected?: (e: unknown) => unknown,
+              ) => res.then(onFulfilled, onRejected),
+            };
+          }),
         }),
       }),
     } as never;
@@ -559,5 +577,60 @@ describe('MediaOrphanScheduler (P2-428)', () => {
     const media = { reapOrphanDisputeAttachments: jest.fn().mockRejectedValue(new Error('down')) };
     const scheduler = new MediaOrphanScheduler(media as never);
     await expect(scheduler.handleOrphanSweep()).resolves.toBeUndefined();
+  });
+});
+
+// ── P2-484 (run #277): reaper input bounds ─────────────────────────────────
+
+describe('chat reaper bounds (P2-484, run #277)', () => {
+  it('LEG A select is ordered + capped (OLDEST first, limit in the builder chain)', async () => {
+    const rows = [{ id: 'aaaaaaa1-1111-4111-8111-111111111111', updatedAt: new Date() }];
+    const orderBy = jest.fn().mockReturnThis();
+    const limit = jest.fn().mockResolvedValue(rows);
+    const where = jest.fn(() => ({ orderBy, limit }));
+    const db = {
+      select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
+    };
+    const svc = new MediaService(db as never, {
+      listChatObjects: jest.fn().mockResolvedValue([]),
+    } as never);
+    await svc.reapOrphanChatAttachments();
+    expect(orderBy).toHaveBeenCalled();
+    expect(limit).toHaveBeenCalledWith(ORPHAN_LEG_LIMIT);
+    expect(ORPHAN_LEG_LIMIT).toBeGreaterThan(0);
+  });
+
+  it('LEG B candidates are capped before the IN query (ORPHAN_CANDIDATE_LIMIT)', async () => {
+    const uuid = (n: number) =>
+      `${String(n).padStart(8, '0')}-1111-4111-8111-111111111111`;
+    const objects = Array.from({ length: ORPHAN_CANDIDATE_LIMIT + 50 }, (_, i) => ({
+      key: `chat/${uuid(i)}/obj.jpg`,
+      uploadId: 'u',
+      lastModified: new Date(Date.now() - 999 * 3_600_000),
+    }));
+    const inWhere = jest.fn().mockResolvedValue([]); // leg B IN query: no live rows → all candidates ownerless
+    const orderBy = jest.fn().mockReturnThis();
+    const limit = jest.fn().mockResolvedValue([]); // leg A returns none
+    const db = {
+      select: jest
+        .fn()
+        .mockReturnValueOnce({ from: jest.fn().mockReturnValue({ where: jest.fn(() => ({ orderBy, limit })) }) })
+        .mockReturnValueOnce({ from: jest.fn().mockReturnValue({ where: inWhere }) }),
+    };
+    const svc = new MediaService(db as never, {
+      // Real shape: the prefix list returns only that prefix's objects.
+      listChatObjects: jest.fn((prefix: string) =>
+        Promise.resolve(objects.filter((o) => o.key.startsWith(prefix))),
+      ),
+      deleteChatImage: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    // With zero live rows every candidate is ownerless and reaped (1 object
+    // per prefix) — so the deleted count EQUALS the number of prefixes the
+    // cap let through: one object per candidate prefix, ≤ ORPHAN_CANDIDATE_LIMIT.
+    const deleted = await svc.reapOrphanChatAttachments();
+    expect(inWhere).toHaveBeenCalledTimes(1); // the IN query was issued once
+    expect(deleted).toBeLessThanOrEqual(ORPHAN_CANDIDATE_LIMIT);
+    expect(deleted).toBe(ORPHAN_CANDIDATE_LIMIT); // 2050 candidates → exactly 2000 processed this tick
+    expect(ORPHAN_CANDIDATE_LIMIT).toBeGreaterThan(0);
   });
 });

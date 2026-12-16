@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
@@ -17,6 +18,8 @@ import {
   MAX_CHAT_UPLOAD_OBJECTS,
 } from '../../common/storage/storage.service';
 
+import { withTimestamp } from '../../common/utils/timestamp';
+
 type DB = PostgresJsDatabase<typeof schema>;
 
 /** venues.images cap — moderation-sane, keeps the admin grid tidy. */
@@ -29,6 +32,16 @@ export const MAX_VENUE_IMAGES = 6;
  * is storage cost with no product purpose.
  */
 export const ORPHAN_GRACE_HOURS = 72;
+
+/**
+ * P2-484 (run #277, Reviewer A #277): the reaper's inputs are BOUNDED so one
+ * tick can neither scan an unbounded terminal-match table nor issue an
+ * unbounded IN query over bucket prefixes. Leftover work rides the next
+ * daily tick (37 6 * * *) — the sweep is idempotent, so truncation is a
+ * delay, never a loss.
+ */
+export const ORPHAN_LEG_LIMIT = 1000;
+export const ORPHAN_CANDIDATE_LIMIT = 2000;
 
 /** UUID shape for chat-prefix match ids (mirrors storage.service UUID_RE). */
 const CHAT_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -526,6 +539,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // P2-485 (run #277): malformed matchId / empty body are client-input
+          // conditions — typed rejection maps to 400, never a 500.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -592,7 +610,10 @@ export class MediaService {
   private async setUserAvatar(userId: string, path: string): Promise<boolean> {
     const updated = await this.db
       .update(users)
-      .set({ avatar_url: path })
+      // withTimestamp (run #277, Reviewer A #277 minor): the users table's
+      // other writers all stamp updated_at explicitly — the avatar write
+      // silently stalled it.
+      .set(withTimestamp({ avatar_url: path }))
       .where(eq(users.id, userId))
       .returning({ id: users.id });
     return updated.length > 0;
@@ -767,7 +788,9 @@ export class MediaService {
     let listOutages = 0;
     const objectCutoff = new Date(Date.now() - ORPHAN_GRACE_HOURS * 3_600_000);
     try {
-      // LEG A: terminal matches past the grace window.
+      // LEG A: terminal matches past the grace window. Ordered + limited
+      // (P2-484): the terminal set grows monotonically — oldest first, at
+      // most ORPHAN_LEG_LIMIT per tick.
       const staleMatches = await this.db
         .select({ id: matches.id, updatedAt: matches.updated_at })
         .from(matches)
@@ -779,7 +802,9 @@ export class MediaService {
               sql`now() - (${ORPHAN_GRACE_HOURS} * interval '1 hour')`,
             ),
           ),
-        );
+        )
+        .orderBy(asc(matches.updated_at))
+        .limit(ORPHAN_LEG_LIMIT);
       for (const row of staleMatches) {
         const res = await this.reapChatPrefix(`chat/${row.id.toLowerCase()}/`, objectCutoff);
         deleted += res.deleted;
@@ -792,6 +817,10 @@ export class MediaService {
       // prefix ids present in the bucket (anything else is a foreign or
       // tempered key — skip, never delete); a live-row IN query over those
       // ids decides which prefixes are ownerless.
+      // P2-484: cap the IN query — beyond ORPHAN_CANDIDATE_LIMIT unique
+      // prefixes the oldest-seen ids are processed this tick, the rest ride
+      // the next daily tick (bucket listing order is stable enough between
+      // ticks; truncation delays a reap, never loses one).
       const candidates = Array.from(
         new Set(
           (await this.storage.listChatObjects('chat/'))
@@ -801,7 +830,7 @@ export class MediaService {
             })
             .filter((id): id is string => id !== null),
         ),
-      );
+      ).slice(0, ORPHAN_CANDIDATE_LIMIT);
       const existingRows =
         candidates.length > 0
           ? await this.db
@@ -878,10 +907,4 @@ export class MediaService {
     }
     return { deleted, listFailed, listed: true };
   }
-}
-
-/** Serialize a string[] for inline SQL (jsonb literal, single-quote escaped). */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for the P2-268 orphan-sweep query builder
-function jsonbOf(arr: string[]): string {
-  return JSON.stringify(arr).replace(/'/g, "''");
 }

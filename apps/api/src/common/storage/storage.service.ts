@@ -80,7 +80,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * class and media.service.ts maps it by instanceof.
  */
 export class StorageNotConfiguredError extends Error {
-  constructor(surface: 'venues' | 'avatars' | 'disputes') {
+  // 'chat' added (run #277, P2-485): putChatImage reports its own surface —
+  // resolveSurface already routes /media/chat keys to surface 'chat', so the
+  // union and the throw sites must agree.
+  constructor(surface: 'venues' | 'avatars' | 'disputes' | 'chat') {
     super(`${surface} bucket not configured`);
     this.name = 'StorageNotConfiguredError';
   }
@@ -98,7 +101,11 @@ export class StorageNotConfiguredError extends Error {
  */
 export class StorageUploadRejectedError extends Error {
   constructor(
-    public readonly reason: 'unsupported-type' | 'too-large' | 'surface-cap',
+    public readonly reason:
+      | 'unsupported-type'
+      | 'too-large'
+      | 'surface-cap'
+      | 'bad-request-input',
     message: string,
   ) {
     super(message);
@@ -619,14 +626,17 @@ export class StorageService {
    * Keys are CONTENT-ADDRESSED (sha256): a retried upload of the same bytes
    * PUTs the same object — idempotent by construction. Throws
    * StorageNotConfiguredError / StorageUploadRejectedError('unsupported-type' |
-   * 'too-large') / storage PUT errors — same contract as every
-   * other put* on this class.
+   * 'too-large' | 'surface-cap' | 'bad-request-input') / storage PUT errors —
+   * same contract as every other put* on this class (P2-485, run #277: the
+   * matchId/body guards are typed rejections, not bare Errors — bare throws
+   * here escaped as 500s on a client-input condition).
    */
   async putChatImage(matchId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
-    if (!this.venuesConfigured) throw new StorageNotConfiguredError('venues');
+    if (!this.venuesConfigured) throw new StorageNotConfiguredError('chat');
     void declaredMime; // never trusted — magic bytes only
-    if (!UUID_RE.test(matchId)) throw new Error('invalid match id');
-    if (!buf.length) throw new Error('empty body');
+    if (!UUID_RE.test(matchId))
+      throw new StorageUploadRejectedError('bad-request-input', 'invalid match id');
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_CHAT_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_CHAT_BYTES} byte cap)`);
     const mime = sniffMime(buf);
