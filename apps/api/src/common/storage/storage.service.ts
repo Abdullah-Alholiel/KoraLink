@@ -217,7 +217,7 @@ export class StorageService {
    * Store an uploaded venue image. Returns the canonical /media/venues/... path.
    * Throws StorageNotConfiguredError when storage env is absent (the caller
    * maps it to 503 — same contract as the avatars half below),
-   * Error('unsupported image type') / Error('file too large') / storage PUT errors.
+   * StorageUploadRejectedError('unsupported-type' | 'too-large') / storage PUT errors.
    */
   async putVenueImage(venueId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.venuesConfigured) throw new StorageNotConfiguredError('venues');
@@ -325,7 +325,7 @@ export class StorageService {
   /**
    * Store an uploaded avatar. Returns the canonical /media/avatars/... path.
    * Throws StorageNotConfiguredError / Error('unsupported image
-   * type') / Error('file too large') / storage PUT errors — the caller maps them.
+   * type') / StorageUploadRejectedError('too-large') / storage PUT errors — the caller maps them.
    */
   async putAvatar(userId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.avatarConfigured) throw new StorageNotConfiguredError('avatars');
@@ -443,7 +443,7 @@ export class StorageService {
    * Store a dispute evidence image. Returns the canonical
    * /media/disputes/<disputeId>/<uploadId>.<ext> path. Same error contract as
    * putVenueImage/putAvatar: StorageNotConfiguredError when env is absent,
-   * Error('unsupported image type') / Error('file too large') / PUT errors.
+   * StorageUploadRejectedError('unsupported-type' | 'too-large') / PUT errors.
    */
   async putDisputeAttachment(disputeId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.venuesConfigured) throw new StorageNotConfiguredError('disputes');
@@ -619,7 +619,7 @@ export class StorageService {
    * Keys are CONTENT-ADDRESSED (sha256): a retried upload of the same bytes
    * PUTs the same object — idempotent by construction. Throws
    * StorageNotConfiguredError / Error('unsupported image type') /
-   * Error('file too large') / storage PUT errors — same contract as every
+   * StorageUploadRejectedError('too-large') / storage PUT errors — same contract as every
    * other put* on this class.
    */
   async putChatImage(matchId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
