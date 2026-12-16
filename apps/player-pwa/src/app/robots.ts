@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { INDEXING_ENABLED } from '@/lib/indexing';
+import { INDEXING_ENABLED, canonicalAppUrl } from '@/lib/indexing';
 
 /**
  * Run #277 (worker request D-20261216-02): robots directives for the
@@ -9,8 +9,6 @@ import { INDEXING_ENABLED } from '@/lib/indexing';
  * The layout metadata carries the matching page-level noindex — see
  * src/lib/indexing.ts for why both layers exist.
  */
-const BASE_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://app.koralink.sa';
-
 export default function robots(): MetadataRoute.Robots {
   if (INDEXING_ENABLED) {
     return {
@@ -21,7 +19,9 @@ export default function robots(): MetadataRoute.Robots {
           disallow: ['/api/'],
         },
       ],
-      sitemap: `${BASE_URL}/sitemap.xml`,
+      // PR-Agent r2 (PR #387): guarded + trailing-slash-safe via the shared
+      // canonicalAppUrl() — the sitemap directive must be an absolute URL.
+      sitemap: `${canonicalAppUrl()}/sitemap.xml`,
     };
   }
   return {

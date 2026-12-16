@@ -34,6 +34,22 @@ describe('robots + OG metadata (run #277, D-20261216-02)', () => {
     expect((route as { sitemap?: string }).sitemap).toBe('https://app.koralink.sa/sitemap.xml');
   });
 
+  it('canonicalAppUrl(): guards malformed env + strips trailing slashes (PR-Agent r2)', async () => {
+    const mod = await import('../src/lib/indexing');
+    // canonical form passes through
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://app.koralink.sa/');
+    vi.resetModules();
+    expect((await import('../src/lib/indexing')).canonicalAppUrl()).toBe('https://app.koralink.sa');
+    // scheme-less junk falls back
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'app.koralink.sa');
+    vi.resetModules();
+    expect((await import('../src/lib/indexing')).canonicalAppUrl()).toBe(mod.FALLBACK_APP_URL);
+    // unset falls back
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
+    vi.resetModules();
+    expect((await import('../src/lib/indexing')).canonicalAppUrl()).toBe(mod.FALLBACK_APP_URL);
+  });
+
   it('layout metadata carries og:image + metadataBase (source pins)', () => {
     const layout = read('src/app/[locale]/layout.tsx');
     expect(layout).toContain("url: '/og-default.png'");
@@ -41,8 +57,14 @@ describe('robots + OG metadata (run #277, D-20261216-02)', () => {
     expect(layout).toContain('height: 630');
     // PR-Agent r1 (PR #387): the URL parse is guarded — malformed
     // NEXT_PUBLIC_APP_URL must fall back, not throw in generateMetadata.
-    expect(layout).toContain('URL.canParse');
-    expect(layout).toContain('metadataBase: new URL(APP_URL)');
+    // PR-Agent r2: the fallback domain is SINGLE-SOURCED in lib/indexing.ts
+    // (shared with robots.ts) — the literal appears exactly once there.
+    expect(layout).toContain('canonicalAppUrl()');
+    const indexing = read('src/lib/indexing.ts');
+    expect(indexing).toContain('URL.canParse');
+    // the literal domain is declared exactly ONCE (the single-source point)
+    expect(indexing.match(/app\.koralink\.sa/g)?.length).toBe(1);
+    expect(read('src/app/robots.ts')).toContain('canonicalAppUrl()');
     // PR-Agent r1 (PR #387): og:image alt IS localized.
     expect(layout).toContain("'كورا لينك — نظّم وانضم إلى مباريات كرة القدم والبادل'");
     expect(layout).toContain('INDEXING_ENABLED');

@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
-import { INDEXING_ENABLED } from '@/lib/indexing';
+import { INDEXING_ENABLED, canonicalAppUrl } from '@/lib/indexing';
 import IntlClientProvider from '@/providers/IntlClientProvider';
 import QueryProvider from '@/providers/QueryProvider';
 import { ObservabilityProvider } from '@/providers/ObservabilityProvider';
@@ -54,16 +54,12 @@ export async function generateMetadata({
   // for iOS Safari, which skips streamed metadata).
   const resolved = await params;
   const locale = resolved?.locale === 'en' ? 'en' : 'ar';
-  // D-20261216-02 (run #277): canonical base for og:image etc. — without it
-  // the OG image URL resolves relative to the serving origin. PR-Agent r1
-  // (PR #387): new URL() THROWS on a malformed env value (e.g. scheme-less),
-  // which would 500 every page — parse defensively and fall back.
-  const RAW_APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://app.koralink.sa';
-  const APP_URL = URL.canParse(RAW_APP_URL)
-    ? RAW_APP_URL
-    : 'https://app.koralink.sa';
   return {
-    metadataBase: new URL(APP_URL),
+    // D-20261216-02 (run #277): canonical base for og:image etc. — without it
+    // the OG image URL resolves relative to the serving origin. PR-Agent r1+r2
+    // (PR #387): parse is GUARDED and the fallback domain is single-sourced
+    // via canonicalAppUrl() (shared with robots.ts) so they can never diverge.
+    metadataBase: new URL(canonicalAppUrl()),
     title: {
       default: 'KoraLink',
       template: '%s | KoraLink',
