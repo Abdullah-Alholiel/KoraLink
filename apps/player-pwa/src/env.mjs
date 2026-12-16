@@ -10,7 +10,11 @@ export const env = createEnv({
     // Observability — graceful no-op when DSNs are empty
     NEXT_PUBLIC_SENTRY_DSN: z.string().default(''),
     NEXT_PUBLIC_POSTHOG_KEY: z.string().default(''),
-    NEXT_PUBLIC_POSTHOG_HOST: z.string().default('https://app.posthog.com'),
+    // t_21195f09 (owner P1, PDPL): default host is the EU ingest — analytics
+    // must land on EU servers when ever switched on. Prod env may still pin
+    // us.i.posthog.com explicitly (the owner flips it alongside the EU
+    // project key at the same sitting); the CODE default is EU.
+    NEXT_PUBLIC_POSTHOG_HOST: z.string().default('https://eu.i.posthog.com'),
     // P1-66 (run #135): public VAPID key for web push — empty = push not
     // configured (the hook reports 'not-configured' instead of subscribing).
     NEXT_PUBLIC_VAPID_PUBLIC_KEY: z.string().default(''),

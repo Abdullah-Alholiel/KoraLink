@@ -36,6 +36,13 @@ ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_ENV
 ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
 ARG NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR
+# t_21195f09 (owner P1 observability): Sentry release for the whole bundle —
+# server/edge read it at build time via the SDK's value-injection loader, the
+# client config via the injected SENTRY_RELEASE global + process.env.
+# Docker per-app contexts have NO .git, so without this arg every error lands
+# on one un-versioned release. Unset → nothing is injected (option omits
+# itself). CI/Coolify: pass --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)".
+ARG SENTRY_RELEASE
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_MAPBOX_TOKEN=$NEXT_PUBLIC_MAPBOX_TOKEN \
     NEXT_PUBLIC_MOYASAR_KEY=$NEXT_PUBLIC_MOYASAR_KEY \
@@ -46,10 +53,17 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_SENTRY_ENV=$NEXT_PUBLIC_SENTRY_ENV \
     NEXT_PUBLIC_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_VAPID_PUBLIC_KEY \
     NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=$NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR \
+    SENTRY_RELEASE=$SENTRY_RELEASE \
     NEXT_TELEMETRY_DISABLED=1
 
 # KORALINK_NO_RESTART: the postbuild hook (sync-standalone.mjs) restarts the
 # systemd service on the VPS; inside Docker there is no systemd unit.
+
+# t_21195f09 (owner P1 observability): Sentry release injection — the
+# ARG/ENV pair ABOVE (lines 42/53) already carries SENTRY_RELEASE into the
+# build; nothing further needed here. Kept as a comment anchor: CI/Coolify
+# passes --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" alongside GIT_SHA.
+
 RUN KORALINK_NO_RESTART=1 npm run build
 
 # Guard: this image builds from a PER-APP context, so the workspace-root
