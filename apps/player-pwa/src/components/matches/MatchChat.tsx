@@ -689,8 +689,9 @@ export default function MatchChat({
                 type="button"
                 onClick={() => photoInputRef.current?.click()}
                 disabled={isUploadingPhoto}
+                aria-busy={isUploadingPhoto}
                 className="w-10 h-10 min-h-hit min-w-hit rounded-full flex items-center justify-center flex-shrink-0 transition-all active:scale-95 bg-gray-100 text-gray-500 disabled:opacity-60"
-                aria-label={t('chatSheet.sendPhoto')}
+                aria-label={t(isUploadingPhoto ? 'chatSheet.photoUploading' : 'chatSheet.sendPhoto')}
               >
                 {isUploadingPhoto ? (
                   <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
