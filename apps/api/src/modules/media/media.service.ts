@@ -4,7 +4,7 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
-import { disputes, match_players, users, venues } from '../../database/schema';
+import { disputes, match_messages, match_players, matches, users, venues } from '../../database/schema';
 import {
   StorageService,
   StorageNotConfiguredError,
@@ -28,6 +28,9 @@ export const MAX_VENUE_IMAGES = 6;
  * is storage cost with no product purpose.
  */
 export const ORPHAN_GRACE_HOURS = 72;
+
+/** UUID shape for chat-prefix match ids (mirrors storage.service UUID_RE). */
+const CHAT_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Media service (P1-38, run #170): venue photo upload + serve.
@@ -686,6 +689,139 @@ export class MediaService {
       );
     }
     return deleted;
+  }
+
+  /**
+   * P2-479 (run #276): reap ORPHAN match-chat photo attachments.
+   *
+   * Mirrors the P2-428 dispute reaper's safety shape: message rows are the
+   * source of truth (object age alone never deletes anything), the shared
+   * ORPHAN_GRACE_HOURS (72h) window applies BOTH to the match state and as
+   * a per-object age floor, and a tick never throws (per-object deletes are
+   * failure-contained; storage-down is Sentry-tagged and retried on the
+   * next tick).
+   *
+   * Two legs:
+   *   LEG A — TERMINAL matches (Completed / Cancelled) whose latest status
+   *     change is older than the grace window (`matches.updated_at` is
+   *     stamped by every status writer, so it anchors cancel and complete
+   *     uniformly). Live Open/Full/InProgress matches are NEVER touched; an
+   *     upload that crashed between PUT and send self-heals into leg A when
+   *     the match later reaches a terminal status (or into leg B on
+   *     hard-delete). A bucket-wide unreferenced scan would need a
+   *     cross-module service import (hex boundary) and is deliberately out
+   *     of scope for this pass.
+   *   LEG B — chat prefixes whose owning match row no longer exists
+   *     (hard-delete / PDPL purge): `match_messages` cascades away, so the
+   *     serve route can never resolve the id while the bytes keep holding
+   *     the per-match upload cap. Prefix ids that are not UUID-shaped are
+   *     foreign/tempered keys — skip, never delete.
+   *
+   * After the reap, `chatUrl` links to reaped objects degrade to the
+   * graceful photo-unavailable state (same story the dispute reaper
+   * shipped with). Returns the number of objects deleted.
+   */
+  async reapOrphanChatAttachments(): Promise<number> {
+    let deleted = 0;
+    let failed = 0;
+    const objectCutoff = new Date(Date.now() - ORPHAN_GRACE_HOURS * 3_600_000);
+    try {
+      // LEG A: terminal matches past the grace window.
+      const staleMatches = await this.db
+        .select({ id: matches.id, updatedAt: matches.updated_at })
+        .from(matches)
+        .where(
+          and(
+            inArray(matches.status, ['Completed', 'Cancelled']),
+            lt(
+              matches.updated_at,
+              sql`now() - (${ORPHAN_GRACE_HOURS} * interval '1 hour')`,
+            ),
+          ),
+        );
+      for (const row of staleMatches) {
+        const res = await this.reapChatPrefix(`chat/${row.id.toLowerCase()}/`, objectCutoff);
+        deleted += res.deleted;
+        failed += res.failed;
+      }
+
+      // LEG B: chat prefixes whose owning match row is gone entirely
+      // (hard-delete / PDPL purge). Candidates are the DISTINCT UUID-shaped
+      // prefix ids present in the bucket (anything else is a foreign or
+      // tempered key — skip, never delete); a live-row IN query over those
+      // ids decides which prefixes are ownerless.
+      const candidates = Array.from(
+        new Set(
+          (await this.storage.listChatObjects('chat/'))
+            .map((o) => {
+              const id = o.key.split('/')[1] ?? '';
+              return CHAT_PREFIX_ID_RE.test(id) ? id.toLowerCase() : null;
+            })
+            .filter((id): id is string => id !== null),
+        ),
+      );
+      const existingRows =
+        candidates.length > 0
+          ? await this.db
+              .select({ id: matches.id })
+              .from(matches)
+              .where(inArray(matches.id, candidates))
+          : [];
+      const existing = new Set(existingRows.map((r) => r.id.toLowerCase()));
+      for (const id of candidates) {
+        if (existing.has(id)) continue;
+        const res = await this.reapChatPrefix(`chat/${id}/`, objectCutoff);
+        deleted += res.deleted;
+        failed += res.failed;
+      }
+    } catch (err) {
+      this.logger.error(`orphan chat-attachment sweep failed: ${(err as Error).message}`);
+      Sentry.captureException(err, { tags: { scope: 'media.chatOrphanReaper' } });
+    }
+    if (failed > 0) {
+      Sentry.captureMessage(`orphan chat-attachment deletes failed for ${failed} object(s)`, {
+        level: 'warning',
+        tags: { scope: 'media.chatOrphanReaper' },
+      });
+    }
+    return deleted;
+  }
+
+  /**
+   * Reap one match-chat prefix: list the raw S3 keys, delete each object
+   * whose LastModified predates the grace cutoff (per-object age floor —
+   * a photo sent moments before terminal status is spared even on an
+   * orphan match), consuming MANAGED paths via deleteChatImage (the raw
+   * LIST key gets the /media/ prefix added HERE — the P2-428 r4 lesson:
+   * the un-prefixed call deleted nothing while counting successes).
+   * Never throws; storage failures are counted in the result.
+   */
+  private async reapChatPrefix(
+    prefix: string,
+    objectCutoff: Date,
+  ): Promise<{ deleted: number; failed: number }> {
+    let deleted = 0;
+    let failed = 0;
+    let objects: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
+    try {
+      objects = await this.storage.listChatObjects(prefix);
+    } catch (err) {
+      this.logger.warn(`orphan chat reaper list failed: ${prefix}: ${(err as Error).message}`);
+      return { deleted, failed: failed + 1 };
+    }
+    for (const obj of objects) {
+      if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
+      try {
+        await this.storage.deleteChatImage(`/media/${obj.key}`);
+        deleted += 1;
+      } catch (err) {
+        failed += 1;
+        this.logger.warn(
+          `orphan chat reaper delete failed: ${obj.key}: ${(err as Error).message}`,
+        );
+      }
+    }
+    return { deleted, failed };
   }
 }
 
