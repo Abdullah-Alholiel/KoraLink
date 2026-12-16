@@ -39,7 +39,12 @@ describe('robots + OG metadata (run #277, D-20261216-02)', () => {
     expect(layout).toContain("url: '/og-default.png'");
     expect(layout).toContain('width: 1200');
     expect(layout).toContain('height: 630');
-    expect(layout).toContain('metadataBase: new URL(');
+    // PR-Agent r1 (PR #387): the URL parse is guarded — malformed
+    // NEXT_PUBLIC_APP_URL must fall back, not throw in generateMetadata.
+    expect(layout).toContain('URL.canParse');
+    expect(layout).toContain('metadataBase: new URL(APP_URL)');
+    // PR-Agent r1 (PR #387): og:image alt IS localized.
+    expect(layout).toContain("'كورا لينك — نظّم وانضم إلى مباريات كرة القدم والبادل'");
     expect(layout).toContain('INDEXING_ENABLED');
     // page-level noindex mirrors robots.ts — both layers present
     expect(layout).toContain('index: false');

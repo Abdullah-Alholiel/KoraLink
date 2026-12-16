@@ -54,13 +54,16 @@ export async function generateMetadata({
   // for iOS Safari, which skips streamed metadata).
   const resolved = await params;
   const locale = resolved?.locale === 'en' ? 'en' : 'ar';
+  // D-20261216-02 (run #277): canonical base for og:image etc. — without it
+  // the OG image URL resolves relative to the serving origin. PR-Agent r1
+  // (PR #387): new URL() THROWS on a malformed env value (e.g. scheme-less),
+  // which would 500 every page — parse defensively and fall back.
+  const RAW_APP_URL = process.env.NEXT_PUBLIC_APP_URL || 'https://app.koralink.sa';
+  const APP_URL = URL.canParse(RAW_APP_URL)
+    ? RAW_APP_URL
+    : 'https://app.koralink.sa';
   return {
-    // D-20261216-02 (run #277): canonical base for og:image etc. — without
-    // it the OG image URL resolves relative to the serving origin, which
-    // breaks link previews on non-canonical hosts.
-    metadataBase: new URL(
-      process.env.NEXT_PUBLIC_APP_URL || 'https://app.koralink.sa',
-    ),
+    metadataBase: new URL(APP_URL),
     title: {
       default: 'KoraLink',
       template: '%s | KoraLink',
@@ -98,12 +101,17 @@ export async function generateMetadata({
       // D-20261216-02 (run #277): shared invite links must render a real
       // link card. One brand card serves both locales (Arabic OG rendering
       // is unreliable across link apps); /og-default.png is 1200×630.
+      // PR-Agent r1 (PR #387): alt text IS localized (the card image itself
+      // stays single-brand).
       images: [
         {
           url: '/og-default.png',
           width: 1200,
           height: 630,
-          alt: 'KoraLink — organise and join football & padel matches',
+          alt:
+            locale === 'en'
+              ? 'KoraLink — organise and join football & padel matches'
+              : 'كورا لينك — نظّم وانضم إلى مباريات كرة القدم والبادل',
         },
       ],
     },
