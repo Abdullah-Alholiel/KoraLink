@@ -324,8 +324,8 @@ export class StorageService {
 
   /**
    * Store an uploaded avatar. Returns the canonical /media/avatars/... path.
-   * Throws StorageNotConfiguredError / Error('unsupported image
-   * type') / StorageUploadRejectedError('too-large') / storage PUT errors — the caller maps them.
+   * Throws StorageNotConfiguredError / StorageUploadRejectedError('unsupported-type' |
+   * 'too-large') / storage PUT errors — the caller maps them.
    */
   async putAvatar(userId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.avatarConfigured) throw new StorageNotConfiguredError('avatars');
@@ -618,8 +618,8 @@ export class StorageService {
    * Store a match-chat image. Returns the canonical /media/chat/... path.
    * Keys are CONTENT-ADDRESSED (sha256): a retried upload of the same bytes
    * PUTs the same object — idempotent by construction. Throws
-   * StorageNotConfiguredError / Error('unsupported image type') /
-   * StorageUploadRejectedError('too-large') / storage PUT errors — same contract as every
+   * StorageNotConfiguredError / StorageUploadRejectedError('unsupported-type' |
+   * 'too-large') / storage PUT errors — same contract as every
    * other put* on this class.
    */
   async putChatImage(matchId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
