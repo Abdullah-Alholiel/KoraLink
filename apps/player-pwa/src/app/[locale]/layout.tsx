@@ -3,6 +3,7 @@ import localFont from 'next/font/local';
 import IntlClientProvider from '@/providers/IntlClientProvider';
 import QueryProvider from '@/providers/QueryProvider';
 import { ObservabilityProvider } from '@/providers/ObservabilityProvider';
+import { ConsentBanner } from '@/components/common/ConsentBanner';
 import { LocationProvider } from '@/providers/LocationProvider';
 import AuthBootstrap from '@/components/auth/AuthBootstrap';
 import PushNavHandler from '@/components/layout/PushNavHandler';
@@ -166,6 +167,10 @@ export default async function RootLayout({
                   <InstallPrompt />
                   <div className="app-shell">{children}</div>
                 </InstallLandingGuard>
+                {/* t_21195f09 (PDPL): analytics consent — mounts before the
+                    provider tree closes so it floats above everything; itself
+                    no-op when analytics are unconfigured (launch state). */}
+                <ConsentBanner />
               </LocationProvider>
             </IntlClientProvider>
           </ObservabilityProvider>

@@ -27,6 +27,7 @@ import {
 } from './common/security/cache-store';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
+import { resolveBuildCommit } from './common/utils/build-identity';
 
 async function bootstrap(): Promise<void> {
   // F2 (run #223): buffer the raw request body so the Moyasar webhook
@@ -114,10 +115,18 @@ async function bootstrap(): Promise<void> {
   // ── Sentry error tracking (env-gated — no-op without SENTRY_DSN) ────────
   const sentryDsn = configService.get<string>('SENTRY_DSN', '');
   if (sentryDsn) {
+    // t_21195f09 (owner P1 observability): stamp the release with the SAME
+    // build identity /health serves (resolveBuildCommit — RENDER_GIT_COMMIT /
+    // SOURCE_COMMIT / GIT_SHA, first set wins). Without it Sentry groups
+    // every deploy under one un-versioned release: no per-deploy triage, no
+    // regression tracking, no source-map matching. Bare local boots without
+    // a commit simply omit the field (SDK default applies).
+    const release = resolveBuildCommit();
     Sentry.init({
       dsn: sentryDsn,
       environment: configService.get('NODE_ENV', 'development'),
       tracesSampleRate: 0.1,
+      ...(release ? { release } : {}),
       beforeSend(event) {
         // P2-110 (run #137): CORS probe denials are classified at deny time
         // (cors-origin.ts isProbeShapedOrigin → `CORS_PROBE_BLOCKED:` message)

@@ -35,6 +35,9 @@ const mockCaptureMessage = Sentry.captureMessage as jest.Mock;
 
 const HOUR_MS = 60 * 60 * 1000;
 const NOW = Date.now();
+// t_21195f09: shared no-op heartbeat double for direct constructions — these
+// specs exercise reconcileOnce logic, not the tick wiring (its own suite).
+const noopHeartbeat = { fire: jest.fn().mockResolvedValue(false) } as unknown as import('../../common/observability/heartbeat.service').HeartbeatService;
 const PENDING_ROWS = [
   {
     id: '11111111-1111-4111-8111-111111111111',
@@ -127,12 +130,16 @@ function makeService(opts: {
     WALLET_TOPUP_ENABLED: opts.enabled === false ? 'false' : 'true',
     MOYASAR_SECRET_KEY: opts.hasKey === false ? undefined : 'sk_test_x',
   });
+  // t_21195f09: heartbeat double — these sweeps run through handleReconcileTick
+  // (success → fire); tests that assert the ping have their own suite.
+  const heartbeat = { fire: jest.fn().mockResolvedValue(false) } as unknown as import('../../common/observability/heartbeat.service').HeartbeatService;
   const service = new WalletReconcileService(
     (opts.db ?? makeDb({ pendingRows: opts.pendingRows })) as never,
     config,
     topupService,
+    heartbeat,
   );
-  return { service, verify };
+  return { service, verify, heartbeat };
 }
 
 beforeEach(() => {
@@ -407,7 +414,7 @@ describe('WalletReconcileService — P2-314 age-out visibility', () => {
     const mutableDb = makeDb({ pendingRows: rows });
     const config = makeConfig({ WALLET_TOPUP_ENABLED: 'true', MOYASAR_SECRET_KEY: 'sk_test_x' });
     const topupService = { verifyTopup: jest.fn() } as unknown as WalletTopupService;
-    const service = new WalletReconcileService(mutableDb as never, config, topupService);
+    const service = new WalletReconcileService(mutableDb as never, config, topupService, noopHeartbeat);
 
     mockList.mockResolvedValue([]);
     await service.reconcileOnce(); // tick 1: alerts once
@@ -586,7 +593,7 @@ describe('WalletReconcileService — abandoned-intent expiry (t_b8468d98)', () =
       WALLET_TOPUP_INTENT_EXPIRY_HOURS: '6',
     });
     const topupService = { verifyTopup: jest.fn() } as unknown as WalletTopupService;
-    const service = new WalletReconcileService(db as never, config, topupService);
+    const service = new WalletReconcileService(db as never, config, topupService, noopHeartbeat);
     mockList.mockResolvedValue([]);
     const out = await service.reconcileOnce();
     expect(out.expired).toBe(1);
@@ -609,7 +616,7 @@ describe('WalletReconcileService — abandoned-intent expiry (t_b8468d98)', () =
       WALLET_TOPUP_INTENT_EXPIRY_HOURS: '-5',
     });
     const topupService = { verifyTopup: jest.fn() } as unknown as WalletTopupService;
-    const service = new WalletReconcileService(db as never, config, topupService);
+    const service = new WalletReconcileService(db as never, config, topupService, noopHeartbeat);
     const out = await service.reconcileOnce();
     expect(out.expired).toBe(1);
     expect(mockCaptureMessage).toHaveBeenCalledWith(
@@ -637,7 +644,7 @@ describe('WalletReconcileService — abandoned-intent expiry (t_b8468d98)', () =
     mockList.mockResolvedValue([]);
     const config = makeConfig({ WALLET_TOPUP_ENABLED: 'true', MOYASAR_SECRET_KEY: 'sk_test_x' });
     const topupService = { verifyTopup: jest.fn() } as unknown as WalletTopupService;
-    const service = new WalletReconcileService(dbProxy as never, config, topupService);
+    const service = new WalletReconcileService(dbProxy as never, config, topupService, noopHeartbeat);
     const out1 = await service.reconcileOnce(); // expires X → guard={X}
     expect(out1.expired).toBe(1);
     current = db2 as Record<string, unknown>;
@@ -661,7 +668,7 @@ describe('WalletReconcileService — abandoned-intent expiry (t_b8468d98)', () =
     };
     const config = makeConfig({ WALLET_TOPUP_ENABLED: 'true', MOYASAR_SECRET_KEY: 'sk_test_x' });
     const topupService = { verifyTopup: jest.fn() } as unknown as WalletTopupService;
-    const service = new WalletReconcileService(dbProxy as never, config, topupService);
+    const service = new WalletReconcileService(dbProxy as never, config, topupService, noopHeartbeat);
     await service.reconcileOnce(); // expired=1 → guard={X}, age-out + expiry alerts fire
     current = second.db as Record<string, unknown>;
     const out2 = await service.reconcileOnce(); // X still pending → excluded

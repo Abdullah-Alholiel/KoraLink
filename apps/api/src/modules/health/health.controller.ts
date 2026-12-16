@@ -1,9 +1,12 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { TurnstileService } from '../../common/captcha/turnstile.service';
 import { UnifonicService } from '../auth/unifonic.service';
 import { isProdLike } from '../../common/utils/env-flags';
+import { ReadinessService } from './readiness.service';
 
 // D-20261121-01 (run #221): build identity must survive the Coolify cutover.
 // Render injects RENDER_GIT_COMMIT, Coolify/Docker builds carry GIT_SHA (the
@@ -11,15 +14,10 @@ import { isProdLike } from '../../common/utils/env-flags';
 // empty string never satisfies (empty = absent for identity purposes) so a
 // half-configured platform falls through to the next variable instead of
 // shipping an empty commit stamp that release-verify would treat as truth.
-export function resolveBuildCommit(
-  env: NodeJS.ProcessEnv = process.env,
-): string | undefined {
-  for (const key of ['RENDER_GIT_COMMIT', 'SOURCE_COMMIT', 'GIT_SHA'] as const) {
-    const v = env[key];
-    if (v) return v;
-  }
-  return undefined;
-}
+// t_21195f09: implementation moved to common/utils/build-identity.ts (main.ts
+// stamps the SAME commit into the Sentry release); re-exported here so every
+// existing import path keeps working.
+export { resolveBuildCommit } from '../../common/utils/build-identity';
 
 /** t_73b5b0dd: phone-channel availability advertised to the PWA login. */
 export interface SmsStatus {
@@ -27,18 +25,20 @@ export interface SmsStatus {
 }
 
 @ApiTags('health')
+@SkipThrottle()
 @Controller('health')
 export class HealthController {
   constructor(
     private readonly turnstile: TurnstileService,
     private readonly unifonic: UnifonicService,
     private readonly config: ConfigService,
+    private readonly readiness: ReadinessService,
   ) {}
 
   @Get()
   @ApiOperation({ summary: 'Liveness probe for container orchestration' })
   check() {
-    const commit = resolveBuildCommit();
+    const commit = resolveBuildCommitLocal();
     return {
       status: 'ok',
       timestamp: new Date().toISOString(),
@@ -63,4 +63,33 @@ export class HealthController {
       } satisfies SmsStatus,
     };
   }
+
+  /**
+   * t_21195f09 (owner P1 observability): READINESS — can this instance reach
+   * the database right now? Runs SELECT 1 under a 2 s wall clock; 503 with a
+   * coarse body when it cannot. Outside monitors (Healthchecks/Uptime Kuma)
+   * alert on this the moment the DB path dies — liveness stays 200 the whole
+   * time. No secrets, no row data, no error text in the body.
+   */
+  @Get('ready')
+  @SkipThrottle()
+  @ApiOperation({
+    summary: 'Readiness probe — database reachability (503 when unreachable)',
+  })
+  async ready(@Res() res: Response): Promise<void> {
+    const result = await this.readiness.checkDatabase();
+    if (result.ok) {
+      res.status(HttpStatus.OK).json({ status: 'ok', db: 'ok' });
+      return;
+    }
+    res.status(HttpStatus.SERVICE_UNAVAILABLE).json({
+      status: 'unavailable',
+      db: result.detail ?? 'unreachable',
+    });
+  }
 }
+
+// Local alias: the class body uses the re-exported helper. Import form keeps
+// the module's public surface unchanged while satisfying the linter's import
+// ordering (the re-export above stays first, mirroring the original file).
+import { resolveBuildCommit as resolveBuildCommitLocal } from '../../common/utils/build-identity';

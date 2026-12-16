@@ -34,6 +34,12 @@ ARG NEXT_PUBLIC_POSTHOG_HOST
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_ENV
 ARG NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR
+# t_21195f09 (owner P1 observability): Sentry release baked into the bundle —
+# Docker contexts carry NO .git, so the SDK's git fallback finds nothing and
+# every admin error lands on one un-versioned release. The SDK reads
+# process.env.SENTRY_RELEASE at build time (value-injection loader) and the
+# client config applies it. Unset → nothing injected (option omits itself).
+ARG SENTRY_RELEASE
 # Build identity (D-20261211-01, run #267) — accepted for parity with the
 # player-pwa image (CI passes --build-arg GIT_SHA to all three); the admin
 # console currently exposes it nowhere (no §8-equivalent probe needed yet).
@@ -46,6 +52,7 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
     NEXT_PUBLIC_SENTRY_ENV=$NEXT_PUBLIC_SENTRY_ENV \
     NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=$NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR \
+    SENTRY_RELEASE=$SENTRY_RELEASE \
     NEXT_TELEMETRY_DISABLED=1
 
 # KORALINK_NO_RESTART: the postbuild hook (sync-standalone.mjs) restarts the
