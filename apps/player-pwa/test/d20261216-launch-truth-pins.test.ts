@@ -59,6 +59,9 @@ describe('launch-state legal copy truth (run #277, D-20261216-01)', () => {
 
   it('AR sharing qualifies BOTH SMS and push as not active (no data flows today)', () => {
     expect(ar.privacySharingBody1).toContain('غير مفعّلة عند الإطلاق');
+    // PR-Agent r1 (PR #386): the qualifier must jointly cover Unifonic AND
+    // push — the plural dual form (فهما غير مفعّلين) attaches to both.
+    expect(ar.privacySharingBody1).toContain('فهما غير مفعّلين عند الإطلاق');
     expect(ar.privacySharingBody1).toContain('لا يستلم أي مزود رسائل قصيرة أو إشعارات بياناتك اليوم');
     expect(ar.privacySharingBody1).toContain('داخل المملكة (الرياض)');
     // corruption guards: no typo forms reintroduced
@@ -83,6 +86,10 @@ describe('launch-state legal copy truth (run #277, D-20261216-01)', () => {
     expect(ar.termsPaymentsBody4).toContain('مسودة');
     expect(ar.termsPaymentsBody4).toContain('هامش المنصة');
     expect(ar.termsPaymentsBody4).toContain('يُعرض كبند منفصل قبل الدفع');
+    // PR-Agent r1 (PR #386): brand name consistency — the legal namespace
+    // writes the entity with a space everywhere (privacyIntro, termsIntro).
+    expect(ar.termsPaymentsBody4).toContain('«كورا لينك»');
+    expect(ar.termsPaymentsBody4).not.toContain('كورالينك');
   });
 
   it('effective date advances with the material change (16 December 2026)', () => {
