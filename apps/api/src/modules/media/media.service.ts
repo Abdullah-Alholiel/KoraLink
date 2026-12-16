@@ -34,11 +34,14 @@ export const MAX_VENUE_IMAGES = 6;
 export const ORPHAN_GRACE_HOURS = 72;
 
 /**
- * P2-484 (run #277, Reviewer A #277): the reaper's inputs are BOUNDED so one
- * tick can neither scan an unbounded terminal-match table nor issue an
- * unbounded IN query over bucket prefixes. Leftover work rides the next
- * daily tick (37 6 * * *) — the sweep is idempotent, so truncation is a
- * delay, never a loss.
+ * P2-484 (run #277, Reviewer A #277; PR-Agent r1 round-trip): the reaper's
+ * per-tick work is BOUNDED, and the bounds ROTATE instead of truncating —
+ * a fixed oldest-first window would re-select the same rows every tick and
+ * starve everything beyond the cap (rows 1001+ would NEVER be reaped).
+ * LEG A walks the stale set with an advancing OFFSET; LEG B walks the
+ * candidate set with an advancing start index. Every stale row / candidate
+ * prefix is guaranteed a tick within ceil(total/limit) ticks — truncation
+ * delays a reap, never loses one.
  */
 export const ORPHAN_LEG_LIMIT = 1000;
 export const ORPHAN_CANDIDATE_LIMIT = 2000;
@@ -57,6 +60,14 @@ const CHAT_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
+  /**
+   * P2-484 (PR-Agent r1): advancing window offsets — persisted across ticks
+   * so the bounded reaper ROTATES through the stale set instead of re-selecting
+   * the same first N rows forever. Reset to 0 whenever a tick sees a set
+   * smaller than its window (everything was covered).
+   */
+  private orphanLegOffset = 0;
+  private orphanCandidateOffset = 0;
 
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
@@ -788,9 +799,10 @@ export class MediaService {
     let listOutages = 0;
     const objectCutoff = new Date(Date.now() - ORPHAN_GRACE_HOURS * 3_600_000);
     try {
-      // LEG A: terminal matches past the grace window. Ordered + limited
-      // (P2-484): the terminal set grows monotonically — oldest first, at
-      // most ORPHAN_LEG_LIMIT per tick.
+      // LEG A: terminal matches past the grace window. Ordered + bounded
+      // (P2-484): the terminal set grows monotonically — the window ROTATES
+      // via the advancing offset (PR-Agent r1: a fixed oldest-first window
+      // would re-select the same rows every tick and starve rows 1001+).
       const staleMatches = await this.db
         .select({ id: matches.id, updatedAt: matches.updated_at })
         .from(matches)
@@ -804,7 +816,12 @@ export class MediaService {
           ),
         )
         .orderBy(asc(matches.updated_at))
-        .limit(ORPHAN_LEG_LIMIT);
+        .limit(ORPHAN_LEG_LIMIT)
+        .offset(this.orphanLegOffset);
+      // Advance/rotate: when the window covered everything that remains,
+      // restart from the oldest; otherwise step past what this tick swept.
+      this.orphanLegOffset =
+        staleMatches.length < ORPHAN_LEG_LIMIT ? 0 : this.orphanLegOffset + ORPHAN_LEG_LIMIT;
       for (const row of staleMatches) {
         const res = await this.reapChatPrefix(`chat/${row.id.toLowerCase()}/`, objectCutoff);
         deleted += res.deleted;
@@ -817,10 +834,10 @@ export class MediaService {
       // prefix ids present in the bucket (anything else is a foreign or
       // tempered key — skip, never delete); a live-row IN query over those
       // ids decides which prefixes are ownerless.
-      // P2-484: cap the IN query — beyond ORPHAN_CANDIDATE_LIMIT unique
-      // prefixes the oldest-seen ids are processed this tick, the rest ride
-      // the next daily tick (bucket listing order is stable enough between
-      // ticks; truncation delays a reap, never loses one).
+      // P2-484: cap the IN query — the candidate window ROTATES through the
+      // bucket set via the advancing start index (PR-Agent r1: bucket listing
+      // order is insertion order, so a fixed head slice could starve prefixes
+      // beyond the window forever).
       const candidates = Array.from(
         new Set(
           (await this.storage.listChatObjects('chat/'))
@@ -830,16 +847,29 @@ export class MediaService {
             })
             .filter((id): id is string => id !== null),
         ),
-      ).slice(0, ORPHAN_CANDIDATE_LIMIT);
+      );
+      let window = candidates;
+      if (candidates.length > ORPHAN_CANDIDATE_LIMIT) {
+        const start = this.orphanCandidateOffset % candidates.length;
+        window = candidates.slice(start, start + ORPHAN_CANDIDATE_LIMIT);
+        if (window.length < ORPHAN_CANDIDATE_LIMIT) {
+          // wrap-around window: prepend from the head so the tick still
+          // processes exactly ORPHAN_CANDIDATE_LIMIT candidates
+          window = [...window, ...candidates.slice(0, ORPHAN_CANDIDATE_LIMIT - window.length)];
+        }
+        this.orphanCandidateOffset = (start + ORPHAN_CANDIDATE_LIMIT) % candidates.length;
+      } else {
+        this.orphanCandidateOffset = 0;
+      }
       const existingRows =
-        candidates.length > 0
+        window.length > 0
           ? await this.db
               .select({ id: matches.id })
               .from(matches)
-              .where(inArray(matches.id, candidates))
+              .where(inArray(matches.id, window))
           : [];
       const existing = new Set(existingRows.map((r) => r.id.toLowerCase()));
-      for (const id of candidates) {
+      for (const id of window) {
         if (existing.has(id)) continue;
         const res = await this.reapChatPrefix(`chat/${id}/`, objectCutoff);
         deleted += res.deleted;
