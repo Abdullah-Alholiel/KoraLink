@@ -4,7 +4,7 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
-import { disputes, match_messages, match_players, matches, users, venues } from '../../database/schema';
+import { disputes, match_players, matches, users, venues } from '../../database/schema';
 import {
   StorageService,
   StorageNotConfiguredError,
@@ -694,12 +694,13 @@ export class MediaService {
   /**
    * P2-479 (run #276): reap ORPHAN match-chat photo attachments.
    *
-   * Mirrors the P2-428 dispute reaper's safety shape: message rows are the
-   * source of truth (object age alone never deletes anything), the shared
-   * ORPHAN_GRACE_HOURS (72h) window applies BOTH to the match state and as
-   * a per-object age floor, and a tick never throws (per-object deletes are
-   * failure-contained; storage-down is Sentry-tagged and retried on the
-   * next tick).
+   * Mirrors the P2-428 dispute reaper's safety shape: the MATCH ROW is the
+   * source of truth (leg A = terminal status with a stale updated_at; leg B
+   * = row no longer exists), the shared ORPHAN_GRACE_HOURS (72h) window
+   * applies BOTH to the match state and as a per-object age floor, and a
+   * tick never throws (per-object deletes are failure-contained;
+   * storage-down is Sentry-tagged and retried on the next tick).
+   * Object age alone never deletes anything.
    *
    * Two legs:
    *   LEG A — TERMINAL matches (Completed / Cancelled) whose latest status
@@ -723,7 +724,7 @@ export class MediaService {
    */
   async reapOrphanChatAttachments(): Promise<number> {
     let deleted = 0;
-    let failed = 0;
+    const listFailed: string[] = [];
     const objectCutoff = new Date(Date.now() - ORPHAN_GRACE_HOURS * 3_600_000);
     try {
       // LEG A: terminal matches past the grace window.
@@ -742,7 +743,7 @@ export class MediaService {
       for (const row of staleMatches) {
         const res = await this.reapChatPrefix(`chat/${row.id.toLowerCase()}/`, objectCutoff);
         deleted += res.deleted;
-        failed += res.failed;
+        listFailed.push(...res.listFailed);
       }
 
       // LEG B: chat prefixes whose owning match row is gone entirely
@@ -772,17 +773,20 @@ export class MediaService {
         if (existing.has(id)) continue;
         const res = await this.reapChatPrefix(`chat/${id}/`, objectCutoff);
         deleted += res.deleted;
-        failed += res.failed;
+        listFailed.push(...res.listFailed);
       }
     } catch (err) {
       this.logger.error(`orphan chat-attachment sweep failed: ${(err as Error).message}`);
       Sentry.captureException(err, { tags: { scope: 'media.chatOrphanReaper' } });
     }
-    if (failed > 0) {
-      Sentry.captureMessage(`orphan chat-attachment deletes failed for ${failed} object(s)`, {
-        level: 'warning',
-        tags: { scope: 'media.chatOrphanReaper' },
-      });
+    if (listFailed.length > 0) {
+      Sentry.captureMessage(
+        `orphan chat-attachment sweep: ${listFailed.length} delete(s) failed (${listFailed.join(', ')})`,
+        {
+          level: 'warning',
+          tags: { scope: 'media.chatOrphanReaper' },
+        },
+      );
     }
     return deleted;
   }
@@ -799,15 +803,15 @@ export class MediaService {
   private async reapChatPrefix(
     prefix: string,
     objectCutoff: Date,
-  ): Promise<{ deleted: number; failed: number }> {
+  ): Promise<{ deleted: number; listFailed: string[] }> {
     let deleted = 0;
-    let failed = 0;
+    const listFailed: string[] = [];
     let objects: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
     try {
       objects = await this.storage.listChatObjects(prefix);
     } catch (err) {
       this.logger.warn(`orphan chat reaper list failed: ${prefix}: ${(err as Error).message}`);
-      return { deleted, failed: failed + 1 };
+      return { deleted, listFailed };
     }
     for (const obj of objects) {
       if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
@@ -815,13 +819,13 @@ export class MediaService {
         await this.storage.deleteChatImage(`/media/${obj.key}`);
         deleted += 1;
       } catch (err) {
-        failed += 1;
+        listFailed.push(obj.key);
         this.logger.warn(
           `orphan chat reaper delete failed: ${obj.key}: ${(err as Error).message}`,
         );
       }
     }
-    return { deleted, failed };
+    return { deleted, listFailed };
   }
 }
 
