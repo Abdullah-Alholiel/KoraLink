@@ -4,14 +4,17 @@ import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
-import { disputes, match_players, users, venues } from '../../database/schema';
+import { disputes, match_players, matches, users, venues } from '../../database/schema';
 import {
   StorageService,
   StorageNotConfiguredError,
+  StorageUploadRejectedError,
   MAX_UPLOAD_BYTES,
   MAX_AVATAR_BYTES,
   MAX_DISPUTE_BYTES,
   MAX_DISPUTE_UPLOAD_OBJECTS,
+  MAX_CHAT_BYTES,
+  MAX_CHAT_UPLOAD_OBJECTS,
 } from '../../common/storage/storage.service';
 
 type DB = PostgresJsDatabase<typeof schema>;
@@ -26,6 +29,9 @@ export const MAX_VENUE_IMAGES = 6;
  * is storage cost with no product purpose.
  */
 export const ORPHAN_GRACE_HOURS = 72;
+
+/** UUID shape for chat-prefix match ids (mirrors storage.service UUID_RE). */
+const CHAT_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Media service (P1-38, run #170): venue photo upload + serve.
@@ -93,6 +99,12 @@ export class MediaService {
         throw new ServiceUnavailableException('Venue photo storage is not configured.');
       }
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        throw new BadRequestException('Image exceeds the 5 MB limit.');
+      }
       if (msg.includes('unsupported image type')) {
         throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
       }
@@ -175,6 +187,12 @@ export class MediaService {
         throw new ServiceUnavailableException('Avatar storage is not configured.');
       }
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        throw new BadRequestException('Image exceeds the avatar size limit.');
+      }
       if (msg.includes('unsupported image type')) {
         throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
       }
@@ -255,6 +273,15 @@ export class MediaService {
         throw new ServiceUnavailableException('Dispute attachment storage is not configured.');
       }
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        if (err.reason === 'surface-cap') {
+          throw new ConflictException('This dispute already holds the maximum number of evidence images.');
+        }
+        throw new BadRequestException('Image exceeds the dispute evidence size limit.');
+      }
       if (msg.includes('unsupported image type')) {
         throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
       }
@@ -267,8 +294,18 @@ export class MediaService {
         // objects and DELETE .../uploads/:uploadId removes UNATTACHED ones on
         // a pre-terminal dispute (attached evidence stays immutable). The
         // stable code lets the PWA sheet render the storage-state UI.
+        // P2-462 (run #265): the cap copy is ROLE-SCOPED. Stored-upload
+        // management is reporter-or-Admin only (list/delete below); a
+        // non-reporter roster member who fills the shared cap must not be
+        // pointed at a manager they cannot open. (In-app the viewer is
+        // always the reporter — see the P2-435 refutation — so this branch
+        // matters for raw API clients and future surfaces.)
+        const capMessage =
+          actorRole === 'Admin' || dispute.reporter_id === actorId
+            ? `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. Open the dispute's stored uploads to remove any that are not attached, or contact support.`
+            : `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. The player who filed the dispute or an admin can free space from its stored uploads — try again later or contact support.`;
         throw new ConflictException({
-          message: `This dispute already has the maximum of ${MAX_DISPUTE_UPLOAD_OBJECTS} evidence images stored. Open the dispute's stored uploads to remove any that are not attached, or contact support.`,
+          message: capMessage,
           code: 'DISPUTE_UPLOAD_CAP',
         });
       }
@@ -315,9 +352,11 @@ export class MediaService {
     return img ? { body: img.body, contentType: img.contentType } : null;
   }
 
-  private async findDispute(disputeId: string): Promise<{ id: string; match_id: string | null } | undefined> {
+  private async findDispute(disputeId: string): Promise<
+    { id: string; match_id: string | null; reporter_id: string } | undefined
+  > {
     const [row] = await this.db
-      .select({ id: disputes.id, match_id: disputes.match_id })
+      .select({ id: disputes.id, match_id: disputes.match_id, reporter_id: disputes.reporter_id })
       .from(disputes)
       .where(eq(disputes.id, disputeId))
       .limit(1);
@@ -446,6 +485,97 @@ export class MediaService {
       .where(and(eq(match_players.match_id, matchId), eq(match_players.user_id, userId)))
       .limit(1);
     return !!row;
+  }
+
+  // ── Match-chat photos (P1-3 media leg, run #275) ─────────────────────────
+
+  /**
+   * Store one match-chat image. Authorization mirrors the lobby itself: the
+   * caller must be a roster member of the match (Admins are NOT exempt —
+   * unlike disputes there is no admin workflow over lobby chat; a non-member
+   * admin gets 403 like anyone else). The returned managed path is then
+   * referenced by the client's message send (`attachmentPath`); the message
+   * row is the source of truth for which object belongs to which message
+   * (same upload-then-reference contract as dispute evidence).
+   * Error mapping mirrors uploadVenueImage/uploadAvatar/uploadDisputeAttachment.
+   */
+  async uploadChatImage(
+    actorId: string,
+    matchId: string,
+    file: { buffer: Buffer; size: number; mimetype?: string },
+  ): Promise<{ path: string; bytes: number }> {
+    if (!file || !file.buffer || !file.buffer.length) {
+      throw new BadRequestException('No file uploaded (multipart field "file").');
+    }
+    if (file.size > MAX_CHAT_BYTES) {
+      throw new BadRequestException('Photo exceeds the 3 MB limit.');
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(matchId)) {
+      throw new BadRequestException('matchId must be a valid match id.');
+    }
+    if (!(await this.isRosterMember(actorId, matchId))) {
+      throw new ForbiddenException('Only match participants can send chat photos.');
+    }
+
+    let stored: { path: string; bytes: number; mime: string };
+    try {
+      stored = await this.storage.putChatImage(matchId, file.buffer, file.mimetype);
+    } catch (err) {
+      if (err instanceof StorageNotConfiguredError) {
+        throw new ServiceUnavailableException('Chat photo storage is not configured.');
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        if (err.reason === 'surface-cap') {
+          // Abuse-cost ceiling — stable code so the PWA renders authored copy.
+          throw new ConflictException({
+            message: `This match's chat already holds the maximum of ${MAX_CHAT_UPLOAD_OBJECTS} photos.`,
+            code: 'CHAT_UPLOAD_CAP',
+          });
+        }
+        throw new BadRequestException('Photo exceeds the 3 MB limit.');
+      }
+      if (msg.includes('unsupported image type')) {
+        throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+      }
+      if (msg.includes('too large')) {
+        throw new BadRequestException('Photo exceeds the 3 MB limit.');
+      }
+      if (msg.includes('chat upload cap reached')) {
+        // Abuse-cost ceiling — stable code so the PWA renders authored copy.
+        throw new ConflictException({
+          message: `This match's chat already holds the maximum of ${MAX_CHAT_UPLOAD_OBJECTS} photos.`,
+          code: 'CHAT_UPLOAD_CAP',
+        });
+      }
+      Sentry.captureException(err, { tags: { scope: 'media.chatUpload' } });
+      throw new InternalServerErrorException('Image storage is unavailable — try again shortly.');
+    }
+    return { path: stored.path, bytes: stored.bytes };
+  }
+
+  /**
+   * PR-Agent r7 precedent (run #244): member-scoped read — the caller must be
+   * a roster member of the match the image belongs to. Returns null on ANY
+   * denial (foreign caller, unknown key) so the route renders a uniform 404
+   * that never reveals whether the object exists.
+   */
+  async serveChatImageForActor(
+    actorId: string,
+    key: string,
+  ): Promise<{ body: Buffer; contentType: string } | null> {
+    const s3key = key.startsWith('chat/') ? key : `chat/${key}`;
+    const path = `/media/${s3key}`;
+    if (!this.storage.isManagedChatPath(path)) return null;
+    // /media/chat/<uuid>/<sha256>.<ext> → split ['','media','chat',<uuid>,…] → [3].
+    // (The run #244 live-E2E catch: index [2] reads the literal 'chat' segment.)
+    const matchId = path.split('/')[3];
+    if (!(await this.isRosterMember(actorId, matchId))) return null;
+    const img = await this.storage.getChatImage(path);
+    return img ? { body: img.body, contentType: img.contentType } : null;
   }
 
   /** Current avatar_url of a user, or null when missing/unset; null-null = no user. */
@@ -594,6 +724,159 @@ export class MediaService {
       );
     }
     return deleted;
+  }
+
+  /**
+   * P2-479 (run #276): reap ORPHAN match-chat photo attachments.
+   *
+   * Mirrors the P2-428 dispute reaper's safety shape: the MATCH ROW is the
+   * source of truth (leg A = terminal status with a stale updated_at; leg B
+   * = row no longer exists), the shared ORPHAN_GRACE_HOURS (72h) window
+   * applies BOTH to the match state and as a per-object age floor, and a
+   * tick never throws (per-object deletes are failure-contained;
+   * storage-down is Sentry-tagged and retried on the next tick).
+   * Object age alone never deletes anything.
+   *
+   * Two legs:
+   *   LEG A — TERMINAL matches (Completed / Cancelled) whose latest status
+   *     change is older than the grace window (`matches.updated_at` is
+   *     stamped by EVERY terminal-status writer — audited run #276 against
+   *     the PR-Agent r2 stale-anchor challenge: completeMatch and
+   *     cancelMatch write via withTimestamp, the autoComplete bulk UPDATE
+   *     and the auto-cancel guard carry explicit `updated_at = NOW()` in
+   *     their raw SQL; no other module writes matches.status). Live
+   *     Open/Full/InProgress matches are NEVER touched; an
+   *     upload that crashed between PUT and send self-heals into leg A when
+   *     the match later reaches a terminal status (or into leg B on
+   *     hard-delete). A bucket-wide unreferenced scan would need a
+   *     cross-module service import (hex boundary) and is deliberately out
+   *     of scope for this pass.
+   *   LEG B — chat prefixes whose owning match row no longer exists
+   *     (hard-delete / PDPL purge): `match_messages` cascades away, so the
+   *     serve route can never resolve the id while the bytes keep holding
+   *     the per-match upload cap. Prefix ids that are not UUID-shaped are
+   *     foreign/tempered keys — skip, never delete.
+   *
+   * After the reap, `chatUrl` links to reaped objects degrade to the
+   * graceful photo-unavailable state (same story the dispute reaper
+   * shipped with). Returns the number of objects deleted.
+   */
+  async reapOrphanChatAttachments(): Promise<number> {
+    let deleted = 0;
+    const listFailed: string[] = [];
+    let listOutages = 0;
+    const objectCutoff = new Date(Date.now() - ORPHAN_GRACE_HOURS * 3_600_000);
+    try {
+      // LEG A: terminal matches past the grace window.
+      const staleMatches = await this.db
+        .select({ id: matches.id, updatedAt: matches.updated_at })
+        .from(matches)
+        .where(
+          and(
+            inArray(matches.status, ['Completed', 'Cancelled']),
+            lt(
+              matches.updated_at,
+              sql`now() - (${ORPHAN_GRACE_HOURS} * interval '1 hour')`,
+            ),
+          ),
+        );
+      for (const row of staleMatches) {
+        const res = await this.reapChatPrefix(`chat/${row.id.toLowerCase()}/`, objectCutoff);
+        deleted += res.deleted;
+        listFailed.push(...res.listFailed);
+        if (!res.listed) listOutages += 1;
+      }
+
+      // LEG B: chat prefixes whose owning match row is gone entirely
+      // (hard-delete / PDPL purge). Candidates are the DISTINCT UUID-shaped
+      // prefix ids present in the bucket (anything else is a foreign or
+      // tempered key — skip, never delete); a live-row IN query over those
+      // ids decides which prefixes are ownerless.
+      const candidates = Array.from(
+        new Set(
+          (await this.storage.listChatObjects('chat/'))
+            .map((o) => {
+              const id = o.key.split('/')[1] ?? '';
+              return CHAT_PREFIX_ID_RE.test(id) ? id.toLowerCase() : null;
+            })
+            .filter((id): id is string => id !== null),
+        ),
+      );
+      const existingRows =
+        candidates.length > 0
+          ? await this.db
+              .select({ id: matches.id })
+              .from(matches)
+              .where(inArray(matches.id, candidates))
+          : [];
+      const existing = new Set(existingRows.map((r) => r.id.toLowerCase()));
+      for (const id of candidates) {
+        if (existing.has(id)) continue;
+        const res = await this.reapChatPrefix(`chat/${id}/`, objectCutoff);
+        deleted += res.deleted;
+        listFailed.push(...res.listFailed);
+        if (!res.listed) listOutages += 1;
+      }
+    } catch (err) {
+      this.logger.error(`orphan chat-attachment sweep failed: ${(err as Error).message}`);
+      Sentry.captureException(err, { tags: { scope: 'media.chatOrphanReaper' } });
+    }
+    if (listOutages > 0) {
+      // Storage-READ outages are surfaced separately from delete failures
+      // (PR-Agent r2, run #276): a persistent listing outage silently skips
+      // prefixes every tick — that must be visible, not just warn-logged.
+      Sentry.captureMessage(
+        `orphan chat-attachment sweep: ${listOutages} prefix list(s) failed — skipped this tick`,
+        { level: 'warning', tags: { scope: 'media.chatOrphanReaper' } },
+      );
+    }
+    if (listFailed.length > 0) {
+      Sentry.captureMessage(
+        `orphan chat-attachment sweep: ${listFailed.length} delete(s) failed (${listFailed.join(', ')})`,
+        {
+          level: 'warning',
+          tags: { scope: 'media.chatOrphanReaper' },
+        },
+      );
+    }
+    return deleted;
+  }
+
+  /**
+   * Reap one match-chat prefix: list the raw S3 keys, delete each object
+   * whose LastModified predates the grace cutoff (per-object age floor —
+   * a photo sent moments before terminal status is spared even on an
+   * orphan match), consuming MANAGED paths via deleteChatImage (the raw
+   * LIST key gets the /media/ prefix added HERE — the P2-428 r4 lesson:
+   * the un-prefixed call deleted nothing while counting successes).
+   * Never throws; storage failures are counted in the result.
+   */
+  private async reapChatPrefix(
+    prefix: string,
+    objectCutoff: Date,
+  ): Promise<{ deleted: number; listFailed: string[]; listed: boolean }> {
+    let deleted = 0;
+    const listFailed: string[] = [];
+    let objects: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
+    try {
+      objects = await this.storage.listChatObjects(prefix);
+    } catch (err) {
+      this.logger.warn(`orphan chat reaper list failed: ${prefix}: ${(err as Error).message}`);
+      return { deleted, listFailed, listed: false };
+    }
+    for (const obj of objects) {
+      if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
+      try {
+        await this.storage.deleteChatImage(`/media/${obj.key}`);
+        deleted += 1;
+      } catch (err) {
+        listFailed.push(obj.key);
+        this.logger.warn(
+          `orphan chat reaper delete failed: ${obj.key}: ${(err as Error).message}`,
+        );
+      }
+    }
+    return { deleted, listFailed, listed: true };
   }
 }
 

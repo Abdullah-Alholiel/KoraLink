@@ -65,7 +65,7 @@ describe('rbac parity', () => {
     expect(SECTION_BY_ROLE.Player).toEqual([]);
   });
 
-  it('sectionForPath resolves exactly the 12 HQ sections (derived from SECTION_BY_ROLE)', () => {
+  it('sectionForPath resolves exactly the 13 HQ sections (derived from SECTION_BY_ROLE)', () => {
     const hq = [
       'dashboard',
       'users',
@@ -79,6 +79,7 @@ describe('rbac parity', () => {
       'settlements',
       'settings',
       'audit',
+      'broadcasts',
     ] as const;
     for (const s of hq) {
       expect(sectionForPath(`/${s}`), s).toBe(s);

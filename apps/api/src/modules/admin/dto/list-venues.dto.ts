@@ -30,6 +30,11 @@ export class ListVenuesDto {
   @IsIn(['all', 'approved', 'pending', 'rejected'])
   status?: 'all' | 'approved' | 'pending' | 'rejected';
 
+  @ApiPropertyOptional({ enum: ['all', 'missing'], description: "coords=missing lists venues with no map pin (venues.location IS NULL) — they are invisible to all geo queries until set." })
+  @IsOptional()
+  @IsIn(['all', 'missing'])
+  coords?: 'all' | 'missing';
+
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number)
   @IsInt()

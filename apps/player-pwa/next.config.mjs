@@ -353,7 +353,10 @@ const nextConfig = {
               // P2-269 (run #171): img-src += API origin — venue photos are
               // served cross-origin by the media route (:8443) while the PWA
               // runs on :9450; same derivation connect-src already uses.
-              `img-src 'self' data: blob: ${apiOrigin}`,
+              // P2-445 (run #256): += the exact OSM tile host (venue map) —
+              // single scheme-less host, NO wildcard https: (P2-42 rule:
+              // never loosen script/img wholesale; the tripwire pins this).
+              `img-src 'self' data: blob: ${apiOrigin} https://tile.openstreetmap.org`,
               `connect-src ${connectSrc}`,
               "worker-src 'self' blob:",
               "font-src 'self' data:",

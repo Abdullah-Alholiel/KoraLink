@@ -86,6 +86,81 @@ describe('legal copy truth pins (run #218 D-20261119-02)', () => {
     expect(en.termsAccountsBody1).toContain('verified by one-time code');
   });
 
+  // Run #253 (D-20261204-02 part 1): the package must state what the CODE does
+  // today, not what we plan to do. Three truth pins:
+  it('retention states offsite backups persist beyond the 30-day local cycle (upload-only offsite push)', () => {
+    expect(en.privacyRetentionBody6).toContain('Local backups are overwritten on the normal 30-day cycle');
+    expect(en.privacyRetentionBody6).toContain('offsite backup copies may be retained longer');
+    expect(ar.privacyRetentionBody6).toContain('دورة النسخ الاعتيادية (٣٠ يوماً)');
+    expect(ar.privacyRetentionBody6).toContain('خارج الموقع');
+    // The old blanket claims must not reappear anywhere in the legal copy
+    // (EN + AR — r3 PR-Agent tripwire gap on #346).
+    expect(enRaw).not.toContain('backups are overwritten on the normal backup cycle (30 days)');
+    expect(arRaw).not.toContain('تُستبدل النسخ الاحتياطية خلال دورة النسخ الاحتياطي الاعتيادية (٣٠ يوماً)');
+  });
+
+  it('portability lists the export scope (D-20261204-03: own chat/DMs/reviews now INCLUDED)', () => {
+    expect(en.privacyRight5).toContain('machine-readable format');
+    expect(en.privacyRight5).toContain('the match-lobby messages and personal messages you sent, your venue reviews');
+    expect(ar.privacyRight5).toContain('بصيغة قابلة للقراءة آلياً');
+    expect(ar.privacyRight5).toContain('رسائل غرف المباريات والرسائل الشخصية التي أرسلتها وتقييماتك للملاعب');
+    // The PR-#346-era exclusion wording must not survive the inclusion build.
+    expect(enRaw).not.toContain('match-lobby chat, personal messages and venue reviews are not included');
+    expect(arRaw).not.toContain('ولا يشمل محادثات المباريات أو الرسائل الشخصية أو تقييمات الملاعب');
+  });
+
+  it('payments states the margin is embedded AND now itemised before payment (D-20261204-03)', () => {
+    expect(en.termsPaymentsBody4).toContain('includes the platform margin');
+    expect(en.termsPaymentsBody4).toContain('shown as its own line before you pay');
+    expect(ar.termsPaymentsBody4).toContain('هامش المنصة');
+    expect(ar.termsPaymentsBody4).toContain('يُعرض كبند منفصل قبل الدفع');
+    // The old pre-payment disclosure claim is false today and banned catalog-wide.
+    expect(enRaw).not.toContain('any platform fee is disclosed before payment');
+    expect(arRaw).not.toContain('وأي رسوم منصة تُعلن قبل الدفع');
+  });
+
+  // D-20261214-01: launch runs with NEXT_PUBLIC_POSTHOG_KEY empty (owner
+  // decision D-20261124-03) and initPostHog() is a no-op then — so the notice
+  // must say analytics are NOT active at launch, never that they run today.
+  it('analytics truth-at-launch: not active, disclosed before any switch-on (EN + AR)', () => {
+    const EN_OFF = 'Product analytics are not active at launch';
+    const AR_OFF = 'تحليلات الاستخدام غير مفعّلة عند الإطلاق';
+    for (const key of ['privacySharingBody1', 'privacyCookiesBody1'] as const) {
+      expect(en[key]).toContain(EN_OFF);
+      expect(en[key]).toContain('disclose it here before it is enabled');
+      expect(ar[key]).toContain(AR_OFF);
+      expect(ar[key]).toContain('قبل تفعيلها');
+      // Sentry crash reporting IS live and stays disclosed — including the EU
+      // region qualifier on BOTH locales (the AR string is the legally
+      // material transfer-safeguard disclosure; PR-Agent #379 r1 MINOR).
+      expect(en[key]).toMatch(/Sentry[ (,]+EU region/);
+      expect(ar[key]).toContain('Sentry');
+      expect(ar[key]).toContain('منطقة الاتحاد الأوروبي');
+    }
+    // The old "analytics run today" phrasings are banned.
+    expect(en.privacySharingBody1).not.toContain('product analytics (PostHog, US cloud)');
+    expect(en.privacyCookiesBody1).not.toContain('product analytics run on PostHog (US cloud)');
+    expect(ar.privacySharingBody1).not.toContain('وتحليلات الاستخدام (PostHog، سحابة أمريكية)');
+    expect(ar.privacyCookiesBody1).not.toContain('وتُشغَّل تحليلات الاستخدام على PostHog');
+    // Kingdom-hosting truth survives the reword.
+    expect(en.privacySharingBody1).toContain('servers inside the Kingdom (Riyadh)');
+    expect(ar.privacySharingBody1).toContain('على خوادم داخل المملكة (الرياض)');
+    // Cookie/push-token content kept.
+    expect(en.privacyCookiesBody1).toContain('Push tokens are stored only after you enable notifications');
+    expect(ar.privacyCookiesBody1).toContain('رمز الإشعارات');
+  });
+
+  it('EN/AR full message catalogs keep equal leaf-key sets (D-20261214-01)', () => {
+    const leaves = (o: Record<string, unknown>, p = ''): string[] =>
+      Object.entries(o).flatMap(([k, v]) =>
+        v && typeof v === 'object' ? leaves(v as Record<string, unknown>, `${p}${k}.`) : [`${p}${k}`],
+      );
+    const enLeaves = leaves(JSON.parse(enRaw)).sort();
+    const arLeaves = leaves(JSON.parse(arRaw)).sort();
+    expect(enLeaves.length).toBe(arLeaves.length);
+    expect(enLeaves).toEqual(arLeaves);
+  });
+
   it('truth-fix kept the draft-pending-lawyer framing and EN/AR leaf parity', () => {
     expect(Object.keys(en).sort()).toEqual(Object.keys(ar).sort());
     expect(en.draftBanner).toMatch(/Draft|pending lawyer/i);

@@ -15,6 +15,32 @@ export function clearToken(): void {
   window.localStorage.removeItem(TOKEN_KEY);
 }
 
+/**
+ * t_fab64da1 (owner, 2026-12-02): logging out must END the server session,
+ * not just drop the localStorage copy — the API also sets an HttpOnly
+ * `access_token` cookie that ops sign-in paths use, and that cookie stayed
+ * valid for its full 7-day life after the old local-only logout.
+ *
+ * Best-effort: never throws, never blocks the UI logout. The cookie is
+ * HttpOnly so JS cannot clear it — this call is the only way it dies.
+ */
+export async function serverLogout(): Promise<void> {
+  try {
+    // Raw fetch with credentials only — no Bearer, and deliberately NOT the
+    // api() wrapper (its 401 self-heal would double-redirect mid-logout).
+    await fetch(`${API_URL}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      keepalive: true,
+    });
+  } catch {
+    // Offline / aborted: the local logout still proceeds (Sidebar caller);
+    // the cookie dies at its natural expiry or on the next successful
+    // sign-in's overwrite. No retry queue in the console (ops tool, short
+    // sessions, always re-auths on return).
+  }
+}
+
 export function isAuthenticated(): boolean {
   return !!getToken();
 }
@@ -107,6 +133,14 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   // admins out on any single forbidden response (run #9 reviewer).
   if (res.status === 401) {
     if (typeof window !== 'undefined') {
+      // t_fab64da1: a session-ending 401 also clears the HttpOnly cookie
+      // server-side. Raw fetch (api() would recurse through this same
+      // handler); best-effort — the local bounce proceeds either way.
+      void fetch(`${API_URL}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        keepalive: true,
+      }).catch(() => {});
       clearToken();
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login';
@@ -204,6 +238,11 @@ export type ApiErrorBucket =
   | 'server'
   | 'network'
   | 'offline'
+  | 'captchaRequired'
+  | 'captchaFailed'
+  | 'captchaUnavailable'
+  | 'smsUnavailable'
+  | 'opsRole'
   | 'generic';
 
 /**
@@ -228,6 +267,28 @@ const DUPLICATE_VALUE_CODES = new Set([
   'EMAIL_TAKEN',
 ]);
 
+/**
+ * t_5b44559a (admin prod login): stable backend codes the LOGIN screens need
+ * specific copy for (brief done-when item 3). Code-first so each lands in its
+ * dedicated bucket before the status heuristics:
+ *  - CAPTCHA_REQUIRED / CAPTCHA_INVALID / CAPTCHA_UNAVAILABLE (400, Turnstile
+ *    armed — common/captcha/turnstile.service.ts): token missing/stale vs
+ *    verify-service trouble.
+ *  - SMS_UNAVAILABLE (503, phone send with no SMS provider — prod): the phone
+ *    channel cannot deliver; copy points at the email tab.
+ *  - OPS_ROLE_REQUIRED (403, ops-surface role gate — auth.service.ts
+ *    assertSurfaceRole): the account verified but has no Admin/VenueOwner
+ *    role; "no admin access" copy, NOT the generic auth bucket.
+ * Unknown codes stay with their status bucket (fail-safe for future codes).
+ */
+const LOGIN_CODE_BUCKETS: Record<string, ApiErrorBucket> = {
+  CAPTCHA_REQUIRED: 'captchaRequired',
+  CAPTCHA_INVALID: 'captchaFailed',
+  CAPTCHA_UNAVAILABLE: 'captchaUnavailable',
+  SMS_UNAVAILABLE: 'smsUnavailable',
+  OPS_ROLE_REQUIRED: 'opsRole',
+};
+
 function statusOf(e: unknown): number | null {
   if (e instanceof ApiError) return e.status;
   if (typeof e === 'object' && e !== null && 'status' in e) {
@@ -248,6 +309,9 @@ export function classifyApiError(e: unknown): ApiErrorBucket {
     if (code === 'OFFLINE') return 'offline';
     if (CONFLICT_CODES.has(code)) return 'conflict';
     if (DUPLICATE_VALUE_CODES.has(code)) return 'validation';
+    // t_5b44559a: login-specific coded failures (captcha / SMS / ops role)
+    // before the status heuristics — see LOGIN_CODE_BUCKETS.
+    if (LOGIN_CODE_BUCKETS[code]) return LOGIN_CODE_BUCKETS[code];
   }
 
   const status = statusOf(e);

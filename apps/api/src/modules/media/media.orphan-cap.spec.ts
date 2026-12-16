@@ -1,9 +1,11 @@
 import { ConflictException } from '@nestjs/common';
+import * as Sentry from '@sentry/node';
 import { createHash } from 'node:crypto';
 import { MediaService, ORPHAN_GRACE_HOURS } from './media.service';
 import { MediaOrphanScheduler } from './media.orphan-scheduler';
 import {
   MAX_DISPUTE_UPLOAD_OBJECTS,
+  StorageUploadRejectedError,
   StorageService,
 } from '../../common/storage/storage.service';
 
@@ -143,7 +145,12 @@ describe('putDisputeAttachment per-dispute object cap (P2-428)', () => {
       listDisputeObjects: jest.fn().mockResolvedValue([]),
       putDisputeAttachment: jest
         .fn()
-        .mockRejectedValue(new Error(`dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`)),
+        .mockRejectedValue(
+          new StorageUploadRejectedError(
+            'surface-cap',
+            `dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`,
+          ),
+        ),
       deleteDisputeAttachment: jest.fn(),
     } as unknown as StorageService;
     const svc = new MediaService(db as never, storage);
@@ -391,6 +398,141 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
   });
 });
 
+describe('reapOrphanChatAttachments (P2-479)', () => {
+  const HOURS = 3_600_000;
+  const MATCH = 'aaaaaaa1-1111-4111-8111-111111111111';
+  const SHA = 'a'.repeat(64);
+  const GONE_MATCH = 'ddddddd4-4444-4444-8444-444444444444';
+  const OLD = new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS);
+  const FRESH = new Date(Date.now() - 2 * HOURS);
+
+  /**
+   * The chat reaper hits the DB in sequence: first the terminal-match
+   * select (leg A), then (only when bucket candidates exist) the live-id
+   * IN select (leg B). This mock resolves them in call order.
+   */
+  function makeChatDb(
+    staleRows: Array<{ id: string; updatedAt: Date }>,
+    existingRows: Array<{ id: string }> = [],
+  ) {
+    const results = [staleRows, existingRows];
+    let i = 0;
+    return {
+      select: jest.fn().mockReturnValue({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockImplementation(() => Promise.resolve(results[Math.min(i++, 1)])),
+        }),
+      }),
+    } as never;
+  }
+
+  function makeChatStorage(objects: Array<{ key: string; lastModified: Date | null }>) {
+    return {
+      listChatObjects: jest
+        .fn()
+        .mockResolvedValue(
+          objects.map((o) => ({ key: o.key, uploadId: 'u', lastModified: o.lastModified })),
+        ),
+      deleteChatImage: jest.fn().mockResolvedValue(undefined),
+    } as unknown as StorageService;
+  }
+
+  it('deletes chat objects of a COMPLETED match past the grace window (leg A)', async () => {
+    const storage = makeChatStorage([
+      { key: `chat/${MATCH}/${SHA}.jpg`, lastModified: OLD },
+    ]);
+    const svc = new MediaService(
+      makeChatDb([{ id: MATCH, updatedAt: OLD }], [{ id: MATCH }]) as never,
+      storage,
+    );
+    expect(await svc.reapOrphanChatAttachments()).toBe(1);
+    expect(storage.deleteChatImage).toHaveBeenCalledWith(`/media/chat/${MATCH}/${SHA}.jpg`);
+  });
+
+  it('per-object age floor: a photo sent inside the grace window is spared', async () => {
+    const storage = makeChatStorage([
+      { key: `chat/${MATCH}/${SHA}.jpg`, lastModified: FRESH },
+    ]);
+    const svc = new MediaService(
+      makeChatDb([{ id: MATCH, updatedAt: OLD }], [{ id: MATCH }]) as never,
+      storage,
+    );
+    expect(await svc.reapOrphanChatAttachments()).toBe(0);
+    expect(storage.deleteChatImage).not.toHaveBeenCalled();
+  });
+
+  it('a LIVE match prefix is never touched (not terminal, exists)', async () => {
+    const storage = makeChatStorage([
+      { key: `chat/${MATCH}/${SHA}.jpg`, lastModified: OLD },
+    ]);
+    // Leg A returns [] (match not terminal); leg B returns the row (exists).
+    const svc = new MediaService(makeChatDb([], [{ id: MATCH }]) as never, storage);
+    expect(await svc.reapOrphanChatAttachments()).toBe(0);
+    expect(storage.deleteChatImage).not.toHaveBeenCalled();
+  });
+
+  it('a prefix whose match row is GONE (hard-delete/purge) is reaped (leg B)', async () => {
+    const storage = makeChatStorage([
+      { key: `chat/${GONE_MATCH}/${SHA}.png`, lastModified: OLD },
+    ]);
+    const svc = new MediaService(makeChatDb([], []) as never, storage);
+    expect(await svc.reapOrphanChatAttachments()).toBe(1);
+    expect(storage.deleteChatImage).toHaveBeenCalledWith(`/media/chat/${GONE_MATCH}/${SHA}.png`);
+  });
+
+  it('non-UUID prefix ids are skipped without any delete (foreign/tempered keys)', async () => {
+    const storage = makeChatStorage([
+      { key: 'chat/not-a-uuid/x.jpg', lastModified: OLD },
+    ]);
+    const svc = new MediaService(makeChatDb([], []) as never, storage);
+    expect(await svc.reapOrphanChatAttachments()).toBe(0);
+    expect(storage.deleteChatImage).not.toHaveBeenCalled();
+  });
+
+  it('a NULL lastModified object is spared (fail-safe)', async () => {
+    const storage = makeChatStorage([{ key: `chat/${MATCH}/${SHA}.jpg`, lastModified: null }]);
+    const svc = new MediaService(
+      makeChatDb([{ id: MATCH, updatedAt: OLD }], [{ id: MATCH }]) as never,
+      storage,
+    );
+    expect(await svc.reapOrphanChatAttachments()).toBe(0);
+  });
+
+  it('a storage list failure never throws (tick stays green)', async () => {
+    const storage = makeChatStorage([]);
+    (storage.listChatObjects as jest.Mock).mockRejectedValue(new Error('storage down'));
+    const svc = new MediaService(makeChatDb([{ id: MATCH, updatedAt: OLD }]) as never, storage);
+    await expect(svc.reapOrphanChatAttachments()).resolves.toBe(0);
+  });
+
+  it('a prefix LIST outage fires the tick-level Sentry signal (PR-Agent r2, run #276)', async () => {
+    const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
+    const storage = makeChatStorage([]);
+    (storage.listChatObjects as jest.Mock).mockRejectedValue(new Error('storage down'));
+    const svc = new MediaService(makeChatDb([{ id: MATCH, updatedAt: OLD }]) as never, storage);
+    await svc.reapOrphanChatAttachments();
+    expect(sentry).toHaveBeenCalledWith(
+      expect.stringContaining('prefix list(s) failed'),
+      expect.objectContaining({ tags: { scope: 'media.chatOrphanReaper' } }),
+    );
+    sentry.mockRestore();
+  });
+
+  it('a clean sweep fires NO Sentry message (no noise on the happy path)', async () => {
+    const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
+    const storage = makeChatStorage([
+      { key: `chat/${MATCH}/${SHA}.jpg`, lastModified: OLD },
+    ]);
+    const svc = new MediaService(
+      makeChatDb([{ id: MATCH, updatedAt: OLD }], [{ id: MATCH }]) as never,
+      storage,
+    );
+    expect(await svc.reapOrphanChatAttachments()).toBe(1);
+    expect(sentry).not.toHaveBeenCalled();
+    sentry.mockRestore();
+  });
+});
+
 describe('MediaOrphanScheduler (P2-428)', () => {
   it('calls the reaper and logs deletions', async () => {
     const media = { reapOrphanDisputeAttachments: jest.fn().mockResolvedValue(3) };
@@ -398,6 +540,20 @@ describe('MediaOrphanScheduler (P2-428)', () => {
     await scheduler.handleOrphanSweep();
     expect(media.reapOrphanDisputeAttachments).toHaveBeenCalledTimes(1);
   });
+
+  it('calls the P2-479 chat reaper from the 06:37 tick and logs deletions', async () => {
+    const media = { reapOrphanChatAttachments: jest.fn().mockResolvedValue(2) };
+    const scheduler = new MediaOrphanScheduler(media as never);
+    await scheduler.handleChatOrphanSweep();
+    expect(media.reapOrphanChatAttachments).toHaveBeenCalledTimes(1);
+  });
+
+  it('a chat-reaper rejection never escapes the tick', async () => {
+    const media = { reapOrphanChatAttachments: jest.fn().mockRejectedValue(new Error('down')) };
+    const scheduler = new MediaOrphanScheduler(media as never);
+    await expect(scheduler.handleChatOrphanSweep()).resolves.toBeUndefined();
+  });
+
 
   it('a reaper rejection never escapes the tick', async () => {
     const media = { reapOrphanDisputeAttachments: jest.fn().mockRejectedValue(new Error('down')) };

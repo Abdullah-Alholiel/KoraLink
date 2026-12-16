@@ -88,9 +88,9 @@ export function useVerifyOtp() {
   return useMutation<
     VerifyOtpResponse,
     Error,
-    { phone: string; otp: string }
+    { phone: string; otp: string; termsVersion?: string }
   >({
-    mutationFn: ({ phone, otp }) =>
+    mutationFn: ({ phone, otp, termsVersion }) =>
       fetcher<VerifyOtpResponse>('/auth/verify-otp', {
         method: 'POST',
         body: JSON.stringify({
@@ -100,6 +100,9 @@ export function useVerifyOtp() {
           // P2-11 parity: prod (vercel ↔ onrender) can't store the cross-site
           // cookie — opt into the body token like the email channel does.
           responseToken: true,
+          // D-20261206-01: consent record — version shown on the login accept
+          // line; the API stamps terms_accepted_at + terms_version on success.
+          ...(termsVersion ? { termsVersion } : {}),
         }),
       }),
   });
@@ -133,11 +136,22 @@ export function useSendEmailOtp() {
 }
 
 export function useVerifyEmailOtp() {
-  return useMutation<EmailVerifyOtpResponse, Error, { email: string; otp: string }>({
-    mutationFn: ({ email, otp }) =>
+  return useMutation<
+    EmailVerifyOtpResponse,
+    Error,
+    { email: string; otp: string; termsVersion?: string }
+  >({
+    mutationFn: ({ email, otp, termsVersion }) =>
       fetcher<EmailVerifyOtpResponse>('/auth/email/verify-otp', {
         method: 'POST',
-        body: JSON.stringify({ email, code: otp, surface: 'player', responseToken: true }),
+        body: JSON.stringify({
+          email,
+          code: otp,
+          surface: 'player',
+          responseToken: true,
+          // D-20261206-01: consent record (same contract as the phone flow).
+          ...(termsVersion ? { termsVersion } : {}),
+        }),
       }),
   });
 }

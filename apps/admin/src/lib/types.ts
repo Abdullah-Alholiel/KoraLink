@@ -53,6 +53,9 @@ export interface AdminVenue {
   owner_name?: string | null;
   pitch_count?: number;
   verification_status?: string;
+  /** P2-448: map pin from the admin list SELECT (null = never set). */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface AdminMatch {
@@ -101,6 +104,9 @@ export interface AdminVenueDetail {
   owner: { id: string; full_name: string | null; handle: string | null; phone: string | null } | null;
   pitches: { id: string; name: string; size: string; surface_type: string; hourly_rate: string | number }[];
   verification: AdminVenueVerification | null;
+  /** P2-448: map pin (findOne returns the raw venue row incl. geography). */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface DisputeListItem {
@@ -317,6 +323,9 @@ export interface PartnerVenueRow {
   closed_day_6?: boolean;
   /** P1-38: venue photo paths (/media/venues/...), display order. */
   images?: unknown;
+  /** P2-448: venue map pin (venues.location) — null when never set. */
+  lat?: number | null;
+  lng?: number | null;
 }
 
 export interface PartnerSlot {

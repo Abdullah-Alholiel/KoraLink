@@ -15,7 +15,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { disputes, matches, match_messages, match_players, match_votes, match_waitlist, pitch_slots, pitches, transactions, users } from '../../database/schema';
 import { escapeLikePattern } from '../../common/utils/escape-like';
-import { DISPUTE_PATH_RE, MAX_DISPUTE_ATTACHMENTS } from '../../common/storage/storage.service';
+import { DISPUTE_PATH_RE, MAX_DISPUTE_ATTACHMENTS, CHAT_PATH_RE } from '../../common/storage/storage.service';
 
 /** One entry of the disputes.evidence jsonb array (run #244 adds `paths` for action='attach'). */
 type DisputeEvidenceEntry = { action: string; reason?: string; paths?: string[]; at: string };
@@ -212,7 +212,10 @@ export function riyadhLocal(d: Date): string {
 }
 
 /** Margin added on top of the raw pitch cost per player (SAR). */
-const PLATFORM_MARGIN_SAR = 5;
+// P2-441 (run #255): exported so the public-settings endpoint exposes the
+// SAME default the pricing path uses (single source of truth; value-only
+// import — no DI or module cycle).
+export const PLATFORM_MARGIN_SAR = 5;
 
 /** Round a SAR amount up to 2 decimal places (money-safe, never rounds down). */
 const round2 = (n: number): number => Math.ceil(n * 100) / 100;
@@ -2992,10 +2995,28 @@ export class MatchesService {
     matchId: string,
     content: string,
     clientMessageId?: string,
+    attachmentPath?: string,
   ) {
     const trimmed = content?.trim();
-    if (!trimmed) {
+    // A photo-only message (no text) is valid — empty content only rejects
+    // when there is no attachment either. The WS path shares this guard.
+    if (!trimmed && !attachmentPath) {
       throw new BadRequestException('Message cannot be empty.');
+    }
+    // Defense-in-depth beside the DTO pin: a foreign/other-surface path can
+    // never reach the INSERT even if a future caller skips validation.
+    if (attachmentPath && !CHAT_PATH_RE.test(attachmentPath)) {
+      throw new BadRequestException('attachmentPath must be a managed /media/chat/ path.');
+    }
+    // PR-Agent r1 (run #275): the path must name THIS match. A member of two
+    // matches could otherwise attach match B's photo to a match A message;
+    // match A members not in match B would then see a uniform 404 forever,
+    // and any future purge of match B's objects would break match A history.
+    if (
+      attachmentPath &&
+      attachmentPath.split('/')[3].toLowerCase() !== matchId.toLowerCase()
+    ) {
+      throw new BadRequestException('attachmentPath does not belong to this match.');
     }
 
     const clientMessageIdValue = clientMessageId?.trim() || null;
@@ -3081,6 +3102,7 @@ export class MatchesService {
           user_id: userId,
           content: trimmed,
           client_message_id: clientMessageIdValue,
+          attachment_path: attachmentPath ?? null,
         })
         .onConflictDoNothing()
         .returning();
@@ -4002,8 +4024,20 @@ export class MatchesService {
       }
 
       // ── 4. Update the match row (server-authoritative pricing mirror) ──
+      // D-20261204-03: the margin must come from app_settings
+      // (`platform_margin_sar`) like every other pricing path — the raw
+      // constant here ignored an admin-set margin and would re-price the
+      // match differently than create/complete do.
+      let marginSar = PLATFORM_MARGIN_SAR;
+      try {
+        marginSar = await this.settings.getNumber('platform_margin_sar', PLATFORM_MARGIN_SAR);
+      } catch (err) {
+        this.logger.warn(
+          `platform_margin_sar read failed on reschedule; using default ${PLATFORM_MARGIN_SAR}: ${(err as Error).message}`,
+        );
+      }
       const newMax = match.max_players;
-      const newPricePerPlayer = round2(newCost / (newMax - 1) + PLATFORM_MARGIN_SAR);
+      const newPricePerPlayer = round2(newCost / (newMax - 1) + marginSar);
 
       await tx
         .update(matches)

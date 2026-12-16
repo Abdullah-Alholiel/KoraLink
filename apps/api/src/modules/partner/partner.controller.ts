@@ -60,7 +60,9 @@ export class PartnerController {
     return this.partner.updateVenue(user.sub, user.role, id, dto);
   }
 
-  // ── Slot management (owner of the pitch; Admin bypasses) ────────────────
+  // ── Slot management (owner of the pitch only — the class-level
+  //    @Roles('VenueOwner') 403s Admin here; the old "Admin bypasses"
+  //    note predates the hardening) ────────────────
 
   @Get('pitches/:id/slots')
   listSlots(

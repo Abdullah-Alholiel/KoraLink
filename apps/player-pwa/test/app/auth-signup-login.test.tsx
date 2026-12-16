@@ -30,8 +30,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '@/messages/en.json';
 import arMessages from '@/messages/ar.json';
-import VerifyPage from '@/app/[locale]/(auth)/verify/page';
 import LoginPage from '@/app/[locale]/(auth)/login/page';
+import VerifyPage from '@/app/[locale]/(auth)/verify/page';
+import { resetHealthResponse, stubHealthFetch } from '../helpers/health-stub';
 import CompleteProfilePage from '@/app/[locale]/(auth)/complete-profile/page';
 import { useAppStore } from '@/store/useAppStore';
 import { clearAuthToken } from '@/lib/fetcher';
@@ -108,7 +109,11 @@ beforeEach(() => {
         isAuthenticated: false,
         isOnboarded: false,
     });
+    // t_73b5b0dd: the login + verify pages consume /health — neutral default.
+    resetHealthResponse();
+    stubHealthFetch();
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe('signup: ONE OTP, straight in (isNewUser path)', () => {
     it('populates the store BEFORE navigating to complete-profile', async () => {
@@ -220,8 +225,11 @@ describe('verify identifier self-heal (tab-discard restoration)', () => {
 });
 
 describe('drafts survive the storage tier iOS kills', () => {
-    it('login draft survives a sessionStorage wipe (tab discard observable)', () => {
+    it('login draft survives a sessionStorage wipe (tab discard observable)', async () => {
         const view = renderPage(<LoginPage />);
+        // t_73b5b0dd: the channel decided only after the /health fetch settles
+        // (neutral sms.enabled:true default from test/setup.ts).
+        await screen.findByTestId('channel-selector');
         // jsdom: switch to the email channel via the segmented selector.
         fireEvent.click(screen.getByRole('button', { name: 'Email' }));
         const input = screen.getByPlaceholderText('Email address') as HTMLInputElement;
@@ -232,6 +240,7 @@ describe('drafts survive the storage tier iOS kills', () => {
 
         view.unmount();
         renderPage(<LoginPage />);
+        await screen.findByTestId('channel-selector');
 
         expect(
             (screen.getByPlaceholderText('Email address') as HTMLInputElement).value,
@@ -264,7 +273,7 @@ describe('complete-profile exit (drafts live until the flow finishes)', () => {
 });
 
 describe('channel selector (design A) — EN/AR parity', () => {
-    it('renders localized segments + group label in Arabic, phone active by default', () => {
+    it('renders localized segments + group label in Arabic, phone active by default', async () => {
         pathnameMock.mockReturnValue('/ar/login');
         const queryClient = new QueryClient({
             defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -276,6 +285,8 @@ describe('channel selector (design A) — EN/AR parity', () => {
                 </NextIntlClientProvider>
             </QueryClientProvider>,
         );
+        // t_73b5b0dd: wait for the channel decision (neutral sms:true default).
+        await screen.findByTestId('channel-selector');
 
         // Group carries the localized accessible name + test id.
         expect(

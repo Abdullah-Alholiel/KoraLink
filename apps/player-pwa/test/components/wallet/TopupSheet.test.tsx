@@ -260,6 +260,37 @@ describe('TopupSheet — validation + intent + form host (P0-2)', () => {
             expect(screen.getByRole('button', { name: /Retry confirmation/i })).toBeTruthy();
         });
     });
+
+    it('TERMINAL decline drops the dead retry block — declined copy + back to the amount form (t_eadbc741 D1/D3)', async () => {
+        renderSheet();
+        const input = screen.getByLabelText("Amount (SAR)");
+        fireEvent.change(input, { target: { value: '50' } });
+        fireEvent.click(screen.getByRole('button', { name: /Continue to card payment/i }));
+        await waitFor(() => {
+            const init = (window as { Moyasar?: { init: ReturnType<typeof vi.fn> } }).Moyasar?.init as ReturnType<typeof vi.fn>;
+            expect(init).toHaveBeenCalled();
+        });
+        const init = (window as { Moyasar?: { init: ReturnType<typeof vi.fn> } }).Moyasar?.init as ReturnType<typeof vi.fn>;
+        const cfg = init.mock.calls[0][0];
+        window.sessionStorage.setItem('koralink:topup-intent-id', 'intent-1');
+        window.sessionStorage.setItem('koralink:topup-payment-id', 'pay_test1234567890');
+        cfg.on_completed({ id: 'pay_test1234567890', status: 'failed', amount: 5000 });
+        const [, options] = verifyTopupMock.mock.calls[0];
+        // The API's terminal-decline 409 (FetchError carries the machine code).
+        options.onError(Object.assign(new Error('payment_failed_terminal: failed'), { code: 'payment_failed_terminal' }));
+        // The recovery block (a dead retry for a failed payment) is GONE…
+        await waitFor(() => {
+            expect(screen.queryByRole('button', { name: /Retry confirmation/i })).toBeNull();
+        });
+        // …the truthful declined copy shows…
+        expect(screen.getByText(enMessages.wallet.topup.declined)).toBeTruthy();
+        // …and the player is back on the amount form (fresh intent, another card).
+        expect(screen.getByLabelText("Amount (SAR)")).toBeTruthy();
+        // The stale session pair is cleared — the restore-on-open path can
+        // never resurrect a payment Moyasar already reported failed.
+        expect(window.sessionStorage.getItem('koralink:topup-intent-id')).toBeNull();
+        expect(window.sessionStorage.getItem('koralink:topup-payment-id')).toBeNull();
+    });
 });
 
 // P2-331 (run #197): TopupSheet is the ONLY top-up surface; with the server

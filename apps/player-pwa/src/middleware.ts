@@ -14,6 +14,9 @@ export const config = {
     // `vendor/` (self-hosted third-party assets, e.g. the Moyasar payment form): without this
     // next-intl 307s /vendor/moyasar/moyasar.umd.js → /ar/vendor/... → 404 and the top-up form
     // cannot load its script or stylesheet at all (found on staging 2026-11-13, PR #250).
-    '/((?!api|_next/static|_next/image|favicon.ico|manifest(?:\\..+)?\\.json|sw\\.js|workbox-.*|worker-.*|fallback-.*|landing|vendor/|.*\\.png|.*\\.svg|.*\\.ico).*)',
+    // `*.txt` (build-id.txt, D-20261211-01 run #267): release-verify.sh §8 fetches it
+    // directly; a 307 into the locale router reads as "never reached 200" and false-FAILs
+    // the release gate (found live on staging, run #267 Mode C proof).
+    '/((?!api|_next/static|_next/image|favicon.ico|manifest(?:\\..+)?\\.json|sw\\.js|workbox-.*|worker-.*|fallback-.*|landing|vendor/|.*\\.txt|.*\\.png|.*\\.svg|.*\\.ico).*)',
   ],
 };

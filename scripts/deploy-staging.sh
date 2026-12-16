@@ -28,7 +28,12 @@ say "STEP 0: preflight"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [ "$BRANCH" = "staging" ] || die "deploy-staging must run on branch 'staging' (HEAD=$BRANCH)" 2
 if [ -f kanban/LOCK.json ]; then
-  die "factory run ACTIVE (kanban/LOCK.json present) — it owns the tree; concurrent builds corrupt .next. Retry after the run releases the lock." 6
+  # D-20261204-12 (owner, after the run-#250 lock incident): never remove the
+  # lock to get past this gate — prove it dead via the LOCK REMOVAL RULE
+  # (systemd-scope liveness + executions.db terminal status + STATE.json
+  # tombstone) instead. The pid inside the lock is a throwaway shell that
+  # ALWAYS looks dead; the scope is the truth.
+  die "factory run ACTIVE (kanban/LOCK.json present) — it owns the tree; concurrent builds corrupt .next. Do NOT remove the lock to get past this; see the LOCK REMOVAL RULE in kanban/README.md (systemd-scope liveness + tombstone, never the pid). Retry after the run releases the lock." 6
 fi
 command -v node >/dev/null || die "node not found" 2
 command -v npm  >/dev/null || die "npm not found" 2

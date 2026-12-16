@@ -74,9 +74,16 @@ export class MailerService {
     // gate and delivers through the port.
     this.apiKey = config.get<string>('RESEND_API_KEY', '') ?? '';
     this.from = config.get<string>('MAIL_FROM', '') ?? '';
+    // Run #261 (Reviewer A): PLAYER_URL may be a comma-list (staging's 5-origin
+    // CORS allowlist) — take the FIRST origin and strip CR/LF, mirroring the
+    // calendar-token ensure + matches ICS guards (run #260 hotfix e5a723f7).
     this.playerUrl = (
       config.get<string>('PLAYER_URL', 'https://koralink.app') ?? ''
-    ).replace(/\/+$/, '');
+    )
+      .split(',')[0]
+      .trim()
+      .replace(/[\r\n]+/g, '')
+      .replace(/\/+$/, '');
     if (!this.apiKey && !this.from) {
       // Deliberate: email self-disables without ANY transport configuration
       // (plan §Gate 2). D-20261114-02: the TRANSPORT is the injected port —

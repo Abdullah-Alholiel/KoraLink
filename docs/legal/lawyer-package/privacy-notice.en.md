@@ -2,7 +2,7 @@
 
 The privacy notice as users see it in the app (EN+AR).
 
-*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-11-30.*
+*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-10.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
 
 KoraLink Sports (“KoraLink”, “we”, “us”) operates the KoraLink app and website for booking padel and football pitches and organising matches in the Kingdom of Saudi Arabia. This notice explains what personal data we collect, why, how long we keep it, who we share it with, and your rights under the Saudi Personal Data Protection Law (PDPL) and its Implementing Regulations. This is a draft prepared for legal review — it is not legal advice or a final policy.
@@ -83,7 +83,7 @@ Chat messages: while the related match record is active, then as part of account
 
 Verification-code logs: short retention, limited to security and delivery assurance.
 
-When you delete your account we erase or irreversibly anonymise personal data within the periods above unless a legal obligation requires longer; backups are overwritten on the normal backup cycle (30 days).
+When you delete your account we erase or irreversibly anonymise personal data within the periods above unless a legal obligation requires longer. Local backups are overwritten on the normal 30-day cycle; encrypted offsite backup copies may be retained longer, and are never modified or deleted on a schedule.
 
 ## 8. Your rights (PDPL)
 
@@ -97,7 +97,7 @@ Erasure: request deletion of your personal data (for example by deleting your ac
 
 Restriction: ask us to suspend processing while a dispute or correction is pending.
 
-Portability: receive your data in a machine-readable format.
+Portability: receive your data in a machine-readable format. The export covers your profile, matches, the match-lobby messages and personal messages you sent, your venue reviews, wallet, transactions, disputes, reports, activities and push-subscription metadata.
 
 Objection: object to processing based on legitimate interests, and withdraw consent at any time for consent-based processing.
 

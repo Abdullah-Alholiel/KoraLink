@@ -5,13 +5,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, Trophy, CheckCircle2, RefreshCw, Loader2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useVerifyOtp, useSendOtp, useVerifyEmailOtp, useSendEmailOtp } from '@/hooks/useAuth';
-import { useTurnstileEnabled } from '@/hooks/useTurnstileEnabled';
+import { useTurnstileEnabled } from '@/hooks/useHealthSignals';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import OfflineBanner from '@/components/layout/OfflineBanner';
 import { Turnstile } from '@/components/auth/Turnstile';
 import { useAppStore } from '@/store/useAppStore';
 import { fetcher, setAuthToken, clearAuthToken } from '@/lib/fetcher';
+import { serverLogout, disarmLogoutRetryOnLogin } from '@/lib/sign-out';
 import { classifyError } from '@/lib/error-classify';
+import { TERMS_VERSION } from '@/lib/terms-version';
 import { clearAuthFlow, getAuthChannel, getAuthEmailDraft, getAuthPhoneDraft, setAuthChannel, setAuthEmailDraft, setAuthPhoneDraft } from '@/lib/auth-flow';
 import BlockedCard, { extractSuspendedUntil } from '@/components/auth/BlockedCard';
 import type { BlockedReason } from '@/components/auth/BlockedCard';
@@ -219,6 +221,10 @@ function VerifyContent() {
             // it so the fetcher's existing Bearer path authenticates every
             // subsequent call — the same mechanism dev-login already uses.
             if (data.token) setAuthToken(data.token);
+            // t_fab64da1 (r1 #2): a successful login kills any stale
+            // logout-retry flag — otherwise a retry armed by an offline
+            // sign-out would delete this FRESH cookie on the next boot.
+            disarmLogoutRetryOnLogin();
             // Populate Zustand for BOTH paths BEFORE any navigation. Returning
             // users: cascade-fixes join/host detection + profile display. NEW
             // users: this is what lets complete-profile (and every page after
@@ -263,7 +269,7 @@ function VerifyContent() {
 
         if (channel === 'email') {
             verifyEmailOtp.mutate(
-                { email, otp: otp.join('') },
+                { email, otp: otp.join(''), termsVersion: TERMS_VERSION },
                 {
                     onSuccess,
                     onError: (err) => {
@@ -290,7 +296,7 @@ function VerifyContent() {
             return;
         }
         verifyOtp.mutate(
-            { phone, otp: otp.join('') },
+            { phone, otp: otp.join(''), termsVersion: TERMS_VERSION },
             {
                 onSuccess,
                 onError: (err) => {
@@ -447,6 +453,10 @@ function VerifyContent() {
                     suspendedUntil={blocked.suspendedUntil}
                     locale={(locale === 'ar' ? 'ar' : 'en') as AppLocale}
                     onSignOut={() => {
+                        // t_fab64da1: fire-and-forget server logout — the
+                        // moderation card must dismiss instantly; the cookie
+                        // clear rides alongside (failures arm the retry).
+                        void serverLogout();
                         clearAuthFlow();
                         clearAuthToken();
                         useAppStore.getState().logout();

@@ -28,7 +28,9 @@ export type ActivityVerb =
   | 'waitlist_removed'
   | 'match_rescheduled'
   // ── Partner money flows (P1-67, run #141) ──
-  | 'payout_paid';
+  | 'payout_paid'
+  // ── Ops broadcast (P1-45, run #249 — admin push composer) ──
+  | 'broadcast_sent';
 
 export interface FeedItem {
   id: string;
@@ -38,6 +40,11 @@ export interface FeedItem {
   subjectUserId: string | null;
   isRead: boolean;
   createdAt: string;
+  /**
+   * P1-45 (run #249): broadcast payload snapshot — present ONLY on
+   * broadcast_sent rows; the bell/feed render the announcement itself.
+   */
+  content?: { title?: string; body?: string; audience?: string; venueName?: string } | null;
 }
 
 interface FeedApiResponse {

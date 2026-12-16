@@ -19,6 +19,7 @@ import en from '@/messages/en.json';
 import ar from '@/messages/ar.json';
 import LoginPage from '@/app/[locale]/(auth)/login/page';
 import HostMatchForm from '@/components/host/HostMatchForm';
+import { resetHealthResponse, stubHealthFetch } from './helpers/health-stub';
 
 const onlineMock = vi.fn(() => true);
 vi.mock('@/hooks/useOnlineStatus', () => ({
@@ -74,7 +75,11 @@ beforeEach(() => {
     onlineMock.mockReturnValue(true);
     sessionStorage.clear();
     localStorage.clear();
+    // t_73b5b0dd: the login waits on /health — neutral sms:true default.
+    resetHealthResponse();
+    stubHealthFetch();
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe('login — offline affordance (run #218 P2-386)', () => {
     it('(a) renders the shared OfflineBanner with login.offlineNotice when offline', () => {
@@ -87,6 +92,9 @@ describe('login — offline affordance (run #218 P2-386)', () => {
     it('(b) submit offline does not fire send-otp and shows the inline notice', async () => {
         onlineMock.mockReturnValue(false);
         wrap(<LoginPage />);
+        // t_73b5b0dd: wait for the channel decision (neutral sms:true default)
+        // so the phone input exists.
+        await screen.findByTestId('channel-selector');
         fireEvent.change(screen.getByPlaceholderText('5X XXX XXXX'), {
             target: { value: '501234567' },
         });
@@ -102,6 +110,9 @@ describe('login — offline affordance (run #218 P2-386)', () => {
     it('(d) online: no banner, submit fires send-otp', async () => {
         wrap(<LoginPage />);
         expect(screen.queryByText(LOGIN_NOTICE)).not.toBeInTheDocument();
+        // t_73b5b0dd: wait for the channel decision (neutral sms:true default)
+        // so the phone input exists.
+        await screen.findByTestId('channel-selector');
         fireEvent.change(screen.getByPlaceholderText('5X XXX XXXX'), {
             target: { value: '501234567' },
         });

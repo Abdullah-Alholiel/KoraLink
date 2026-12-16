@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Trophy, Loader2, AlertCircle, Mail, Smartphone } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useSendOtp, useSendEmailOtp } from '@/hooks/useAuth';
-import { useTurnstileEnabled } from '@/hooks/useTurnstileEnabled';
+import { useHealthSignals } from '@/hooks/useHealthSignals';
 import { Turnstile } from '@/components/auth/Turnstile';
 import DevLoginBar from '@/components/auth/DevLoginBar';
 import LanguageToggle from '@/components/common/LanguageToggle';
@@ -42,31 +42,97 @@ export default function LoginPage() {
 
     // email-otp-login (run #46): phone-first by default; a subtle toggle
     // swaps the input to email. Both channels share the verify screen.
-    // 2026-09-11: channel + email draft persist in sessionStorage
+    // 2026-09-11: channel + email drafts persist in localStorage
     // (lib/auth-flow) — a reload (language toggle, SW activation) or a
     // round-trip to the verify screen used to reset the user to phone mode
     // with an empty form. Storage is hydrated in an effect (SSR-safe).
-    const [mode, setMode] = useState<AuthChannel>('phone');
+    //
+    // t_73b5b0dd (owner P1, 2026-12-02): when /health says phone codes cannot
+    // be delivered (sms.enabled === false — prod with no SMS provider), the
+    // login opens on EMAIL and never renders the Phone tab. A stored 'phone'
+    // channel is ignored (env-gated preference — nothing persists to it); a
+    // stored 'email' channel + draft still restore immediately. The email
+    // heading (titleEmail) + helper text already exist in both locales — no
+    // new strings.
+    //
+    // The channel starts UNDECIDED (null): it is picked exactly once, from two
+    // inputs that must both have landed — the stored channel (mount effect)
+    // and the health SMS signal (fetch). Until then the channel-neutral
+    // skeleton renders, so a no-SMS visitor never sees the phone form flash
+    // and get swapped (the flash is what the brief bans; a structural null
+    // cannot flash). Health unreachable / older API → smsEnabled null → the
+    // stored channel or phone-first default, exactly today's behavior.
+    const [mode, setMode] = useState<AuthChannel | null>(null);
     const [email, setEmail] = useState('');
+    const smsSignal = useHealthSignals();
+    const storedRef = useRef<AuthChannel | null>(null);
+    const storageLoadedRef = useRef(false);
     useEffect(() => {
         const storedChannel = getAuthChannel();
-        if (storedChannel !== mode) setMode(storedChannel);
+        storedRef.current = storedChannel;
+        storageLoadedRef.current = true;
         const draft = getAuthEmailDraft();
-        if (draft && !email) setEmail(draft);
+        if (draft) setEmail(draft);
         const phoneDraft = getAuthPhoneDraft();
-        if (phoneDraft && !phone) setPhone(phoneDraft);
+        if (phoneDraft) setPhone(phoneDraft);
+        // A stored EMAIL channel is valid in EVERY environment → decide now.
+        // A stored PHONE channel waits for the health signal: in a no-SMS
+        // environment it must not win the default (the decide effect below).
+        if (storedChannel === 'email') setMode('email');
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+    // The ONE decision point: both inputs present (storage read + health
+    // settled) and no decision yet. Runs once per page load.
+    useEffect(() => {
+        if (mode !== null || !storageLoadedRef.current || !smsSignal.settled) return;
+        if (smsSignal.smsEnabled === false) {
+            // No deliverable SMS → Email, and drop any error state aimed at
+            // the phone path.
+            setMode('email');
+            setError(null);
+            setErrorAction(null);
+        } else {
+            // SMS available (or unknown — unreachable/older API): today's
+            // behavior. The stored channel wins (phone included; the mount
+            // effect deliberately deferred it), else phone-first default.
+            setMode(storedRef.current ?? 'phone');
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [mode, smsSignal.settled, smsSignal.smsEnabled]);
 
     const sendOtp = useSendOtp();
     const sendEmailOtp = useSendEmailOtp();
+    // t_73b5b0dd: the tabs actually offered. Once decided with smsEnabled ===
+    // false → Email only; every other decided state keeps Phone | Email.
+    const channels: ReadonlyArray<AuthChannel> =
+        mode !== null && smsSignal.smsEnabled === false ? ['email'] : ['phone', 'email'];
+    const channelReady = mode !== null;
+    // The heading says email whenever the email form is what the user acts on
+    // — the decided no-SMS mode included; while undecided the skeleton shows
+    // and the phone title has never flashed.
+    const headingIsEmail = mode === 'email';
+    // t_73b5b0dd (claude r3): a stored-'email' visitor can tap Phone BEFORE
+    // health answers; once sms:false lands the decide effect must re-clamp
+    // them to Email — without this the state machine strands them in phone
+    // mode with no Phone tab (channels === ['email'] but mode === 'phone').
+    // The clamp is a no-op in every other state.
+    useEffect(() => {
+        if (smsSignal.settled && smsSignal.smsEnabled === false && mode === 'phone') {
+            setMode('email');
+            setError(null);
+            setErrorAction(null);
+        }
+    }, [smsSignal.settled, smsSignal.smsEnabled, mode]);
 
     // ── F1 (launch lane, run #212): Cloudflare Turnstile. The widget mounts
     // ONLY when the API advertises it armed via /health; the submit button
     // stays disabled until a fresh token exists (single-use tokens — expired
     // ones reset the state to null via the widget's expired-callback).
-    const turnstileStatus = useTurnstileEnabled();
-    const turnstileArmed = turnstileStatus?.enabled === true && !!turnstileStatus.siteKey;
+    // t_73b5b0dd: ONE /health fetch per mount feeds BOTH enablement signals —
+    // the captcha block here and the sms channel decision above. Never call
+    // useHealthSignals twice on this page.
+    const turnstileStatus = smsSignal;
+    const turnstileArmed = turnstileStatus?.turnstile?.enabled === true && !!turnstileStatus?.turnstile?.siteKey;
     const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 
     // Double-send guard: mutation.isPending only flips on the NEXT render, so
@@ -115,8 +181,17 @@ export default function LoginPage() {
         }
     };
 
+    // t_73b5b0dd: the CTA is inert until the channel decision has landed —
+    // there is no channel to send from while the skeleton is up (claude r1).
+    // `channelReady` (declared with the channels list) is that gate.
+
     const handleContinue = () => {
         if (submitting) return;
+        // t_73b5b0dd (claude r1): the channel is UNDECIDED until the health
+        // signal lands — never fire a send from the skeleton. mode===null
+        // would otherwise fall into the phone branch and send-otp with a
+        // restored phone draft (the exact prod 503 this PR removes).
+        if (mode === null) return;
         setError(null);
         setErrorAction(null);
         setOfflineBlocked(false);
@@ -222,11 +297,20 @@ export default function LoginPage() {
             </div>
 
             {/* ── Content ───────────────────────────── */}
-            {/* pointer-events-none: this block's -mt-16 pulls it OVER the
-                header row, silently intercepting taps on the header buttons
-                (the language toggle never received the click — incident
-                2026-09-11). Interactive children re-enable hit-testing. */}
-            <div className="flex-1 flex flex-col items-center justify-center -mt-16 pointer-events-none [&_a]:pointer-events-auto [&_input]:pointer-events-auto [&_button]:pointer-events-auto">
+            {/* t_2b34eebe (owner, 2026-12-03): this block NO LONGER carries
+                -mt-16. The old optical lift pulled the centered content OVER
+                the header row; on short screens (375x548) there is no free
+                space to center in, so the lift landed the heading under the
+                language toggle instead of letting the page scroll. The block
+                is now a plain flex child: content always starts below the
+                header and the (auth) scroll-container scrolls when tall.
+                pointer-events-none stays as belt-and-braces for the
+                OfflineBanner/restore edges — interactive children re-enable
+                hit-testing (incident 2026-09-11 guard). */}
+            <div
+                data-testid="login-content"
+                className="flex-1 flex flex-col items-center justify-center pointer-events-none [&_a]:pointer-events-auto [&_input]:pointer-events-auto [&_button]:pointer-events-auto"
+            >
                 {/* P0-6 (run #30): restore banner when the user soft-deleted
                     on profile and the restore token is still valid. Tap →
                     fetcher falls back to the PDPL restore-token Bearer. */}
@@ -275,11 +359,10 @@ export default function LoginPage() {
                 )}
 
                 <h1 className="text-2xl font-bold text-brand-black text-center leading-tight">
-                    {mode === 'email' ? (
-                        t('titleEmail')
-                    ) : (
-                        t('title')
-                    )}
+                    {/* t_73b5b0dd: the email heading also covers the forced
+                        no-SMS email channel — the phone title never renders in
+                        a no-SMS environment. */}
+                    {headingIsEmail ? t('titleEmail') : t('title')}
                 </h1>
                 <p className="text-sm text-gray-400 mt-3 text-center">
                     {t('subtitleLine1')}
@@ -287,18 +370,20 @@ export default function LoginPage() {
                     {t('subtitleLine2')}
                 </p>
 
-                {/* Channel selector (design A — Abdullah's pick, 2026-09-17):
-                    segmented Phone/Email pills directly under the title. The
-                    alternative-login affordance used to be muted fine-print at
-                    the very bottom (Gate 0 F3) — invisible on small phones.
-                    Both channels still share the ONE verify screen. */}
+                {/* Both channels share ONE verify screen (run #46). t_73b5b0dd:
+                    when the health signal says SMS cannot be delivered, the
+                    Phone tab is not rendered at all and the login opens on
+                    Email; a stored 'phone' channel is ignored (env-gated
+                    preference — nothing persists to it). */}
+                {channelReady ? (
+                <>
                 <div
                     role="group"
                     aria-label={t('channelSelector')}
                     data-testid="channel-selector"
                     className="w-full mt-6 flex rounded-full border border-gray-200 bg-white p-1 gap-1"
                 >
-                    {(['phone', 'email'] as const).map((ch) => {
+                    {channels.map((ch) => {
                         const SegIcon = ch === 'phone' ? Smartphone : Mail;
                         const active = mode === ch;
                         return (
@@ -309,7 +394,17 @@ export default function LoginPage() {
                                 onClick={() => {
                                     setError(null);
                                     setMode(ch);
-                                    setAuthChannel(ch); // survives reloads + verify round-trips
+                                    // t_73b5b0dd: persist the channel ONLY when
+                                    // the health decision has settled AND the
+                                    // channel is actually usable here — a
+                                    // pre-settlement tap is provisional and
+                                    // must never write (claude r3: no stale
+                                    // 'phone' may survive in a no-SMS env,
+                                    // where a stored 'phone' would fight the
+                                    // Email default on the next visit).
+                                    if (smsSignal.settled && (smsSignal.smsEnabled !== false || ch === 'email')) {
+                                        setAuthChannel(ch); // survives reloads + verify round-trips
+                                    }
                                 }}
                                 className={`flex-1 h-11 rounded-full text-[13px] font-semibold flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${
                                     active
@@ -365,13 +460,24 @@ export default function LoginPage() {
                     />
                 </div>
                 )}
+                </>
+                ) : (
+                /* t_73b5b0dd: channel-neutral skeleton while the health signal
+                   settles — neither tab renders, so a no-SMS visitor never
+                   sees the phone form flash before the Email-only layout. */
+                <div
+                    aria-hidden="true"
+                    data-testid="channel-skeleton"
+                    className="w-full mt-6 h-11 rounded-full bg-gray-100 animate-pulse"
+                />
+                )}
                 {/* ── F1 (launch lane, run #212): Turnstile widget — mounts
                     ONLY when /health advertises the flag armed + keyed. Sits
                     between the channel input and the bottom section so the
                     consent-scale spacing matches the auth screens. */}
-                {turnstileArmed && turnstileStatus?.siteKey && (
+                {turnstileArmed && turnstileStatus?.turnstile?.siteKey && (
                     <Turnstile
-                        siteKey={turnstileStatus.siteKey}
+                        siteKey={turnstileStatus.turnstile.siteKey}
                         language={locale === 'ar' ? 'ar' : 'en'}
                         onToken={setTurnstileToken}
                     />
@@ -408,11 +514,11 @@ export default function LoginPage() {
 
                 <button
                     onClick={handleContinue}
-                    disabled={submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (mode === 'email' ? !EMAIL_RE.test(email) : phone.length < 7) || (turnstileArmed && !turnstileToken)}
+                    disabled={!channelReady || submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (mode === 'email' ? !EMAIL_RE.test(email) : phone.length < 7) || (turnstileArmed && !turnstileToken)}
                     className={`
             w-full py-4 rounded-2xl font-bold text-base flex items-center justify-center gap-2
             transition-all active:scale-[0.98]
-            ${!(submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (turnstileArmed && !turnstileToken)) && (mode === 'email' ? EMAIL_RE.test(email) : phone.length >= 7)
+            ${channelReady && !(submitting || (mode === 'email' ? sendEmailOtp.isPending : sendOtp.isPending) || (turnstileArmed && !turnstileToken)) && (mode === 'email' ? EMAIL_RE.test(email) : phone.length >= 7)
                             ? 'bg-brand-green text-white'
                             : 'bg-gray-100 text-gray-400 cursor-not-allowed'
                         }

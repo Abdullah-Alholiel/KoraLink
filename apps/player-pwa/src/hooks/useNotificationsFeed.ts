@@ -20,23 +20,33 @@ export interface NotificationsFeedResponse {
 /** Page size for the bell sheet (server clamps perPage to 1..100). */
 export const NOTIFICATIONS_PAGE_SIZE = 20;
 
+/** Bell sheet views (P2-455, run #262): everything vs announcements only. */
+export type NotificationsView = 'all' | 'broadcasts';
+
 /**
  * Directed notifications for the bell sheet (US6), paged with "Load more"
  * (P2-352) so notifications beyond the first page stay reachable.
+ *
+ * P2-455 (run #262): `view` switches the tab — 'broadcasts' adds the
+ * server-side verb=broadcast filter. The view rides the queryKey so tab
+ * switches never read each other's cache (react-query key rule; a shared
+ * key would serve the unfiltered page-1 tree under the announcements tab).
  */
-export function useNotificationsFeed() {
+export function useNotificationsFeed(view: NotificationsView = 'all') {
   return useInfiniteQuery<
     NotificationsFeedResponse,
     Error,
     InfiniteData<NotificationsFeedResponse, number>,
-    readonly ['notifications', 'infinite'],
+    readonly ['notifications', 'infinite', NotificationsView],
     number
   >({
-    queryKey: ['notifications', 'infinite'] as const,
+    queryKey: ['notifications', 'infinite', view] as const,
     initialPageParam: 1,
     queryFn: ({ pageParam }) =>
       fetcher<NotificationsFeedResponse>(
-        `/users/me/notifications?page=${pageParam}&perPage=${NOTIFICATIONS_PAGE_SIZE}`,
+        `/users/me/notifications?page=${pageParam}&perPage=${NOTIFICATIONS_PAGE_SIZE}${
+          view === 'broadcasts' ? '&verb=broadcast' : ''
+        }`,
       ),
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.length + 1 : undefined,

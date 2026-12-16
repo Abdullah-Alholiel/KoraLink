@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetcher, clearAuthToken } from '@/lib/fetcher';
+import { retryPendingServerLogout } from '@/lib/sign-out';
 import { useAppStore, selectUser } from '@/store/useAppStore';
 import { identifyUser, clearUser } from '@/providers/ObservabilityProvider';
 import type { UserProfileApi } from '@/hooks/useUser';
@@ -42,6 +43,13 @@ export default function AuthBootstrap() {
       clearUser();
     }
   }, [user?.id, user?.fullName, user?.handle]);
+
+  // t_fab64da1: a sign-out whose server call failed (offline) armed a retry —
+  // fire it once per mount, best-effort. The cookie is dead on the server if
+  // this succeeds; the local flag is disarmed inside serverLogout().
+  useEffect(() => {
+    void retryPendingServerLogout();
+  }, []);
 
   useQuery({
     queryKey: ['auth', 'bootstrap'],

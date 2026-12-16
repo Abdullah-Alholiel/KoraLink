@@ -28,6 +28,11 @@ describe('middleware matcher — PWA artifacts bypass locale routing', () => {
     expect(matcherExcludes('/sw.js')).toBe(true);
     expect(matcherExcludes('/workbox-7a232229.js')).toBe(true);
     expect(matcherExcludes('/worker-1de822a9f0f86df2.js')).toBe(true);
+    // build-id.txt (D-20261211-01, run #267): release-verify.sh §8 fetches it
+    // directly; without this exclusion next-intl 307'd it into the locale
+    // router and the release gate read "never reached 200" (staging proof,
+    // run #267 Mode C). Same trap class as the manifests.
+    expect(matcherExcludes('/build-id.txt')).toBe(true);
     expect(matcherExcludes('/fallback-ce627215c0e4a9af.js')).toBe(true);
     expect(matcherExcludes('/favicon.ico')).toBe(true);
     expect(matcherExcludes('/landing/draft-a-player/index.html')).toBe(true);

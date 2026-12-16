@@ -34,6 +34,12 @@ ARG NEXT_PUBLIC_POSTHOG_HOST
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_ENV
 ARG NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR
+# Build identity (D-20261211-01, run #267) — accepted for parity with the
+# player-pwa image (CI passes --build-arg GIT_SHA to all three); the admin
+# console currently exposes it nowhere (no §8-equivalent probe needed yet).
+# ARG only (no ENV): builder-stage ENV does not reach the runner stage, and
+# nothing here reads it (Reviewer A run #267 minor).
+ARG GIT_SHA
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_POSTHOG_KEY=$NEXT_PUBLIC_POSTHOG_KEY \
     NEXT_PUBLIC_POSTHOG_HOST=$NEXT_PUBLIC_POSTHOG_HOST \

@@ -31,6 +31,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '@/messages/en.json';
 import { FetchError } from '@/lib/fetcher';
 import VerifyPage from '@/app/[locale]/(auth)/verify/page';
+import { resetHealthResponse, stubHealthFetch } from '../helpers/health-stub';
 
 const pushMock = vi.fn();
 // Hoisted so the module-mock factory can read it per test (offline case).
@@ -121,7 +122,12 @@ beforeEach(() => {
     // mockReset wipes the queue; each test queues exactly what it consumes.
     fetcherMock.mockReset();
     onlineState.value = true;
+    // t_73b5b0dd: the verify page consumes /health (captcha signal) — stub it
+    // so the page's health fetch never hits the network in jsdom.
+    resetHealthResponse();
+    stubHealthFetch();
 });
+afterEach(() => vi.unstubAllGlobals());
 
 describe('verify page — OTP entry', () => {
     it('normalizes Arabic-Indic digits to ASCII in the boxes', () => {
@@ -133,46 +139,66 @@ describe('verify page — OTP entry', () => {
         expect(inputs[1].value).toBe('9');
     });
 
-    it('distributes a pasted 6-digit code across all boxes', () => {
+    it('distributes a pasted 6-digit code across all boxes', async () => {
+        // Full code arrival auto-submits (2026-11-29 contract) — queue the
+        // verify round-trip the auto-submit consumes (health stub armed the
+        // page online; no live network in jsdom).
+        fetcherMock.mockResolvedValueOnce({ isNewUser: false, token: 'jwt' });
         renderPage();
         const inputs = boxes();
         fireEvent.paste(inputs[0], {
             clipboardData: { getData: () => '482913' },
         });
         expect(inputs.map((i) => i.value).join('')).toBe('482913');
+        // Let the auto-submit mutation settle inside the test that caused it.
+        await act(async () => {
+            await Promise.resolve();
+        });
     });
 
-    it('normalizes Arabic-Indic digits in a pasted code', () => {
+    it('normalizes Arabic-Indic digits in a pasted code', async () => {
+        fetcherMock.mockResolvedValueOnce({ isNewUser: false, token: 'jwt' });
         renderPage();
         const inputs = boxes();
         fireEvent.paste(inputs[0], {
             clipboardData: { getData: () => '١٢٣٤٥٦' },
         });
         expect(inputs.map((i) => i.value).join('')).toBe('123456');
+        await act(async () => {
+            await Promise.resolve();
+        });
     });
 
-    it('spreads a MULTI-CHARACTER input event across all boxes (iOS suggestion)', () => {
+    it('spreads a MULTI-CHARACTER input event across all boxes (iOS suggestion)', async () => {
         // The iOS keyboard suggestion inserts the whole code into the focused
         // box as ordinary input — an input/change event, NOT a paste event.
         // maxLength=1 + slice(-1) used to keep only one digit.
+        fetcherMock.mockResolvedValueOnce({ isNewUser: false, token: 'jwt' });
         renderPage();
         const inputs = boxes();
         fireEvent.change(inputs[0], { target: { value: '482913' } });
         expect(inputs.map((i) => i.value).join('')).toBe('482913');
         // Focus advanced to the last filled box.
         expect(document.activeElement).toBe(inputs[5]);
+        await act(async () => {
+            await Promise.resolve();
+        });
     });
 
-    it('a FULL-LENGTH multi-char arrival restarts at box 0 (PR-Agent r1)', () => {
+    it('a FULL-LENGTH multi-char arrival restarts at box 0 (PR-Agent r1)', async () => {
         // Partial manual entry first (focus sits on box 3), then the full
         // iOS suggestion lands in THAT box: the suggestion IS the whole code,
         // so it must overwrite the stale partial from box 0 — spreading from
         // box 3 would misplace it and never complete.
+        fetcherMock.mockResolvedValueOnce({ isNewUser: false, token: 'jwt' });
         renderPage();
         const inputs = boxes();
         fillBoxes(['1', '2']); // typed 2 digits; focus on box 3
         fireEvent.change(inputs[2], { target: { value: '482913' } });
         expect(inputs.map((i) => i.value).join('')).toBe('482913');
+        await act(async () => {
+            await Promise.resolve();
+        });
     });
 
     it('normalizes Arabic-Indic digits in a multi-character input event', () => {

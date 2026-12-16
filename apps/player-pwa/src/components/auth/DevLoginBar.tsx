@@ -3,6 +3,7 @@
 import { useState, useEffect, type ReactElement } from 'react';
 import { useLocale } from 'next-intl';
 import { fetcher, setAuthToken } from '@/lib/fetcher';
+import { disarmLogoutRetryOnLogin } from '@/lib/sign-out';
 import { useAppStore } from '@/store/useAppStore';
 import type { UserProfileApi } from '@/hooks/useUser';
 
@@ -72,6 +73,9 @@ function DevLoginBarInner(): ReactElement | null {
         { method: 'POST', body: JSON.stringify({ phone, surface: 'player' }) }
       );
       if (res.token) setAuthToken(res.token);
+      // t_fab64da1 (r1 #2): a successful dev-login kills any stale
+      // logout-retry flag (same reasoning as the verify page).
+      disarmLogoutRetryOnLogin();
 
       // Populate Zustand user — cascade-fixes join detection, host check,
       // isAuthenticated, stats, and profile display.

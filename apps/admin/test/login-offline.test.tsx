@@ -42,6 +42,13 @@ function renderLogin() {
   );
 }
 
+/** t_2b34eebe: the channel is UNDECIDED until the /health signal settles —
+ * offline resolves UNDECIDED→phone via the hook's offline guard (no fetch).
+ * Wait for the tablist before touching tabs/forms. */
+async function waitForChannelDecided() {
+  await screen.findByRole('tablist');
+}
+
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
@@ -66,13 +73,15 @@ afterEach(() => {
 });
 
 describe('login page offline gating (P2-408)', () => {
-  it('offline: dev-login + send-otp buttons are disabled, notice shown, no fetch fired', () => {
+  it('offline: dev-login + send-otp buttons are disabled, notice shown, no fetch fired', async () => {
     onLine = false;
     vi.stubGlobal('fetch', failIfCalled);
     renderLogin();
+    await waitForChannelDecided(); // offline → phone default, NO /health fetch
 
     const dev = screen.getByRole('button', { name: /sign in \(dev\)/i });
-    const send = screen.getByRole('button', { name: /send otp/i });
+    // t_5b44559a: the OTP send button now reads "Send SMS code".
+    const send = screen.getByRole('button', { name: /send sms code/i });
     expect((dev as HTMLButtonElement).disabled).toBe(true);
     expect((send as HTMLButtonElement).disabled).toBe(true);
 
@@ -86,12 +95,20 @@ describe('login page offline gating (P2-408)', () => {
   it('offline after OTP sent: verify button disabled, notice shown, no fetch; clears on reconnect', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ok: true })));
     renderLogin();
+    await waitForChannelDecided();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /send otp/i }));
+      fireEvent.click(screen.getByRole('button', { name: /send sms code/i }));
     });
 
     const verify = await screen.findByRole('button', { name: /verify & sign in/i });
+    // t_5b44559a: verify requires a 6-digit code — it starts DISABLED until
+    // the code input is complete (typo-guard, mirrors the 6-digit DTO).
+    expect((verify as HTMLButtonElement).disabled).toBe(true);
+    const codeInput = screen.getByPlaceholderText(hq.loginCodePlaceholder);
+    await act(async () => {
+      fireEvent.change(codeInput, { target: { value: '123456' } });
+    });
     expect((verify as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('alert')).toBeNull();
 

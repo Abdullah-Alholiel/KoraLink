@@ -33,6 +33,7 @@ import {
   type TopupIntentResponse,
 } from '@/hooks/useTopup';
 import { TOPUP_INTENT_SESSION_KEY, TOPUP_PAYMENT_SESSION_KEY } from '@/lib/topup';
+import { isTerminalTopupDecline } from '@/lib/topup-callback-messages';
 import {
   MOYASAR_SCRIPT_URL,
   MOYASAR_SCRIPT_INTEGRITY,
@@ -249,6 +250,20 @@ export default function TopupSheet({
           },
           onError: (err: unknown) => {
             captureError(err, { area: via === 'recovery' ? 'wallet-topup-verify-retry' : 'wallet-topup-verify' });
+            // t_eadbc741 (D1/D3): a provider-TERMINAL decline can never verify
+            // on retry — drop the recovery block entirely, show the declined
+            // copy, and put the player back on the amount form to start a
+            // fresh intent with another card. The stale session pair is
+            // cleared so the restore-on-open path can never resurrect a
+            // payment Moyasar already reported failed.
+            if (isTerminalTopupDecline(err)) {
+              window.sessionStorage.removeItem(TOPUP_PAYMENT_SESSION_KEY);
+              window.sessionStorage.removeItem(TOPUP_INTENT_SESSION_KEY);
+              setPendingPayment(null);
+              setError(tr('wallet.topup.declined'));
+              setStage('form');
+              return;
+            }
             // The sheet may be closed mid-flow (isOpen=false renders null but
             // stays mounted) — the ids stay persisted, so the recovery block
             // is restored (and re-verified) on the next open.

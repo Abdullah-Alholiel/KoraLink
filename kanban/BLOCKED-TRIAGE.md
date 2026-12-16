@@ -24,3 +24,13 @@ The Hermes Kanban mirror (`koralink-factory-loop`) holds **18 cards in `blocked`
 | 18 | P1-68 WS restore-token card | P1-68 spent restore-token session | **STALE** | app.gateway.ts:191-199 explicitly rejects `purpose:'restore'` JWTs at handshake (P1-68 fix comment in-tree). Close. |
 
 **Tally: 8 STALE (close in a board sweep) · 1 MOSTLY-STALE w/ residual (P2-234) · 1 MOSTLY-STALE (CSV count) · 1 PARTLY-BUILT (chat bundle) · 3 WAITING-OWNER (P2-240 auth posture, P1-59 RBAC, P2-193 refund-notify) · 3 PARKED BACKLOG (P2-241/280/281 + dispute-appeal queue mislabeled) · 1 PERMANENT (convention card).**
+
+---
+
+## Addendum — 2026-12-02 (run #249, worker request D-20261202-02)
+
+Tally UNCHANGED from the 2026-11-28 triage: **8 STALE · 2 MOSTLY-STALE (P2-234 residual, CSV count) · 1 PARTLY-BUILT · 3 WAITING-OWNER · 3 PARKED BACKLOG · 1 PERMANENT**. Delta since 11-28:
+
+- **P1-45 admin push composer BUILT** (run #249, PR #331): closes the D-20261106-06 "decided but unproven" row from D-20261130-01 — the admin/venue-owner broadcast composer is real (route list in the PR; ownership verified server-side; 5/hour throttle; audit rows).
+- **Unblockers for the 3 WAITING-OWNER rows:** P2-240 (socket token in localStorage) → owner auth-posture call (cookie-only cross-site); P1-59 (fine-grained RBAC) → owner RBAC design register; P2-193 (refund notifications) → payments lane at O3/P0-2 go-live.
+- **Sweep recommendation stands:** a board-sweep run closes the 8 STALE rows (mirror comment `verified-stale` + row cleanup). None of the 18 blocks launch; live launch state = scripts/launch-sitting-check.sh (this PR).

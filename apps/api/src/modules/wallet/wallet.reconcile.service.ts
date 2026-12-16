@@ -13,6 +13,7 @@ import {
 } from '../../common/moyasar/moyasar.client';
 import {
   TOPUP_CONFLICT_NOT_PAID_PREFIX,
+  TOPUP_VERIFY_CODES,
   WalletTopupService,
   WEBHOOK_INTENT_DESC_PREFIX,
 } from './wallet.topup.service';
@@ -190,10 +191,16 @@ export class WalletReconcileService {
 
       const recent = await listMoyasarPayments(secretKey, INTENT_DESC_PREFIX);
       const byIntentId = new Map<string, { id: string; status: string }>();
+      // t_eadbc741 (D1): intents with at least one payment still mid-flight
+      // (initiated / authorized / pending — 3DS not resolved yet). A fresh 3DS
+      // attempt after a decline keeps the intent alive: the sweep must NOT
+      // expire it behind the player.
+      const inFlight = new Set<string>();
       for (const p of recent) {
         const desc = p.description ?? '';
         if (!desc.startsWith(INTENT_DESC_PREFIX)) continue;
         const intentId = desc.slice(INTENT_DESC_PREFIX.length);
+        if (p.status !== 'paid' && p.status !== 'failed') inFlight.add(intentId);
         // PR-Agent r1 IMPORTANT (run #189): prefer a PAID payment per intent —
         // a stale/failed 3DS attempt can precede the successful retry in the
         // list order (undocumented), and first-seen-wins would skip the paid
@@ -211,7 +218,13 @@ export class WalletReconcileService {
           outcome.skipped++;
           continue;
         }
-        if (hit.status !== 'paid') {
+        // t_eadbc741 (D1): a PAID payment goes down to credit; a TERMINALLY
+        // failed payment with NOTHING still in flight goes down to verify so
+        // the service's payment_failed_terminal path flips the intent 'failed'
+        // immediately (the 24h expiry sweep is no longer the only writer).
+        // Anything else (initiated / authorized, or a failed payment alongside
+        // a newer in-flight attempt) keeps waiting for a later tick.
+        if (hit.status !== 'paid' && !(hit.status === 'failed' && !inFlight.has(intent.id))) {
           outcome.skipped++;
           continue;
         }
@@ -235,8 +248,15 @@ export class WalletReconcileService {
             // intent is being refused credit (binding/amount/already-credited
             // guards) — exactly the anomaly class this backstop exists to
             // surface: log it loudly and capture it for ops.
+            // t_eadbc741 (D1): payment_failed_terminal is the second
+            // normal-and-silent conflict — a declined payment's intended
+            // outcome (the delegation just flipped the intent 'failed'); a
+            // paid intent can never produce it, so it never buries an anomaly.
             const msg = (err as Error).message ?? '';
-            if (msg.startsWith(`${TOPUP_CONFLICT_NOT_PAID_PREFIX}:`)) {
+            if (
+              msg.startsWith(`${TOPUP_CONFLICT_NOT_PAID_PREFIX}:`) ||
+              msg.startsWith(`${TOPUP_VERIFY_CODES.PAYMENT_FAILED}:`)
+            ) {
               outcome.skipped++;
               continue;
             }

@@ -22,6 +22,26 @@ const MANAGED_IMAGE_RE = /^\/media\/venues\/[A-Za-z0-9/._-]+$/;
  */
 const MANAGED_DISPUTE_IMAGE_RE = /^\/media\/disputes\/[A-Za-z0-9/._-]+$/;
 
+/**
+ * P1-3 media leg (run #275): full URL for one MANAGED match-chat photo
+ * (`/media/chat/<matchId>/<sha256>.<ext>` — written exclusively by the API
+ * media service). The serve route is AUTH-GATED and member-scoped; the JWT
+ * cookie is host-wide, so a plain <img src> renders exactly like the PWA's
+ * dispute-evidence grid. Same managed-prefix rules as mediaUrl/disputeUrl:
+ * a foreign path returns null and the caller renders its fallback state.
+ */
+const MANAGED_CHAT_IMAGE_RE = /^\/media\/chat\/[A-Za-z0-9/._-]+$/;
+
+/** Full URL for one managed match-chat photo path, or null when foreign. */
+export function chatUrl(path: string | undefined | null): string | null {
+  if (!path || !MANAGED_CHAT_IMAGE_RE.test(path) || path.includes('..')) return null;
+  const origin = (process.env.NEXT_PUBLIC_API_URL ?? '')
+    .replace(/\/+$/, '')
+    .replace(/\/api\/v1$/, '');
+  if (!origin) return null;
+  return `${origin}${path}`;
+}
+
 /** Full URL for one managed dispute-evidence path, or null when foreign. */
 export function disputeUrl(path: string | undefined | null): string | null {
   if (!path || !MANAGED_DISPUTE_IMAGE_RE.test(path) || path.includes('..')) return null;

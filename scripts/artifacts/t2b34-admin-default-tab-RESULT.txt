@@ -1,0 +1,28 @@
+{
+ "pass": {
+  "label": "Email",
+  "selected": "true"
+ },
+ "healthResponses": [
+  "200 https://aa.tail2948f9.ts.net:8443/api/v1/health"
+ ],
+ "sel": [
+  {
+   "label": "Phone",
+   "selected": "false"
+  },
+  {
+   "label": "Email",
+   "selected": "true"
+  }
+ ],
+ "emailInput": true,
+ "phoneInput": false,
+ "skeleton": false,
+ "turnstile": true,
+ "w": 375,
+ "h": 664,
+ "consoleErrors": [
+  "Failed to load resource: the server responded with a status of 404 (Not Found)"
+ ]
+}

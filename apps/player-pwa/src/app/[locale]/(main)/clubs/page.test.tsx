@@ -13,7 +13,7 @@
  * copy carrying only (2); flagged by PR-Agent on PR #31 and re-united here.)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider } from 'next-intl';
 import enMessages from '@/messages/en.json';
@@ -341,5 +341,92 @@ describe('Clubs page — venue favorites (P2-161)', () => {
         expect(
             screen.getByText('Tap the heart on any club to save it here.')
         ).toBeInTheDocument();
+    });
+});
+
+// ── P2-445 (run #256): venue-map browse ──────────────────────────────────
+// The real Leaflet canvas is jsdom-hostile (raster tiles, layout, animation
+// frames) — the component's own test pins Leaflet init/cleanup/UX states.
+// THIS suite pins the PAGE contract: default view, toggle semantics, the
+// no-pins fallback, and pin filtering — with VenueMap stubbed to a probe.
+vi.mock('@/components/venues/VenueMap', () => ({
+    default: function StubVenueMap({ venues }: { venues: Array<{ id: string }> }) {
+        return (
+            <div data-testid="venue-map-stub" data-pin-count={venues.length}>
+                stub-map:{venues.map((v) => v.id).join(',')}
+            </div>
+        );
+    },
+}));
+
+describe('Clubs page — venue map toggle (P2-445, run #256)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        venueFixture = [];
+        venuesError = null;
+        favIdsFixture = [];
+        useAppStore.setState({
+            user: { id: 'u-test', full_name: 'Tester', handle: 'tester' } as never,
+            isHydrated: true,
+            isAuthenticated: true,
+        });
+    });
+
+    it('LIST is the default view — the grid renders, no map, even with pin-ready venues', () => {
+        venueFixture = [venue({ id: 'v1', name: 'Maple Club', lat: 24.7, lng: 46.6 })];
+        renderClubs();
+        expect(screen.queryByTestId('venue-map-stub')).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 3, name: 'Maple Club' })).toBeInTheDocument();
+    });
+
+    it('Map toggle renders the map with ONLY coordinate-complete pins', async () => {
+        venueFixture = [
+            venue({ id: 'v-geo', name: 'Geo Club', lat: 24.7, lng: 46.6 }),
+            venue({ id: 'v-noge', name: 'No Geo Club', lat: null, lng: null }),
+        ];
+        renderClubs();
+
+        const mapBtn = screen.getByRole('button', { name: /Map/ });
+        expect(mapBtn).toHaveAttribute('aria-pressed', 'false');
+        fireEvent.click(mapBtn);
+        expect(mapBtn).toHaveAttribute('aria-pressed', 'true');
+
+        // dynamic() resolves the VenueMap import async — findByTestId waits.
+        const stub = await screen.findByTestId('venue-map-stub');
+        expect(stub).toHaveAttribute('data-pin-count', '1');
+        expect(stub).toHaveTextContent('stub-map:v-geo');
+        // The grid is hidden in map view (the venue card heading is gone).
+        expect(screen.queryByRole('heading', { level: 3, name: 'Geo Club' })).not.toBeInTheDocument();
+    });
+
+    it('zero coordinate-complete pins: Map falls back to the grid (never a blank canvas)', async () => {
+        venueFixture = [venue({ id: 'v-only', name: 'No Geo Only', lat: null, lng: null })];
+        renderClubs();
+        fireEvent.click(screen.getByRole('button', { name: /Map/ }));
+        expect(screen.queryByTestId('venue-map-stub')).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 3, name: 'No Geo Only' })).toBeInTheDocument();
+        // r8: the toggle resolves honestly — Map cannot render anything, so
+        // the pressed state returns to List (no "Map selected, list shown" lie).
+        await waitFor(() =>
+            expect(screen.getByRole('button', { name: /Map/ })).toHaveAttribute('aria-pressed', 'false'),
+        );
+    });
+
+    it('view state persists across a non-filtering pill change (map stays map)', async () => {
+        venueFixture = [
+            venue({ id: 'v-a', name: 'Alpha', lat: 24.7, lng: 46.6 }),
+            venue({ id: 'v-b', name: 'Beta', lat: 24.8, lng: 46.7 }),
+        ];
+        renderClubs();
+        fireEvent.click(screen.getByRole('button', { name: /Map/ }));
+        expect(await screen.findByTestId('venue-map-stub')).toBeInTheDocument();
+        // Top Rated re-sorts without narrowing (Indoor would legitimately
+        // empty the set and unmount the map — pills stay authoritative).
+        fireEvent.click(screen.getByRole('button', { name: 'Top Rated' }));
+        expect(screen.getByTestId('venue-map-stub')).toBeInTheDocument();
+        // Back to List restores the grid.
+        fireEvent.click(screen.getByRole('button', { name: 'List' }));
+        expect(screen.queryByTestId('venue-map-stub')).not.toBeInTheDocument();
+        expect(screen.getByRole('heading', { level: 3, name: 'Alpha' })).toBeInTheDocument();
     });
 });

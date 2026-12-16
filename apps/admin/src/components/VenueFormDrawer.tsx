@@ -38,6 +38,9 @@ interface VenueFormValues {
   closedDays: boolean[];
   /** P1-38: photo paths (/media/venues/...) — display order. */
   images: string[];
+  /** P2-448: map pin inputs (strings; empty = no pin / clear). Admin edit only. */
+  lat: string;
+  lng: string;
 }
 
 const EMPTY: VenueFormValues = {
@@ -49,6 +52,8 @@ const EMPTY: VenueFormValues = {
   close: '23',
   closedDays: [false, false, false, false, false, false, false],
   images: [],
+  lat: '',
+  lng: '',
 };
 
 /**
@@ -63,7 +68,7 @@ export default function VenueFormDrawer({ open, venue, onClose, onSaved, endpoin
   const tr = useTranslations();
 
   const [values, setValues] = useState<VenueFormValues>(EMPTY);
-  const [errors, setErrors] = useState<{ name?: string; city?: string; address?: string; hours?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string; city?: string; address?: string; hours?: string; coords?: string }>({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // P1-38: photo upload state (edit mode only — a venue id is required by the API).
@@ -99,6 +104,8 @@ export default function VenueFormDrawer({ open, venue, onClose, onSaved, endpoin
           Boolean(venue.closed_day_6),
         ],
         images: Array.isArray(venue.images) ? (venue.images as string[]) : [],
+        lat: venue.lat != null ? String(venue.lat) : '',
+        lng: venue.lng != null ? String(venue.lng) : '',
       });
     }
     setErrors({});
@@ -125,6 +132,32 @@ export default function VenueFormDrawer({ open, venue, onClose, onSaved, endpoin
         closeHour <= openHour
       ) {
         next.hours = tp('hoursInvalid');
+      }
+
+      // P2-448: map pin — both filled (valid numbers) = set; both empty =
+      // clear (send nulls); exactly one filled = error. Admin edit only
+      // (partner create/update keeps its current contract).
+      if (endpointBase === '/admin') {
+        const latS = values.lat.trim();
+        const lngS = values.lng.trim();
+        if (latS === '' && lngS === '') {
+          // clear — validated by absence; sent as nulls below
+        } else if (latS !== '' && lngS !== '') {
+          const lat = Number(latS);
+          const lng = Number(lngS);
+          if (
+            !Number.isFinite(lat) ||
+            !Number.isFinite(lng) ||
+            lat < -90 ||
+            lat > 90 ||
+            lng < -180 ||
+            lng > 180
+          ) {
+            next.coords = t('coordsInvalid');
+          }
+        } else {
+          next.coords = t('coordsInvalid');
+        }
       }
     }
 
@@ -192,6 +225,20 @@ export default function VenueFormDrawer({ open, venue, onClose, onSaved, endpoin
           // P1-38: merged at Save (see stale-state guard above; server
           // dedupes + validates).
           images: merged,
+          // P2-448: pin — numbers when both filled, null+null when both
+          // emptied (clears), omitted entirely for partner surfaces.
+          ...(endpointBase === '/admin'
+            ? {
+                lat:
+                  values.lat.trim() === ''
+                    ? null
+                    : Number(values.lat.trim()),
+                lng:
+                  values.lng.trim() === ''
+                    ? null
+                    : Number(values.lng.trim()),
+              }
+            : {}),
           ...Object.fromEntries(values.closedDays.map((closed, day) => [`closed_day_${day}`, closed])),
         });
       } else {
@@ -402,6 +449,40 @@ export default function VenueFormDrawer({ open, venue, onClose, onSaved, endpoin
                 ))}
               </div>
             </div>
+
+            {/* P2-448 (run #257): venue map pin — admin edit only. Numeric
+                ltr inputs; both emptied = clear the pin (server nulls). */}
+            {endpointBase === '/admin' && (
+              <div>
+                <div className="mb-1 flex items-center gap-3">
+                  <FormField label={t('lat')} className="w-36">
+                    <input
+                      value={values.lat}
+                      onChange={(e) => setValues((v) => ({ ...v, lat: e.target.value }))}
+                      inputMode="decimal"
+                      dir="ltr"
+                      placeholder="24.7136"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+                    />
+                  </FormField>
+                  <FormField label={t('lng')} className="w-36">
+                    <input
+                      value={values.lng}
+                      onChange={(e) => setValues((v) => ({ ...v, lng: e.target.value }))}
+                      inputMode="decimal"
+                      dir="ltr"
+                      placeholder="46.6753"
+                      className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+                    />
+                  </FormField>
+                </div>
+                {errors.coords ? (
+                  <p role="alert" className="text-[11px] text-brand-red">{errors.coords}</p>
+                ) : (
+                  <p className="text-[11px] text-gray-400">{t('coordsHint')}</p>
+                )}
+              </div>
+            )}
 
             {/* P1-38 (run #170): venue photos — upload, grid, remove-on-Save.
                 PR-Agent r6 MINOR: upload is EDIT-MODE ONLY (the API requires a

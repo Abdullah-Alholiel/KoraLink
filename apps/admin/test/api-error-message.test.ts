@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, apiErrorToMessage, classifyApiError } from '@/lib/api';
+import { api, ApiError, apiErrorToMessage, classifyApiError, type ApiErrorBucket } from '@/lib/api';
 import { disputeActionFailure } from '@/lib/dispute-errors';
 import en from '@/messages/en.json';
 import arJson from '@/messages/ar.json';
@@ -62,6 +62,31 @@ describe('apiErrorToMessage', () => {
     expect(apiErrorToMessage(new Error('Internal Server Error'), t)).toBe('errors.generic');
   });
 
+  // ── t_5b44559a (admin prod login): coded login failures route code-FIRST
+  // to dedicated buckets — brief done-when item 3 (specific, localized
+  // errors). The code must beat the status heuristic: a 400 CAPTCHA_* is
+  // NOT "check your entries" validation, a 503 SMS_UNAVAILABLE is NOT
+  // "server error", a 403 OPS_ROLE_REQUIRED is NOT the generic auth bucket.
+  const LOGIN_CODES: Array<[string, number, ApiErrorBucket]> = [
+    ['CAPTCHA_REQUIRED', 400, 'captchaRequired'],
+    ['CAPTCHA_INVALID', 400, 'captchaFailed'],
+    ['CAPTCHA_UNAVAILABLE', 400, 'captchaUnavailable'],
+    ['SMS_UNAVAILABLE', 503, 'smsUnavailable'],
+    ['OPS_ROLE_REQUIRED', 403, 'opsRole'],
+  ];
+
+  it.each(LOGIN_CODES)('code %s (HTTP %i) -> %s bucket (code-first)', (code, status, bucket) => {
+    expect(classifyApiError(new ApiError('backend prose', status, code))).toBe(bucket);
+    expect(apiErrorToMessage(new ApiError('backend prose', status, code), t)).toBe(
+      `errors.${bucket}`,
+    );
+  });
+
+  it('an UNKNOWN code still falls through to its status bucket (fail-safe)', () => {
+    expect(classifyApiError(new ApiError('x', 400, 'SOME_FUTURE_CODE'))).toBe('validation');
+    expect(classifyApiError(new ApiError('x', 403, 'SOME_FUTURE_CODE'))).toBe('auth');
+  });
+
   it('uses fallbackKey only for the generic bucket', () => {
     expect(apiErrorToMessage(new Error('x'), t, 'slotManager.generationFailed')).toBe(
       'slotManager.generationFailed',
@@ -95,7 +120,13 @@ describe('apiErrorToMessage', () => {
 });
 
 describe('errors i18n namespace', () => {
-  const KEYS = ['conflict', 'validation', 'auth', 'notFound', 'rate', 'server', 'network', 'offline', 'generic', 'failed'];
+  const KEYS = [
+    'conflict', 'validation', 'auth', 'notFound', 'rate', 'server', 'network', 'offline',
+    'generic', 'failed',
+    // t_5b44559a (admin prod login): coded login failures — captcha (armed
+    // Turnstile), SMS-unavailable (prod phone send), ops role gate (403).
+    'captchaRequired', 'captchaFailed', 'captchaUnavailable', 'smsUnavailable', 'opsRole',
+  ];
   it('EN and AR have identical, complete, non-empty errors key sets', () => {
     const e = enM.errors;
     const a = arM.errors;

@@ -26,6 +26,10 @@ const LOADING = [
   // Run #192 (Reviewer B 5-state gap): reports was the last (main) route
   // without one — first paint flashed empty before the page spinner.
   'src/app/[locale]/(main)/reports/loading.tsx',
+  // P2-472 (run #272, Reviewer B M-1): personal-info was the last (main)
+  // route without a skeleton — first paint flashed unstyled before the
+  // sticky header + form rows mounted.
+  'src/app/[locale]/(main)/personal-info/loading.tsx',
 ];
 
 const ERRORS = [
@@ -39,6 +43,10 @@ const ERRORS = [
   // (RouteError), not fall to the generic group boundary.
   'src/app/[locale]/(main)/wallet/error.tsx',
   'src/app/[locale]/(main)/my-games/error.tsx',
+  // P2-472 (run #272, Reviewer B M-2): play is the landing feed — a crash
+  // there gets a scoped boundary with classified copy + retry, matching the
+  // clubs/wallet/my-games matrix.
+  'src/app/[locale]/(main)/play/error.tsx',
 ];
 
 const ROUTE_ERROR = 'src/components/layout/RouteError.tsx';

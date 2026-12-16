@@ -1194,6 +1194,7 @@ export default function MatchDetailPage({
                 matchLocation={match.venueName}
                 matchId={match.id}
                 price={match.price}
+                platformFee={match.platformFeeSar ?? null}
                 currency={match.currency}
                 walletBalance={walletBalance}
                 isPlayerHosted={match.isPlayerHosted}

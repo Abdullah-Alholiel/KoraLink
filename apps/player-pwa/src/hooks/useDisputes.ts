@@ -168,6 +168,9 @@ export function useOpenDispute(matchId: string) {
 
 export interface PublicSettings {
     refund_policy: string;
+    /** P2-441: live per-joiner platform margin (SAR) — same setting the
+     *  server pricing path reads. Present since run #255. */
+    platform_margin_sar?: number;
 }
 
 /** Public, non-sensitive platform policy (refund policy etc.). */

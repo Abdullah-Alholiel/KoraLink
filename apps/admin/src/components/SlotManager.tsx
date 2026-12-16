@@ -8,7 +8,7 @@ import type { PartnerSlot } from '@/lib/types';
 // P2-124 (run #86): shared TZ-correct week helpers (PR-Agent finding on #51 —
 // toISOString() shifted a Riyadh Sunday-midnight to Saturday UTC, seeding the
 // grid one day early; lib/week.ts serializes back in local calendar fields).
-import { addDays, weekStart as currentWeekStart } from '@/lib/week';
+import { addDays, weekStart as currentWeekStart, localDateKey } from '@/lib/week';
 
 const fmtTime = (t: string) => t.slice(0, 5);
 
@@ -55,7 +55,18 @@ export default function SlotManager({ pitchId, pitchName, slots, loading, onChan
     slot_duration_mins: 60,
     weeks_ahead: 4,
   });
-  const [oneSlot, setOneSlot] = useState({ slot_date: new Date().toISOString().slice(0, 10), start_time: '18:00', end_time: '19:00' });
+  // P2-463 (run #266): the initializer used to seed slot_date from the UTC
+  // ISO date string (new Date() + toISOString) — a UTC key that is TOMORROW
+  // in Riyadh during 00:00–03:00 local, so a partner opening the add-slot
+  // form late at night got a silently wrong-day default (the same TZ class
+  // P2-124 fixed for the week grid above). Null-seeded + synced on mount
+  // from the same local-calendar helper; the add button stays disabled
+  // until synced, so a submission can never fire with an empty date.
+  const [oneSlot, setOneSlot] = useState({ slot_date: '', start_time: '18:00', end_time: '19:00' });
+
+  useEffect(() => {
+    setOneSlot((s) => (s.slot_date ? s : { ...s, slot_date: localDateKey(new Date()) }));
+  }, []);
 
   const dayLabels = useMemo(
     () => [t('day0'), t('day1'), t('day2'), t('day3'), t('day4'), t('day5'), t('day6')],
@@ -274,7 +285,7 @@ export default function SlotManager({ pitchId, pitchName, slots, loading, onChan
           </div>
           <button
             onClick={addOne}
-            disabled={busyAction}
+            disabled={busyAction || !oneSlot.slot_date}
             className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white hover:bg-gray-700 disabled:opacity-50"
           >
             {busyAction ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}

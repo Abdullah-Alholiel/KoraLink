@@ -27,6 +27,7 @@ import { Heart } from 'lucide-react';
 import { useMatches } from '@/hooks/useMatches';
 import { useNow } from '@/hooks/useNow';
 import MatchDateSections from '@/components/matches/MatchDateSections';
+import { FloatingCta } from '@/components/matches/FloatingCta';
 import MobileFrame from '@/components/layout/MobileFrame';
 import BottomNav from '@/components/layout/BottomNav';
 import DatePicker from '@/components/matches/DatePicker';
@@ -548,7 +549,7 @@ export default function ClubPage() {
               </div>
 
               {/* ── Host CTA ── */}
-              <div className="fixed bottom-[var(--floating-cta-bottom)] inset-x-0 max-w-md md:max-w-lg mx-auto px-5 z-40">
+              <FloatingCta>
                 <Link
                   href={`/${locale}/host?venue=${venue.id}&venueName=${encodeURIComponent(venue.name)}${dateStr ? `&date=${dateStr}` : ''}`}
                   className="w-full py-4 rounded-2xl bg-brand-green text-white text-sm font-bold
@@ -559,7 +560,7 @@ export default function ClubPage() {
                   {t('clubs.hostHere')}
                   <ChevronRight className="w-4 h-4" strokeWidth={2.5} />
                 </Link>
-              </div>
+              </FloatingCta>
             </div>
           </>
         )}

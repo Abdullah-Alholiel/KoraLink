@@ -21,6 +21,12 @@ import { RedisIoAdapter } from './modules/gateway/redis-io.adapter';
 import { assertEnvFlags, isSwaggerEnabled } from './common/utils/env-flags';
 import { assertEmailDelivery } from './common/security/email-delivery';
 import { assertMoyasarLiveKeySafety } from './common/moyasar/moyasar.client';
+import {
+  assertCacheStore,
+  cacheStoreName,
+} from './common/security/cache-store';
+import { CACHE_MANAGER } from '@nestjs/cache-manager';
+import type { Cache } from 'cache-manager';
 
 async function bootstrap(): Promise<void> {
   // F2 (run #223): buffer the raw request body so the Moyasar webhook
@@ -62,6 +68,22 @@ async function bootstrap(): Promise<void> {
   // purpose (PR-Agent r2): the guard must not depend on the very env var it
   // protects against mis-setting. Secret value is never logged.
   assertMoyasarLiveKeySafety((k) => configService.get<string>(k));
+
+  // ── t_00531d86: refuse to boot in a prod-like runtime when the OTP/cache
+  // store is not actually redis. The OLD code asked cache-manager v5 for
+  // store:'redis' (a v4 concept) — it silently fell back to memory: every
+  // restart wiped live OTP codes + lockout counters, and multi-node would
+  // break OTP outright. This guard sits AFTER the module graph is up, so it
+  // inspects the live CACHE_MANAGER provider — the silent-fallback class
+  // this card fixes can never return quietly.
+  const cacheManager = app.get<Cache>(CACHE_MANAGER);
+  assertCacheStore(cacheManager, configService);
+  // Honest boot log (replaces the old unconditional "OTP store backed by
+  // in-memory cache-manager." lie in AuthService's constructor) — the
+  // acceptance probe for this card greps the journal for this line.
+  app
+    .get(Logger)
+    .log(`OTP store backed by '${cacheStoreName(cacheManager)}' cache store.`);
 
   const playerUrls = configService
     .get<string>('PLAYER_URL', 'http://localhost:3000')
