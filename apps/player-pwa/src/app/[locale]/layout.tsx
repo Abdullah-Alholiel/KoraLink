@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
+import { INDEXING_ENABLED } from '@/lib/indexing';
 import IntlClientProvider from '@/providers/IntlClientProvider';
 import QueryProvider from '@/providers/QueryProvider';
 import { ObservabilityProvider } from '@/providers/ObservabilityProvider';
@@ -54,6 +55,12 @@ export async function generateMetadata({
   const resolved = await params;
   const locale = resolved?.locale === 'en' ? 'en' : 'ar';
   return {
+    // D-20261216-02 (run #277): canonical base for og:image etc. — without
+    // it the OG image URL resolves relative to the serving origin, which
+    // breaks link previews on non-canonical hosts.
+    metadataBase: new URL(
+      process.env.NEXT_PUBLIC_APP_URL || 'https://app.koralink.sa',
+    ),
     title: {
       default: 'KoraLink',
       template: '%s | KoraLink',
@@ -88,7 +95,23 @@ export async function generateMetadata({
       description: locale === 'en'
       ? 'Organise and join football & padel matches near you'
       : 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
+      // D-20261216-02 (run #277): shared invite links must render a real
+      // link card. One brand card serves both locales (Arabic OG rendering
+      // is unreliable across link apps); /og-default.png is 1200×630.
+      images: [
+        {
+          url: '/og-default.png',
+          width: 1200,
+          height: 630,
+          alt: 'KoraLink — organise and join football & padel matches',
+        },
+      ],
     },
+    // D-20261216-02 (run #277): page-level noindex while invite-beta —
+    // matches robots.ts (crawl directives) via src/lib/indexing.ts.
+    robots: INDEXING_ENABLED
+      ? { index: true, follow: true }
+      : { index: false, follow: false },
   };
 }
 
