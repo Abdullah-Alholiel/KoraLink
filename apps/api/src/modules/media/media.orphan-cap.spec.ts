@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import * as Sentry from '@sentry/node';
 import { createHash } from 'node:crypto';
 import { MediaService, ORPHAN_GRACE_HOURS } from './media.service';
 import { MediaOrphanScheduler } from './media.orphan-scheduler';
@@ -496,6 +497,33 @@ describe('reapOrphanChatAttachments (P2-479)', () => {
     (storage.listChatObjects as jest.Mock).mockRejectedValue(new Error('storage down'));
     const svc = new MediaService(makeChatDb([{ id: MATCH, updatedAt: OLD }]) as never, storage);
     await expect(svc.reapOrphanChatAttachments()).resolves.toBe(0);
+  });
+
+  it('a prefix LIST outage fires the tick-level Sentry signal (PR-Agent r2, run #276)', async () => {
+    const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
+    const storage = makeChatStorage([]);
+    (storage.listChatObjects as jest.Mock).mockRejectedValue(new Error('storage down'));
+    const svc = new MediaService(makeChatDb([{ id: MATCH, updatedAt: OLD }]) as never, storage);
+    await svc.reapOrphanChatAttachments();
+    expect(sentry).toHaveBeenCalledWith(
+      expect.stringContaining('prefix list(s) failed'),
+      expect.objectContaining({ tags: { scope: 'media.chatOrphanReaper' } }),
+    );
+    sentry.mockRestore();
+  });
+
+  it('a clean sweep fires NO Sentry message (no noise on the happy path)', async () => {
+    const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
+    const storage = makeChatStorage([
+      { key: `chat/${MATCH}/${SHA}.jpg`, lastModified: OLD },
+    ]);
+    const svc = new MediaService(
+      makeChatDb([{ id: MATCH, updatedAt: OLD }], [{ id: MATCH }]) as never,
+      storage,
+    );
+    expect(await svc.reapOrphanChatAttachments()).toBe(1);
+    expect(sentry).not.toHaveBeenCalled();
+    sentry.mockRestore();
   });
 });
 

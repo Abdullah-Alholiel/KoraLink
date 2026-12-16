@@ -705,8 +705,12 @@ export class MediaService {
    * Two legs:
    *   LEG A — TERMINAL matches (Completed / Cancelled) whose latest status
    *     change is older than the grace window (`matches.updated_at` is
-   *     stamped by every status writer, so it anchors cancel and complete
-   *     uniformly). Live Open/Full/InProgress matches are NEVER touched; an
+   *     stamped by EVERY terminal-status writer — audited run #276 against
+   *     the PR-Agent r2 stale-anchor challenge: completeMatch and
+   *     cancelMatch write via withTimestamp, the autoComplete bulk UPDATE
+   *     and the auto-cancel guard carry explicit `updated_at = NOW()` in
+   *     their raw SQL; no other module writes matches.status). Live
+   *     Open/Full/InProgress matches are NEVER touched; an
    *     upload that crashed between PUT and send self-heals into leg A when
    *     the match later reaches a terminal status (or into leg B on
    *     hard-delete). A bucket-wide unreferenced scan would need a
@@ -725,6 +729,7 @@ export class MediaService {
   async reapOrphanChatAttachments(): Promise<number> {
     let deleted = 0;
     const listFailed: string[] = [];
+    let listOutages = 0;
     const objectCutoff = new Date(Date.now() - ORPHAN_GRACE_HOURS * 3_600_000);
     try {
       // LEG A: terminal matches past the grace window.
@@ -744,6 +749,7 @@ export class MediaService {
         const res = await this.reapChatPrefix(`chat/${row.id.toLowerCase()}/`, objectCutoff);
         deleted += res.deleted;
         listFailed.push(...res.listFailed);
+        if (!res.listed) listOutages += 1;
       }
 
       // LEG B: chat prefixes whose owning match row is gone entirely
@@ -774,10 +780,20 @@ export class MediaService {
         const res = await this.reapChatPrefix(`chat/${id}/`, objectCutoff);
         deleted += res.deleted;
         listFailed.push(...res.listFailed);
+        if (!res.listed) listOutages += 1;
       }
     } catch (err) {
       this.logger.error(`orphan chat-attachment sweep failed: ${(err as Error).message}`);
       Sentry.captureException(err, { tags: { scope: 'media.chatOrphanReaper' } });
+    }
+    if (listOutages > 0) {
+      // Storage-READ outages are surfaced separately from delete failures
+      // (PR-Agent r2, run #276): a persistent listing outage silently skips
+      // prefixes every tick — that must be visible, not just warn-logged.
+      Sentry.captureMessage(
+        `orphan chat-attachment sweep: ${listOutages} prefix list(s) failed — skipped this tick`,
+        { level: 'warning', tags: { scope: 'media.chatOrphanReaper' } },
+      );
     }
     if (listFailed.length > 0) {
       Sentry.captureMessage(
@@ -803,7 +819,7 @@ export class MediaService {
   private async reapChatPrefix(
     prefix: string,
     objectCutoff: Date,
-  ): Promise<{ deleted: number; listFailed: string[] }> {
+  ): Promise<{ deleted: number; listFailed: string[]; listed: boolean }> {
     let deleted = 0;
     const listFailed: string[] = [];
     let objects: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
@@ -811,7 +827,7 @@ export class MediaService {
       objects = await this.storage.listChatObjects(prefix);
     } catch (err) {
       this.logger.warn(`orphan chat reaper list failed: ${prefix}: ${(err as Error).message}`);
-      return { deleted, listFailed };
+      return { deleted, listFailed, listed: false };
     }
     for (const obj of objects) {
       if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
@@ -825,7 +841,7 @@ export class MediaService {
         );
       }
     }
-    return { deleted, listFailed };
+    return { deleted, listFailed, listed: true };
   }
 }
 
