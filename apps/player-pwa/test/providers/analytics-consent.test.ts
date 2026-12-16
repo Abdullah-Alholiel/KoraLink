@@ -46,6 +46,9 @@ import {
   ANALYTICS_CONSENT_EVENT,
 } from '@/providers/ObservabilityProvider';
 
+// Alias for the double-init test: same gate path the provider effect runs.
+const initPostHogAgain = () => initPostHogForTest();
+
 describe('analytics consent gate (t_21195f09)', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -85,6 +88,18 @@ describe('analytics consent gate (t_21195f09)', () => {
     expect(opts.api_host).toBe('https://eu.i.posthog.com');
     expect(opts.opt_out_capturing_by_default).toBe(true);
     expect(opts.disable_session_recording).toBe(true);
+  });
+
+  it('double init (StrictMode double-mount shape) → posthog.init runs EXACTLY once (PR-Agent r1)', async () => {
+    writeAnalyticsConsent('granted');
+    // Two overlapping initPostHog calls — the second must reuse the
+    // in-flight promise, not start a second import/init. (initPostHogForTest
+    // resets the latch BEFORE its own call, so the second call here rides
+    // the first's in-flight promise — the exact StrictMode shape.)
+    const first = initPostHogForTest();
+    const second = initPostHogAgain();
+    await Promise.all([first, second]);
+    expect(state.posthogInit).toHaveBeenCalledTimes(1);
   });
 
   it('analytics unconfigured (empty key) → init skipped even with granted consent', async () => {

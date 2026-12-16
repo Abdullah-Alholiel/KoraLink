@@ -70,9 +70,15 @@ export class HealthController {
    * coarse body when it cannot. Outside monitors (Healthchecks/Uptime Kuma)
    * alert on this the moment the DB path dies — liveness stays 200 the whole
    * time. No secrets, no row data, no error text in the body.
+   *
+   * PR-Agent r1 (t_21195f09): NOT @SkipThrottle — an unauthenticated endpoint
+   * that fires DB queries must not be floodable past the global limiter
+   * (60 req/min/IP from app.module). The class-level @SkipThrottle keeps
+   * /health itself exempt (it touches no DB); this route deliberately opts
+   * back IN. Legit monitors poll far below the limit; a flood eats 429s
+   * instead of pool capacity.
    */
   @Get('ready')
-  @SkipThrottle()
   @ApiOperation({
     summary: 'Readiness probe — database reachability (503 when unreachable)',
   })

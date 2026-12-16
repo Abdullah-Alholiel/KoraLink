@@ -17,6 +17,10 @@ import { env } from '@/env.mjs';
 
 let posthogInstance: typeof import('posthog-js').default | null = null;
 let posthogInitialized = false;
+// PR-Agent r1 (t_21195f09): serialization latch — a StrictMode double-mount
+// or a fast consentVersion bump must never run posthog.init twice (two
+// in-flight dynamic imports race past any boolean checked before the await).
+let initPromise: Promise<void> | null = null;
 
 /**
  * A malformed NEXT_PUBLIC_POSTHOG_HOST (e.g. a markdown-wrapped paste like
@@ -84,27 +88,35 @@ async function initPostHog() {
   // t_21195f09 (PDPL consent gate): analytics initializes ONLY after the
   // player accepted. Absent or 'denied' consent = zero posthog.com traffic.
   if (readAnalyticsConsent() !== 'granted') return;
+  // PR-Agent r1: init is serialized AND idempotent — the in-flight promise
+  // is reused across StrictMode double-mounts / consentVersion bumps, so
+  // posthog.init runs exactly once per page load.
+  if (initPromise) return initPromise;
 
-  try {
-    const { default: posthog } = await import('posthog-js');
-    posthogInstance = posthog;
-    posthog.init(key, {
-      api_host: safePostHogHost(),
-      // posthog-js opt-out double-guard: even if some future call path
-      // initializes before consent, the SDK itself refuses to capture.
-      opt_out_capturing_by_default: true,
-      loaded: (instance) => {
-        posthogInitialized = true;
-        // Consent was checked before init, so persistence is safe to enable.
-        instance.opt_in_capturing();
-      },
-      autocapture: false,
-      disable_session_recording: true,
-    });
-    posthogInitialized = true;
-  } catch {
-    // Graceful fallback if PostHog bundle fails to load
-  }
+  initPromise = (async () => {
+    try {
+      const { default: posthog } = await import('posthog-js');
+      posthogInstance = posthog;
+      posthog.init(key, {
+        api_host: safePostHogHost(),
+        // posthog-js opt-out double-guard: even if some future call path
+        // initializes before consent, the SDK itself refuses to capture.
+        opt_out_capturing_by_default: true,
+        loaded: (instance) => {
+          posthogInitialized = true;
+          // Consent was checked before init, so persistence is safe to enable.
+          instance.opt_in_capturing();
+        },
+        autocapture: false,
+        disable_session_recording: true,
+      });
+      posthogInitialized = true;
+    } catch {
+      // Graceful fallback if PostHog bundle fails to load
+      initPromise = null; // allow a later consent bump to retry
+    }
+  })();
+  return initPromise;
 }
 
 /**
@@ -142,6 +154,7 @@ export const ANALYTICS_CONSENT_EVENT = 'koralink:analytics-consent';
 export function initPostHogForTest(): Promise<void> {
   posthogInitialized = false;
   posthogInstance = null;
+  initPromise = null;
   return initPostHog();
 }
 

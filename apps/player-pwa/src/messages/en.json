@@ -54,7 +54,7 @@
   },
   "consent": {
     "title": "Help us improve KoraLink?",
-    "body": "With your permission we collect anonymous usage statistics (stored in the EU) to understand which features players use. Nothing you type is ever recorded. You can change your mind anytime from Settings.",
+    "body": "With your permission we collect anonymous usage statistics (stored in the EU) to understand which features players use. Nothing you type is ever recorded.",
     "accept": "Allow",
     "decline": "No thanks"
   },
