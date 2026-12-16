@@ -5,6 +5,7 @@ import { MediaService, ORPHAN_GRACE_HOURS } from './media.service';
 import { MediaOrphanScheduler } from './media.orphan-scheduler';
 import {
   MAX_DISPUTE_UPLOAD_OBJECTS,
+  StorageUploadRejectedError,
   StorageService,
 } from '../../common/storage/storage.service';
 
@@ -144,7 +145,12 @@ describe('putDisputeAttachment per-dispute object cap (P2-428)', () => {
       listDisputeObjects: jest.fn().mockResolvedValue([]),
       putDisputeAttachment: jest
         .fn()
-        .mockRejectedValue(new Error(`dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`)),
+        .mockRejectedValue(
+          new StorageUploadRejectedError(
+            'surface-cap',
+            `dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`,
+          ),
+        ),
       deleteDisputeAttachment: jest.fn(),
     } as unknown as StorageService;
     const svc = new MediaService(db as never, storage);

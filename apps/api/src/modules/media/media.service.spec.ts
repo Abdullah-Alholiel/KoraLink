@@ -1,6 +1,9 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MediaService, MAX_VENUE_IMAGES } from './media.service';
-import { StorageNotConfiguredError } from '../../common/storage/storage.service';
+import {
+  StorageNotConfiguredError,
+  StorageUploadRejectedError,
+} from '../../common/storage/storage.service';
 import type { StorageService } from '../../common/storage/storage.service';
 
 /**
@@ -169,7 +172,9 @@ describe('MediaService.uploadVenueImage', () => {
 
   it('400s an unsupported image type from storage', async () => {
     const { db } = makeDb([{ id: 'v1', owner_id: 'u1', images: [] }]);
-    (storage.putVenueImage as jest.Mock).mockRejectedValue(new Error('unsupported image type'));
+    (storage.putVenueImage as jest.Mock).mockRejectedValue(
+      new StorageUploadRejectedError('unsupported-type', 'unsupported image type'),
+    );
     const svc = new MediaService(db as never, storage);
     await expect(svc.uploadVenueImage('u1', 'VenueOwner', 'v1', FILE)).rejects.toBeInstanceOf(
       BadRequestException,
