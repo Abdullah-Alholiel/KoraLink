@@ -11,10 +11,12 @@ withTimestamp on the avatar write; `StorageNotConfiguredError('venues')` mislabe
 the chat surface (union lacks 'chat').
 
 **Exact API JSON shapes.**
-- `POST /media/chat?matchId=<uuid>` with a non-UUID matchId now returns
-  `400 {"message":"Invalid match id.","statusCode":400}` (was 500).
-- With an empty file now returns
-  `400 {"message":"Empty file.","statusCode":400}` (was 500).
+- `POST /media/chat?matchId=<uuid>` with a non-UUID matchId OR an empty file now
+  returns `400 {"message":"Invalid upload request.","statusCode":400}` (both
+  bad-request-input reasons share ONE generic body — the PWA renders its own
+  localized copy, so the English text is a sentinel, not user copy; kept
+  generic deliberately so the message never leaks which guard tripped).
+  Previously: 500.
 - Storage not configured on the chat surface: unchanged 503
   `{"message":"Chat photo storage is not configured.","statusCode":503}` (label only).
 - Reaper unchanged externally: returns deleted count; the first tick after deploy may

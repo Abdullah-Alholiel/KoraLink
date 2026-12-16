@@ -39,9 +39,12 @@ export const ORPHAN_GRACE_HOURS = 72;
  * a fixed oldest-first window would re-select the same rows every tick and
  * starve everything beyond the cap (rows 1001+ would NEVER be reaped).
  * LEG A walks the stale set with an advancing OFFSET; LEG B walks the
- * candidate set with an advancing start index. Every stale row / candidate
- * prefix is guaranteed a tick within ceil(total/limit) ticks — truncation
- * delays a reap, never loses one.
+ * candidate set with an advancing start index. Coverage: every stale row /
+ * candidate prefix is visited within ceil(total/limit) ticks ASSUMING a
+ * stable sort key; a row whose updated_at is bumped mid-walk (e.g. a late
+ * dispute touch) can straddle a window boundary — the guarantee is then
+ * "delayed, self-correcting when the walk restarts", never lost (the sweep
+ * is idempotent and the offset resets on any partial window).
  */
 export const ORPHAN_LEG_LIMIT = 1000;
 export const ORPHAN_CANDIDATE_LIMIT = 2000;
