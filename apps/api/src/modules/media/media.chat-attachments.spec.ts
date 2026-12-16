@@ -10,6 +10,7 @@ import { validate } from 'class-validator';
 import {
   MAX_CHAT_BYTES,
   StorageNotConfiguredError,
+  StorageUploadRejectedError,
   StorageService,
 } from '../../common/storage/storage.service';
 import { MediaService } from './media.service';
@@ -186,6 +187,19 @@ describe('MediaService chat photos (run #275)', () => {
   });
 
   it('upload: cap exceeded → 409 with stable CHAT_UPLOAD_CAP code', async () => {
+    const svc = new MediaService(makeDb(true) as never, storage);
+    (storage.putChatImage as jest.Mock).mockRejectedValue(
+      // P2-480: the typed rejection (reason 'surface-cap') — prose matching
+      // is only the belt, never the primary path.
+      new StorageUploadRejectedError('surface-cap', 'chat upload cap reached (100 objects)'),
+    );
+    await expect(svc.uploadChatImage(USER, MATCH, FILE)).rejects.toMatchObject({
+      constructor: ConflictException,
+      response: expect.objectContaining({ code: 'CHAT_UPLOAD_CAP' }),
+    });
+  });
+
+  it('upload: substring-belt fallback still maps an UNTYPED cap error (P2-480 belt)', async () => {
     const svc = new MediaService(makeDb(true) as never, storage);
     (storage.putChatImage as jest.Mock).mockRejectedValue(
       new Error('chat upload cap reached (100 objects)'),

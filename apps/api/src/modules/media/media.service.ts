@@ -8,6 +8,7 @@ import { disputes, match_players, matches, users, venues } from '../../database/
 import {
   StorageService,
   StorageNotConfiguredError,
+  StorageUploadRejectedError,
   MAX_UPLOAD_BYTES,
   MAX_AVATAR_BYTES,
   MAX_DISPUTE_BYTES,
@@ -98,6 +99,12 @@ export class MediaService {
         throw new ServiceUnavailableException('Venue photo storage is not configured.');
       }
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        throw new BadRequestException('Image exceeds the 5 MB limit.');
+      }
       if (msg.includes('unsupported image type')) {
         throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
       }
@@ -180,6 +187,12 @@ export class MediaService {
         throw new ServiceUnavailableException('Avatar storage is not configured.');
       }
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        throw new BadRequestException('Image exceeds the avatar size limit.');
+      }
       if (msg.includes('unsupported image type')) {
         throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
       }
@@ -260,6 +273,15 @@ export class MediaService {
         throw new ServiceUnavailableException('Dispute attachment storage is not configured.');
       }
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        if (err.reason === 'surface-cap') {
+          throw new ConflictException('This dispute already holds the maximum number of evidence images.');
+        }
+        throw new BadRequestException('Image exceeds the dispute evidence size limit.');
+      }
       if (msg.includes('unsupported image type')) {
         throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
       }
@@ -503,6 +525,19 @@ export class MediaService {
         throw new ServiceUnavailableException('Chat photo storage is not configured.');
       }
       const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        if (err.reason === 'surface-cap') {
+          // Abuse-cost ceiling — stable code so the PWA renders authored copy.
+          throw new ConflictException({
+            message: `This match's chat already holds the maximum of ${MAX_CHAT_UPLOAD_OBJECTS} photos.`,
+            code: 'CHAT_UPLOAD_CAP',
+          });
+        }
+        throw new BadRequestException('Photo exceeds the 3 MB limit.');
+      }
       if (msg.includes('unsupported image type')) {
         throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
       }

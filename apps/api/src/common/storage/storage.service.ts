@@ -86,6 +86,26 @@ export class StorageNotConfiguredError extends Error {
   }
 }
 
+/**
+ * P2-480 (run #276): a client-side upload REJECTION — the caller's bytes
+ * are genuinely unacceptable for this surface (too large for the surface
+ * cap, magic-byte sniff failed, per-surface object cap reached). Thrown
+ * INSTEAD of bare `Error('...')` so consumers (MediaService and any future
+ * uploader) can map it by instanceof + code — the prose-matching
+ * `msg.includes(...)` form turned a copy tweak into a wrong 500 on the
+ * venues surface once already (see StorageNotConfiguredError's block
+ * comment for that incident).
+ */
+export class StorageUploadRejectedError extends Error {
+  constructor(
+    public readonly reason: 'unsupported-type' | 'too-large' | 'surface-cap',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'StorageUploadRejectedError';
+  }
+}
+
 /** Magic-byte sniffing — never trust the client-declared Content-Type. */
 function sniffMime(buf: Buffer): string | null {
   if (buf.length < 12) return null;
@@ -203,13 +223,15 @@ export class StorageService {
     if (!this.venuesConfigured) throw new StorageNotConfiguredError('venues');
     void declaredMime; // never trusted — magic bytes only (same rule as avatars)
     if (!buf.length) throw new Error('empty body');
-    if (buf.length > MAX_UPLOAD_BYTES) throw new Error('file too large');
+    if (buf.length > MAX_UPLOAD_BYTES)
+      throw new StorageUploadRejectedError('too-large', `file too large (${MAX_UPLOAD_BYTES} byte cap)`);
     // Magic bytes ONLY (PR-Agent r1 run #170): a client-declared Content-Type
     // is never trusted — sniff failure = reject, so non-image bytes can never
     // be stored and served under an image/* content type. (multer's busboy
     // `fileSize` limit already aborts oversized bodies pre-buffer.)
     const mime = sniffMime(buf);
-    if (!mime || !ALLOWED_MIME.has(mime)) throw new Error('unsupported image type');
+    if (!mime || !ALLOWED_MIME.has(mime))
+      throw new StorageUploadRejectedError('unsupported-type', 'unsupported image type');
 
     const sha = createHash('sha256').update(buf).digest('hex');
     const ext = MIME_EXT[mime];
@@ -309,9 +331,11 @@ export class StorageService {
     if (!this.avatarConfigured) throw new StorageNotConfiguredError('avatars');
     void declaredMime; // never trusted — magic bytes only (same rule as venues)
     if (!buf.length) throw new Error('empty body');
-    if (buf.length > MAX_AVATAR_BYTES) throw new Error('file too large');
+    if (buf.length > MAX_AVATAR_BYTES)
+      throw new StorageUploadRejectedError('too-large', `file too large (${MAX_AVATAR_BYTES} byte cap)`);
     const mime = sniffMime(buf);
-    if (!mime || !ALLOWED_MIME.has(mime)) throw new Error('unsupported image type');
+    if (!mime || !ALLOWED_MIME.has(mime))
+      throw new StorageUploadRejectedError('unsupported-type', 'unsupported image type');
 
     const sha = createHash('sha256').update(buf).digest('hex');
     const ext = MIME_EXT[mime];
@@ -426,9 +450,11 @@ export class StorageService {
     void declaredMime; // never trusted — magic bytes only
     if (!UUID_RE.test(disputeId)) throw new Error('invalid dispute id');
     if (!buf.length) throw new Error('empty body');
-    if (buf.length > MAX_DISPUTE_BYTES) throw new Error('file too large');
+    if (buf.length > MAX_DISPUTE_BYTES)
+      throw new StorageUploadRejectedError('too-large', `file too large (${MAX_DISPUTE_BYTES} byte cap)`);
     const mime = sniffMime(buf);
-    if (!mime || !ALLOWED_MIME.has(mime)) throw new Error('unsupported image type');
+    if (!mime || !ALLOWED_MIME.has(mime))
+      throw new StorageUploadRejectedError('unsupported-type', 'unsupported image type');
 
     // uploadId = content hash — immutable, and a retried upload of the same
     // file lands on the same key instead of duplicating the object.
@@ -449,7 +475,10 @@ export class StorageService {
     // list endpoint, not worth it for an abuse-cost guard.
     const existing = await this.listDisputeAttachmentKeys(disputeId);
     if (!existing.includes(uploadId) && existing.length >= MAX_DISPUTE_UPLOAD_OBJECTS) {
-      throw new Error(`dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`);
+      throw new StorageUploadRejectedError(
+        'surface-cap',
+        `dispute upload cap reached (${MAX_DISPUTE_UPLOAD_OBJECTS} objects)`,
+      );
     }
 
     const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
@@ -598,9 +627,11 @@ export class StorageService {
     void declaredMime; // never trusted — magic bytes only
     if (!UUID_RE.test(matchId)) throw new Error('invalid match id');
     if (!buf.length) throw new Error('empty body');
-    if (buf.length > MAX_CHAT_BYTES) throw new Error('file too large');
+    if (buf.length > MAX_CHAT_BYTES)
+      throw new StorageUploadRejectedError('too-large', `file too large (${MAX_CHAT_BYTES} byte cap)`);
     const mime = sniffMime(buf);
-    if (!mime || !ALLOWED_MIME.has(mime)) throw new Error('unsupported image type');
+    if (!mime || !ALLOWED_MIME.has(mime))
+      throw new StorageUploadRejectedError('unsupported-type', 'unsupported image type');
 
     const uploadId = createHash('sha256').update(buf).digest('hex');
     const key = `chat/${matchId.toLowerCase()}/${uploadId}.${MIME_EXT[mime]}`;
@@ -614,7 +645,10 @@ export class StorageService {
     // on client_message_id) bounds duplicate sends at the DB layer.
     const existing = await this.listChatObjectIds(matchId);
     if (!existing.includes(uploadId) && existing.length >= MAX_CHAT_UPLOAD_OBJECTS) {
-      throw new Error(`chat upload cap reached (${MAX_CHAT_UPLOAD_OBJECTS} objects)`);
+      throw new StorageUploadRejectedError(
+        'surface-cap',
+        `chat upload cap reached (${MAX_CHAT_UPLOAD_OBJECTS} objects)`,
+      );
     }
 
     const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
