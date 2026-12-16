@@ -19,9 +19,20 @@ describe('launch-state legal copy truth (run #277, D-20261216-01)', () => {
   const en = JSON.parse(enRaw).legal;
   const ar = JSON.parse(arRaw).legal;
 
-  it('EN/AR legal namespaces keep exact leaf-key parity', () => {
-    const leafKeys = (o: Record<string, unknown>) => Object.keys(o).sort().join('|');
-    expect(leafKeys(en)).toBe(leafKeys(ar));
+  it('EN/AR message files keep exact leaf-key parity (deep walk, PR-Agent r2 on PR #386)', () => {
+    // Deep recursive walk — a nested object added under one locale only must
+    // fail this pin, not just top-level legal keys.
+    const leafPaths = (o: unknown, prefix = ''): string[] => {
+      if (o === null || typeof o !== 'object') return [prefix];
+      return Object.entries(o as Record<string, unknown>).flatMap(([k, v]) =>
+        leafPaths(v, prefix ? `${prefix}.${k}` : k),
+      );
+    };
+    const enTree = JSON.parse(enRaw);
+    const arTree = JSON.parse(arRaw);
+    expect(leafPaths(enTree).sort()).toEqual(leafPaths(arTree).sort());
+    // the legal namespace specifically stays leaf-equal too
+    expect(leafPaths(en).sort()).toEqual(leafPaths(ar).sort());
   });
 
   it('EN verification-data sentence states the EMAIL truth and no SMS claim', () => {
