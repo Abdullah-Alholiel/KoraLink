@@ -4,8 +4,8 @@
   "last_run_commits": [
     "13753071 (bookkeeping merge)",
     "e900bbb9 (PR #389 squash — P2-474 MERGED+LIVE)",
-    "7982ddff (kanban docs #1)",
-    "<final docs commit>"
+    "7982ddff (run docs)",
+    "9192d857 (run closeout docs)"
   ],
   "in_review_items": [
     "P2-474 NotificationSheet offline state — MERGED+LIVE (PR #389 squash e900bbb9; deployed + release-verify ALL GREEN + served chunk carries offlineTitle). Next run: KC-25 24h re-probe (offline card render + parity + journal clean), then DONE.",
