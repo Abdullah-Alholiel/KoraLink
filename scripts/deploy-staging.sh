@@ -153,4 +153,21 @@ else
   echo "    [FAIL] H7 top-up card form real-browser check — ESCALATE: the payment form is broken for real users (see scripts/artifacts/*.png)"
 fi
 
+# H9 (t_8f0e96d8): FRESH-device consent-banner vs bottom-sheet CTA overlap —
+# the complement to H7, which seeds the consent key and so never exercises
+# the fresh-device state where the banner (z-[80]) covered the top-up CTA
+# (z-[70]). ADVISORY, same exit-code contract as H7:
+#   0 = fresh-device top-up CTA reachable + banner yields + returns
+#   1 = the consent flow is broken for real users (escalate)
+#   2 = environment (throttled dev-login, no Chromium) — skip, not a defect
+H9_EXIT=0
+node scripts/verify-consent-overlay.mjs || H9_EXIT=$?
+if [ "$H9_EXIT" -eq 0 ]; then
+  echo "    [ok] H9 fresh-device consent-overlay check (screenshots: scripts/artifacts/)"
+elif [ "$H9_EXIT" -eq 2 ]; then
+  echo "    [SKIP] H9 fresh-device consent-overlay check could not run (environment: dev-login throttled or no Chromium) — the consent flow was NOT proven broken; re-run manually"
+else
+  echo "    [FAIL] H9 consent-overlay check — ESCALATE: the consent banner blocks a bottom-sheet CTA on a fresh device (see scripts/artifacts/consent-overlay-*.png)"
+fi
+
 echo "[OK] staging deploy complete on $(git rev-parse --short HEAD)"
