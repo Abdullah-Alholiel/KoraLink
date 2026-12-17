@@ -225,8 +225,26 @@ if (!canonicalRepo && existsSync(canonicalRepoFile)) {
 if (!canonicalRepo) canonicalRepo = repoRoot;
 const canonicalReal = safeRealpath(canonicalRepo) || canonicalRepo;
 const repoReal = safeRealpath(repoRoot) || repoRoot;
-if (repoReal !== canonicalReal) {
-    log(`⏭  Not the canonical repo (${repoReal} ≠ ${canonicalReal}) — publish skipped.`);
+// The build tree must be the canonical repo ITSELF or a git WORKTREE of it
+// (the staging deploy runs from a worktree: /home/ubuntu/worktrees/koralink-staging).
+// A git worktree shares the canonical repo's object store, so the reliable
+// identity is the repo's own `git rev-parse --git-common-dir`, which resolves
+// to the SAME directory for the canonical checkout and for every worktree of
+// it — while an unrelated clone has its own.
+const gitCommonDir = (p) => {
+    try {
+        return realpathSync(join(run('git', ['-C', p, 'rev-parse', '--path-format=absolute', '--git-common-dir']).trim()));
+    } catch {
+        return null;
+    }
+};
+const repoCommon = gitCommonDir(repoRoot);
+const canonicalCommon = gitCommonDir(canonicalRepo);
+const sameRepo =
+    repoReal === canonicalReal ||
+    (repoCommon !== null && canonicalCommon !== null && repoCommon === canonicalCommon);
+if (!sameRepo) {
+    log(`⏭  Not the canonical repo (${repoReal} is not ${canonicalReal}) — publish skipped.`);
     process.exit(0);
 }
 

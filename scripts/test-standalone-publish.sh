@@ -125,6 +125,8 @@ export KORALINK_SYSTEMCTL_BIN="$STUBS/systemctl"
 export KORALINK_CURL_BIN="$STUBS/curl"
 
 run_publish() { node "$REPO/apps/player-pwa/scripts/publish-standalone.mjs" 2>&1; }
+# Run the publisher that lives in a DIFFERENT tree (a worktree).
+run_publish_from() { node "$1/apps/player-pwa/scripts/publish-standalone.mjs" 2>&1; }
 
 echo "── A: happy path ──"
 out="$(run_publish)"; rc=$?
@@ -155,6 +157,33 @@ out="$(run_publish)"
 if echo "$out" | grep -q "publish skipped"; then ok "C: lane build skipped the publish"; else bad "C: lane build did not skip: $out"; fi
 if [ "$(readlink "$DEPLOY/player-pwa/current")" = "$PREV_REL" ]; then ok "C: the served symlink is unchanged"; else bad "C: the served symlink moved"; fi
 export KORALINK_REPO_ROOT="$REPO"
+
+echo "── C2: a git WORKTREE of the canonical repo IS allowed to publish ──"
+# The staging deploy runs from a worktree (/home/ubuntu/worktrees/koralink-staging),
+# so the canonical-repo guard must accept a worktree of the same repo (shared
+# git object store) while rejecting an unrelated clone. The guard compares the
+# `git rev-parse --git-common-dir` of both trees.
+git -C "$REPO" init -q 2>/dev/null
+git -C "$REPO" add -A >/dev/null 2>&1
+git -C "$REPO" -c user.email=t@t -c user.name=t commit -q -m "test" >/dev/null 2>&1
+WT="$WORK/wt"
+if git -C "$REPO" worktree add -q "$WT" -b wt-test >/dev/null 2>&1; then
+  mkdir -p "$WT/apps/player-pwa/scripts"
+  cp "$SCRIPT" "$WT/apps/player-pwa/scripts/publish-standalone.mjs"
+  # The worktree needs its own build output (the script reads the tree it is in).
+  make_repo "$WT" "build-id-wt"
+  export KORALINK_REPO_ROOT="$WT"
+  out="$(run_publish_from "$WT")"
+  if echo "$out" | grep -qi "not the canonical repo"; then
+    bad "C2: a worktree of the canonical repo was REJECTED: $out"
+  else
+    ok "C2: a worktree of the canonical repo was accepted"
+  fi
+  export KORALINK_REPO_ROOT="$REPO"
+  git -C "$REPO" worktree remove --force "$WT" >/dev/null 2>&1
+else
+  bad "C2: could not create a worktree for the test"
+fi
 
 echo "── D: an unloaded unit publishes nothing ──"
 echo "not-found" > "$STUBS/loadstate"
