@@ -56,7 +56,19 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
 
   it('the probe dismisses the banner defensively if it renders anyway', () => {
     expect(PROBE).toContain('consent-banner');
-    expect(PROBE).toContain('consent-accept');
+    // It must DECLINE, never accept: accepting would GRANT analytics consent
+    // and open a posthog.com connection — the exact network dependency the
+    // 'denied' seed exists to avoid (PR-Agent r1 MINOR).
+    expect(PROBE).toContain('consent-decline');
+    expect(PROBE).not.toContain('getByTestId(\'consent-accept\').click');
+  });
+
+  it('the probe asserts the CTA SETTLED before it hit-tests it', () => {
+    // An unsettled rect (the sheet slides up over 350ms) yields a misleading
+    // hit-test verdict; the wait's result must be part of the PASS condition
+    // (PR-Agent r1 MINOR).
+    expect(PROBE).toContain('const ctaSettled = await waitForStableRect');
+    expect(PROBE).toMatch(/ctaSettled &&/);
   });
 
   it('the probe HIT-TESTS the CTA — visibility alone is not enough', () => {

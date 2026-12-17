@@ -168,13 +168,21 @@ async function checkLocale(browser, locale, token) {
   // The seeded key is the primary defence. This is the BACKSTOP for the case
   // where the key is renamed in the app and the seed silently stops working
   // (the exact blind-spot that made this probe useless in the first place):
-  // if the banner renders anyway, click its ACCEPT control — the same thing a
-  // real user does — instead of failing on an intercepted click.
+  // if the banner renders anyway, dismiss it the way a player who does not
+  // want analytics would — DECLINE, never accept.
+  //
+  // DECLINE, not accept: accepting would GRANT analytics consent and open a
+  // posthog.com connection — the exact network dependency the 'denied' seed
+  // exists to avoid — and it would write a consent decision the player never
+  // made. 'denied' dismisses the banner, records no analytics grant, and
+  // keeps the probe independent of posthog reachability.
   const bannerPresent = await page.evaluate(() =>
     !!document.querySelector('[data-testid="consent-banner"]'));
+  let bannerDismissedBy = 'seeded-key';
   if (bannerPresent) {
-    await page.getByTestId('consent-accept').click({ timeout: 8000 }).catch(() => {});
+    await page.getByTestId('consent-decline').click({ timeout: 8000 }).catch(() => {});
     await page.waitForTimeout(600);
+    bannerDismissedBy = 'decline-backstop';
   }
 
   const topupBtn = page.getByRole('button', { name: locale === 'ar' ? 'شحن' : 'Top Up' }).first();
@@ -212,7 +220,11 @@ async function checkLocale(browser, locale, token) {
   // — a false "not hittable" verdict. Wait until the CTA's box stops moving
   // (the same stability rule Playwright's own click actionability check uses)
   // so the hit-test measures the SETTLED layout.
-  await waitForStableRect(page, continueBtn);
+  //
+  // The wait's RESULT is asserted: a CTA that never settles (never mounted,
+  // or still animating after the deadline) must FAIL the run, not slip
+  // through to a hit-test that would then report a misleading verdict.
+  const ctaSettled = await waitForStableRect(page, continueBtn);
 
   // ── HIT-TEST: is the CTA actually the top element at its own centre? ───
   // This is the assertion that would have caught the consent banner at the
@@ -345,13 +357,16 @@ async function checkLocale(browser, locale, token) {
     // (intercepted by an overlay) is exactly the defect class this probe
     // exists to catch.
     formRendered &&
+    // The CTA must have settled before it was measured (an unsettled rect
+    // yields a misleading hit-test verdict).
+    ctaSettled &&
     // The CTA must have been reachable AND pickable — an overlay that eats
     // the tap is exactly the defect this probe exists to catch.
     ctaHittable.found && ctaHittable.hittable &&
     ctaClick === 'CLICKED';
   return {
     locale, pass, shot, fault: FAULT,
-    ctaHittable, ctaClick, formRendered, formError,
+    ctaHittable, ctaClick, ctaSettled, formRendered, formError, bannerDismissedBy,
     ...result,
   };
 }
