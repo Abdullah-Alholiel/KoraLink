@@ -176,6 +176,9 @@ export default function PostMatchSection({ matchId, currentUserId, format = '7v7
 
   // ── Voting closed — winner declared (clickable → runner-up results) ──
   if (pom.status === 'completed') {
+    // PR-Agent r1 (t_a473d50a): one builder call per render — no double
+    // evaluation, no cast (null on foreign/absent → initials fallback).
+    const winnerAvatarSrc = avatarUrl(pom.winner.avatarUrl);
     return (
       <>
         <div className="mx-5 mt-4">
@@ -193,11 +196,11 @@ export default function PostMatchSection({ matchId, currentUserId, format = '7v7
               <ChevronRight className="w-4 h-4 text-gray-300 ms-auto" strokeWidth={2} />
             </div>
             <div className="flex items-center gap-3">
-              {pom.winner.avatarUrl && avatarUrl(pom.winner.avatarUrl) ? (
+              {winnerAvatarSrc ? (
                 <div className="w-14 h-14 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={avatarUrl(pom.winner.avatarUrl) as string}
+                    src={winnerAvatarSrc}
                     alt={pom.winner.fullName}
                     className="w-full h-full object-cover"
                   />
