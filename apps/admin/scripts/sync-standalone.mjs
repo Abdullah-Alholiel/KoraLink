@@ -13,29 +13,30 @@
  * ── t_c5024f74 (owner release-hygiene brief, 2026-12-17): no build may leave
  * a RUNNING service serving files that no longer exist. ──────────────────────
  * The 2026-12-16 staging outage: a factory build gate ran `next build` with
- * KORALINK_NO_RESTART=1 — `.next/standalone` was WIPED and re-synced with the
- * NEW build's chunks while the OLD process (started 2026-12-14) kept serving
- * HTML that referenced the DELETED old chunk files. The admin login form was
- * dead ~35h before anyone restarted the service.
+ * KORALINK_NO_RESTART=1 — the build WIPED the served chunks (`.next/`) and
+ * re-synced the NEW build's files while the OLD process (started 2026-12-14)
+ * kept serving HTML that referenced the DELETED old chunk files. The admin
+ * login form was dead ~35h before anyone restarted the service.
  *
- * The order here closes that class at the root — files are never deleted
- * while the process serving them may still be alive:
+ * PR-Agent CRITICAL on PR #394 (correct): a snapshot taken HERE in postbuild
+ * is too late — the wipe already happened inside `next build`. The pair is
+ * therefore:
  *
- *   1. SNAPSHOT (always): the currently-served tree's static/public dirs are
- *      snapshotted to `.next/standalone-prev` BEFORE anything else — insurance
- *      for the failed-build case (`next build` wipes the tree and a crashed
- *      build never reaches postbuild; the snapshot is the last good tree).
- *   2. ADDITIVE SYNC (always): new files are copied IN; nothing is deleted.
- *      The old process's URLs keep resolving; the new files wait next to them.
- *   3. RESTART (only without KORALINK_NO_RESTART=1): the new process comes up
- *      serving the new URLs.
- *   4. PRUNE (only after a SUCCESSFUL restart): files that the new build no
- *      longer has are deleted from the standalone tree. On restart FAILURE
- *      nothing is pruned — the old process keeps serving a complete tree.
+ *   prebuild  scripts/snapshot-standalone.mjs (BEFORE the wipe): copies the
+ *             served tree's public/ + .next/static/ OUT of `.next` into
+ *             `<app>/.standalone-prev/` — which survives the build.
+ *   postbuild THIS script:
+ *     1. RESTORE the snapshot into the fresh standalone tree — the old
+ *        process's URLs resolve again immediately after the wipe.
+ *     2. ADDITIVE SYNC the new files in (nothing deleted).
+ *     3. RESTART (only without KORALINK_NO_RESTART=1).
+ *     4. PRUNE (only after a SUCCESSFUL restart): files the new build no
+ *        longer has are removed. On restart failure nothing is pruned —
+ *        the old process keeps serving a complete tree.
  *
  * Usage (from apps/admin):
- *   node scripts/sync-standalone.mjs                            # sync + restart + prune
- *   KORALINK_NO_RESTART=1 node scripts/sync-standalone.mjs      # additive sync only
+ *   node scripts/sync-standalone.mjs                            # restore + sync + restart + prune
+ *   KORALINK_NO_RESTART=1 node scripts/sync-standalone.mjs      # restore + additive sync only
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { execSync } from 'node:child_process';
@@ -44,7 +45,7 @@ import { dirname, join } from 'node:path';
 
 const adminDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const standaloneDir = join(adminDir, '.next', 'standalone', 'apps', 'admin');
-const snapshotDir = join(adminDir, '.next', 'standalone-prev');
+const snapshotDir = join(adminDir, '.standalone-prev');
 const noRestart = process.env.KORALINK_NO_RESTART === '1';
 
 if (!existsSync(join(adminDir, '.next', 'standalone'))) {
@@ -57,15 +58,22 @@ const norm = (p) => p.replaceAll('\\', '/');
 // Files/dirs under `dir` as normalized relative paths (recursive).
 const relPaths = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(norm) : []);
 
-// ── 1. Snapshot the currently-served tree (BEFORE anything touches it) ──────
-for (const rel of ['public', join('.next', 'static')]) {
-  const prev = join(standaloneDir, rel);
-  const snap = join(snapshotDir, rel);
-  if (existsSync(prev)) {
-    rmSync(snap, { recursive: true, force: true });
-    mkdirSync(dirname(snap), { recursive: true });
-    cpSync(prev, snap, { recursive: true });
+// ── 1. RESTORE the prebuild snapshot into the fresh standalone tree ─────────
+// PR-Agent CRITICAL on #394: next build wiped the served chunks BEFORE this
+// script ran. The prebuild snapshot is the only copy of the files the running
+// process is still serving — put them back FIRST, then layer the new build on
+// top. No-op on fresh clones / CI / Docker (no snapshot exists there).
+if (existsSync(snapshotDir)) {
+  for (const rel of ['public', join('.next', 'static')]) {
+    const snap = join(snapshotDir, rel);
+    if (!existsSync(snap)) continue;
+    const dst = join(standaloneDir, rel);
+    mkdirSync(dst, { recursive: true });
+    cpSync(snap, dst, { recursive: true });
   }
+  console.log('✔ Restored .standalone-prev into the fresh standalone tree (old chunks alive again).');
+} else {
+  console.log('ℹ No .standalone-prev snapshot (fresh clone / CI / Docker) — nothing to restore.');
 }
 
 // ── 2. ADDITIVE sync (never deletes — the running process must not break) ───
@@ -94,7 +102,7 @@ if (existsSync(staticSrc)) {
 
 // ── 3. Restart, then 4. prune ONLY on success ───────────────────────────────
 if (noRestart) {
-  console.log('⏭  KORALINK_NO_RESTART=1 set — additive sync only, no restart, no prune (the running process keeps its full file set).');
+  console.log('⏭  KORALINK_NO_RESTART=1 set — no restart, no prune (the running process keeps its full file set).');
 } else {
   let restarted = false;
   try {
@@ -121,14 +129,13 @@ if (noRestart) {
       }
     }
     console.log(`✔ Pruned ${removed} stale file(s)/dir(s) from the standalone tree (restart succeeded).`);
-    if (existsSync(snapshotDir)) {
-      rmSync(snapshotDir, { recursive: true, force: true });
-      console.log('✔ Removed standalone-prev snapshot (clean handover — new build serves).');
-    }
+    // The snapshot served its purpose — the new build is live and consistent.
+    rmSync(snapshotDir, { recursive: true, force: true });
+    console.log('✔ Removed .standalone-prev snapshot (clean handover — new build serves).');
   }
   // On a failed restart the snapshot is INTENTIONALLY kept: it is the last
-  // fully-consistent tree; restore it over .next/standalone/apps/admin
-  // if the service needs a manual rollback.
+  // fully-consistent copy of the served files; restore it over
+  // .next/standalone/apps/admin if the service needs a manual rollback.
 }
 
 console.log('✅ Standalone build assets synced.');
