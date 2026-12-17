@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # t_87370e45 (2026-12-17): point staging REDIS_HOST/REDIS_PORT at the dedicated
 # `koralink-staging-redis` container (redis:7-alpine, host-loopback bind
-# 127.0.0.1:6380). Supersedes the t_00531d86 era where staging borrowed
-# Coolify's `coolify-redis` @ 10.0.2.8 — standing rule: no `coolify*` container
+# 127.0.0.1:6380). Staging must never depend on Coolify's platform redis —
+# standing rule: no `coolify*` container
 # may ever be an app dependency or be queried by a factory run. Only the
 # REDIS_HOST and REDIS_PORT lines are touched; the password is unchanged.
 set -euo pipefail

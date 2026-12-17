@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """t_87370e45 (2026-12-17): compare apps/api/.env REDIS_PASSWORD with the
 dedicated `koralink-staging-redis` container's actual requirepass — boolean
-outputs only, no secret values printed. Supersedes the coolify-redis version:
-staging owns its redis (127.0.0.1:6380); standing rule — no `coolify*`
-container may ever be an app dependency or be queried by a factory run."""
+outputs only, no secret values printed. Staging owns its redis (127.0.0.1:6380);
+standing rule — no `coolify*` container may ever be an app dependency or be
+queried by a factory run."""
 import re
 import subprocess
 import sys
