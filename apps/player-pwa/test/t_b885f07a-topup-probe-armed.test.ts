@@ -1,0 +1,112 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const REPO = resolve(__dirname, '../../..');
+const PROBE = readFileSync(resolve(REPO, 'scripts/verify-topup-form.mjs'), 'utf8');
+const PROVIDER = readFileSync(
+  resolve(REPO, 'apps/player-pwa/src/providers/ObservabilityProvider.tsx'),
+  'utf8',
+);
+const BANNER = readFileSync(
+  resolve(REPO, 'apps/player-pwa/src/components/common/ConsentBanner.tsx'),
+  'utf8',
+);
+const SHEET = readFileSync(
+  resolve(REPO, 'apps/player-pwa/src/components/layout/BottomSheet.tsx'),
+  'utf8',
+);
+
+/**
+ * t_b885f07a — the H7 top-up probe went BLIND when the analytics-consent
+ * banner landed (t_21195f09): the banner (fixed bottom-3 z-[80]) sits OVER
+ * the bottom sheet (z-[70]) and swallowed the probe's first click
+ * ("subtree intercepts pointer events"). The probe failed before it ever
+ * reached the form, so it could no longer detect a real top-up regression.
+ *
+ * These pins keep that from happening again:
+ *  1. the probe seeds the ANALYTICS CONSENT KEY the APP actually reads —
+ *     a drifted key would silently blind the probe again;
+ *  2. the probe dismisses the banner defensively if it renders anyway;
+ *  3. the probe HIT-TESTS the CTA (visibility alone is not enough — the
+ *     button can be visible and unpickable);
+ *  4. the probe has negative-control fault modes that MUST fail;
+ *  5. the deploy gate keeps H7 ADVISORY (a red H7 must not fail a deploy).
+ */
+describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
+  it('the app and the probe agree on the analytics-consent storage key', () => {
+    const appKey = PROVIDER.match(/ANALYTICS_CONSENT_KEY\s*=\s*'([^']+)'/)?.[1];
+    expect(appKey).toBeTruthy();
+    expect(appKey).toBe('koralink.analytics-consent.v1');
+
+    // The probe must seed THAT key — a hardcoded copy that drifts is exactly
+    // how the probe goes blind again.
+    const probeKey = PROBE.match(/ANALYTICS_CONSENT_KEY\s*=\s*'([^']+)'/)?.[1];
+    expect(probeKey).toBe(appKey);
+
+    // ...and it must actually seed it (not merely name it).
+    expect(PROBE).toContain('localStorage.setItem(consentKey, consentValue)');
+    expect(PROBE).toContain('ANALYTICS_CONSENT_KEY, SEEDED_CONSENT');
+  });
+
+  it('the banner only renders while NO decision is stored (so a seeded key hides it)', () => {
+    expect(BANNER).toContain('readAnalyticsConsent() === null');
+    expect(BANNER).toContain('setVisible(true)');
+  });
+
+  it('the probe dismisses the banner defensively if it renders anyway', () => {
+    expect(PROBE).toContain('consent-banner');
+    expect(PROBE).toContain('consent-accept');
+  });
+
+  it('the probe HIT-TESTS the CTA — visibility alone is not enough', () => {
+    expect(PROBE).toContain('elementFromPoint');
+    expect(PROBE).toContain('hittable');
+    // The hit-test must be part of the PASS condition, not just reported.
+    expect(PROBE).toMatch(/ctaHittable\.found\s*&&\s*ctaHittable\.hittable/);
+    // ...and the click itself must be part of it too.
+    expect(PROBE).toMatch(/ctaClick === 'CLICKED'/);
+  });
+
+  it('the probe carries negative-control fault modes (it can still FAIL)', () => {
+    for (const mode of ['overlay-on-cta', 'hidden-pay-button', 'transparent-pay-button', 'no-stylesheet']) {
+      expect(PROBE).toContain(mode);
+    }
+    expect(PROBE).toContain('FAULT_MODES');
+    // An unknown mode must be rejected (exit 2), never silently ignored.
+    expect(PROBE).toContain('unknown --fault mode');
+  });
+
+  it('the vendor stylesheet outranks inline styles — the faults must use !important', () => {
+    // The vendor CSS is written with !important on every utility it owns, so
+    // a plain inline style would be DEFEATED and the negative control would
+    // falsely pass. Pin the injection form so that cannot regress.
+    expect(PROBE).toContain("setProperty('display', 'none', 'important')");
+    expect(PROBE).toContain("setProperty('background-color', 'rgba(0, 0, 0, 0)', 'important')");
+  });
+
+  it('the deploy gate keeps H7 ADVISORY (a red H7 must not fail a deploy)', () => {
+    const deploy = readFileSync(resolve(REPO, 'scripts/deploy-staging.sh'), 'utf8');
+    expect(deploy).toContain('node scripts/verify-topup-form.mjs');
+    // The probe's exit code must be handled by an if/else, NOT by `die`:
+    // a red H7 prints [FAIL] … for the run report to escalate, and the
+    // deploy still completes.
+    const h7Start = deploy.lastIndexOf('if node scripts/verify-topup-form.mjs', deploy.indexOf('node scripts/verify-topup-form.mjs'));
+    expect(h7Start).toBeGreaterThan(-1);
+    const h7Block = deploy.slice(h7Start);
+    expect(h7Block).toContain('if node scripts/verify-topup-form.mjs; then');
+    expect(h7Block).toContain('[FAIL] H7 top-up card form real-browser check');
+    // No `die` inside the H7 block — an advisory check must never abort.
+    expect(h7Block.slice(0, 500)).not.toContain('die ');
+  });
+
+  it('the z-ladder still puts the banner ABOVE the bottom sheet (consent stays reachable)', () => {
+    // Regression guard on the APP-side decision: lowering the consent banner
+    // below the sheet ladder (z-[70]) would make the consent buttons
+    // UNREACHABLE while a sheet is open (measured: accept/decline clicks
+    // become INTERCEPTED_BY_OVERLAY). The banner stays above the sheet; the
+    // PROBE handles the banner instead.
+    expect(BANNER).toContain('z-[80]');
+    expect(SHEET).toContain('z-[70]');
+  });
+});
