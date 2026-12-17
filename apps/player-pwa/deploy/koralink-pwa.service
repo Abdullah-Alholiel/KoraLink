@@ -1,0 +1,42 @@
+[Unit]
+Description=KoraLink Player PWA (Next.js standalone — stable deploy dir)
+After=network-online.target
+Wants=network-online.target
+
+# ── t_23169400: the served tree lives OUTSIDE the work tree ────────────────
+# Before: WorkingDirectory pointed INSIDE the build output
+#   .../apps/player-pwa/.next/standalone/apps/player-pwa
+# `next build` wipes `.next/` at build start, so the running server lost its
+# client chunks for the whole build window (the 2026-12-16 staging outage
+# class — a dead login page that every health probe called healthy).
+#
+# Now the unit serves `~/koralink-deploy/player-pwa/current`, a symlink to
+# `releases/<release-id>` that ONLY the publish step moves, and it does so
+# with one atomic rename(2). A build never writes to this tree.
+#
+# Rollback (≤60s, no rebuild):
+#   ln -sfn ~/koralink-deploy/player-pwa/releases/<old-id> \
+#          ~/koralink-deploy/player-pwa/current
+#   systemctl --user restart koralink-pwa
+[Service]
+Type=simple
+WorkingDirectory=/home/ubuntu/koralink-deploy/player-pwa/current/apps/player-pwa
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOSTNAME=0.0.0.0
+# Absolute path REQUIRED: systemd user units run with a stripped PATH, so a
+# bare `node` (or a Hermes-managed ~/.local/bin/node not on that PATH) dies
+# with status=203/EXEC. Resolve with `readlink -f $(which node)` at install.
+ExecStart=/home/ubuntu/.local/bin/node server.js
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=koralink-pwa
+
+[Install]
+WantedBy=default.target

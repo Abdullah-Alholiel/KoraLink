@@ -38,7 +38,7 @@
  *   node scripts/sync-standalone.mjs                            # restore + sync + restart + prune
  *   KORALINK_NO_RESTART=1 node scripts/sync-standalone.mjs      # restore + additive sync only
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -57,6 +57,27 @@ const norm = (p) => p.replaceAll('\\', '/');
 
 // Files/dirs under `dir` as normalized relative paths (recursive).
 const relPaths = (dir) => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(norm) : []);
+
+/**
+ * Does the systemd unit serve from the STABLE DEPLOY DIR
+ * (~/koralink-deploy/<app>/current) instead of the work tree?
+ *
+ * t_23169400: once the unit is re-pointed at the deploy dir, this script's
+ * restart + prune would be operating on a tree nobody serves. The check
+ * reads the unit's WorkingDirectory — the ground truth of what is served.
+ */
+function isServingFromDeployDir() {
+    try {
+        const unitPath = `${process.env.HOME}/.config/systemd/user/koralink-admin.service`;
+        if (!existsSync(unitPath)) return false;
+        const unit = readFileSync(unitPath, 'utf8');
+        const m = unit.match(/^WorkingDirectory=(.*)$/m);
+        if (!m) return false;
+        return m[1].trim().includes('koralink-deploy');
+    } catch {
+        return false;
+    }
+}
 
 // ── 1. RESTORE the prebuild snapshot into the fresh standalone tree ─────────
 // PR-Agent CRITICAL on #394: next build wiped the served chunks BEFORE this
@@ -101,8 +122,19 @@ if (existsSync(staticSrc)) {
 }
 
 // ── 3. Restart, then 4. prune ONLY on success ───────────────────────────────
+// t_23169400: when the unit serves from the STABLE DEPLOY DIR
+// (~/koralink-deploy/<app>/current → releases/<id>), the work tree is NOT
+// what is served — the publish step (scripts/publish-standalone.mjs) owns the
+// swap AND the restart. Restarting here would bounce the service for nothing
+// (the deploy dir is untouched by this script), and pruning the WORK tree
+// would delete files the deploy dir does not even use. So both the restart
+// and the prune are skipped in that mode; the work tree stays a valid
+// fallback copy for a rollback to the pre-migration serving model.
+const servingFromDeployDir = isServingFromDeployDir();
 if (noRestart) {
-  console.log('⏭  KORALINK_NO_RESTART=1 set — no restart, no prune (the running process keeps its full file set).');
+    console.log('⏭  KORALINK_NO_RESTART=1 set — no restart, no prune (the running process keeps its full file set).');
+} else if (servingFromDeployDir) {
+    console.log('ℹ  The service serves the stable deploy dir — no restart, no prune here (publish-standalone.mjs owns the swap + restart).');
 } else {
   let restarted = false;
   try {
