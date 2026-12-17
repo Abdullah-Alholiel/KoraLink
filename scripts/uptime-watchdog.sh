@@ -297,14 +297,14 @@ esac
 #
 # The only remaining window is the sub-second restart inside the publish
 # itself, which the publish script marks with
-# ~/koralink-deploy/.deploy-in-progress. That marker is precise (seconds,
+# ~/koralink-deploy/.in-progress/<app>. That marker is precise (seconds,
 # not minutes) and is only honoured while it is FRESH (<120s).
-LOCK_FRESH_S=1200
-LOCK_FILE=/home/ubuntu/projects/koralink/kanban/LOCK.json
-DEPLOY_IN_PROGRESS=/home/ubuntu/koralink-deploy/.deploy-in-progress
+DEPLOY_IN_PROGRESS=/home/ubuntu/koralink-deploy/.in-progress
 SWAP_MARKER_MAX_AGE_S=120
-if [ -f "$DEPLOY_IN_PROGRESS" ] \
-   && [ "$(( $(date +%s) - $(stat -c%Y "$DEPLOY_IN_PROGRESS" 2>/dev/null || echo 0) ))" -lt "$SWAP_MARKER_MAX_AGE_S" ]; then
+# The marker is PER APP (the publish writes one file per app), so the check is
+# skipped only while ANY of them is fresh.
+if ls "$DEPLOY_IN_PROGRESS"/* >/dev/null 2>&1 \
+   && [ "$(( $(date +%s) - $(stat -c%Y "$(ls -t "$DEPLOY_IN_PROGRESS"/* 2>/dev/null | head -1)" 2>/dev/null || echo 0) ))" -lt "$SWAP_MARKER_MAX_AGE_S" ]; then
   say "OK served-chunk check deferred (publish swap in progress — marker fresher than ${SWAP_MARKER_MAX_AGE_S}s)"
 else
   CHUNKCHECK_MAX_CHUNKS=8 bash "$(dirname "$0")/check-served-chunks.sh" \
