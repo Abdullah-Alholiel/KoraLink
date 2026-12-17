@@ -115,6 +115,36 @@ if (noRestart) {
     console.log('ℹ  koralink-admin.service not restarted (unavailable here, or restart failed) — pruning SKIPPED so the served tree stays complete.');
   }
   if (restarted) {
+    // Gate prune on the new process ACTUALLY SERVING (PR-Agent r2 Important,
+    // #394): a Type=simple `systemctl restart` exits 0 after fork/exec —
+    // BEFORE the new server has proven it boots. Pruning the old files and
+    // deleting the snapshot only once the local port answers like the app
+    // does (unit: PORT=3002; /login serves 200). ~30s budget covers a normal
+    // boot AND a Restart=on-failure crash-loop (RestartSec=5,
+    // StartLimitBurst=3 → the unit gives up within ~15s).
+    // KORALINK_SYNC_HEALTH_URL overrides the target for scratch tests only.
+    const healthUrl = process.env.KORALINK_SYNC_HEALTH_URL || 'http://127.0.0.1:3002/login';
+    const healthyCodes = new Set(['200', '302', '307', '308']);
+    let serving = false;
+    for (let i = 0; i < 15; i++) {
+      let code = '';
+      try {
+        code = execSync(
+          `curl -s -o /dev/null -w '%{http_code}' --max-time 3 ${healthUrl}`,
+          { stdio: ['ignore', 'pipe', 'ignore'] },
+        ).toString().trim();
+      } catch {
+        code = '';
+      }
+      if (healthyCodes.has(code)) {
+        console.log(`✔ Health gate: ${healthUrl} answered ${code} — the new build is serving.`);
+        serving = true;
+        break;
+      }
+      console.log(`  [..] health gate try ${i + 1}/15: answered ${code || 'nothing'} — waiting 2s (new build may still be booting)`);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    if (serving) {
     let removed = 0;
     for (const [src, dest] of pairs) {
       const keep = new Set(relPaths(src));
@@ -132,6 +162,9 @@ if (noRestart) {
     // The snapshot served its purpose — the new build is live and consistent.
     rmSync(snapshotDir, { recursive: true, force: true });
     console.log('✔ Removed .standalone-prev snapshot (clean handover — new build serves).');
+    } else {
+      console.log('⚠ Health gate FAILED: the restarted service never answered — pruning SKIPPED and .standalone-prev KEPT (last-good files). The unit may be crash-looping: check `journalctl --user -u koralink-admin`.');
+    }
   }
   // On a failed restart the snapshot is INTENTIONALLY kept: it is the last
   // fully-consistent copy of the served files; restore it over
