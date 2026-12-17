@@ -253,6 +253,20 @@ describe('t_8f0e96d8 — consent banner yields to bottom sheets', () => {
     expect(failExit).toBeGreaterThan(envExit);
   });
 
+  it('an UNCAUGHT probe crash is an environment error, never a fake FAIL (r1)', () => {
+    // node's default exit 1 on an uncaught crash would reach the deploy gate
+    // as "the consent flow is broken for real users" — the phantom-verdict
+    // class. The last-resort handlers must exist and must route to 2.
+    expect(PROBE).toContain("process.on('uncaughtException'");
+    expect(PROBE).toContain("process.on('unhandledRejection'");
+    const crashGuard = PROBE.indexOf("process.on('uncaughtException'");
+    expect(PROBE.slice(crashGuard, crashGuard + 700)).toContain('process.exit(2)');
+    // ...and the deploy gate routes crash-class exits to SKIP, not FAIL.
+    expect(DEPLOY).toContain('crashed with exit $H9_EXIT');
+    expect(DEPLOY).toMatch(/elif \[ "\$H9_EXIT" -eq 1 \]; then[\s\S]*?FAIL\] H9/);
+    expect(DEPLOY).toMatch(/elif \[ "\$H9_EXIT" -eq 2 \]; then[\s\S]*?SKIP\] H9/);
+  });
+
   it('the probe captures per-locale screenshots (rendered proof, not prose)', () => {
     expect(PROBE).toContain('consent-overlay-fresh-');
     expect(PROBE).toContain('consent-overlay-return-');

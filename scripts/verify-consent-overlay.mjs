@@ -48,6 +48,23 @@
 import { existsSync, globSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
+// ── last-resort crash guard (PR #399 review r1) ────────────────────────────
+// Any UNCAUGHT crash (a Playwright API change, a destroyed socket outside
+// the per-locale guards, OOM kill of a worker) must NEVER reach the deploy
+// gate as node's default exit 1 — that is the "the consent flow is broken
+// for real users" verdict, printed for what is an environment problem (the
+// exact phantom-outage class the exit-2 contract exists to prevent).
+// Registered FIRST so it covers the whole run: explicit process.exit(1)
+// verdicts below are unaffected; only genuinely unhandled failures land here.
+process.on('uncaughtException', (e) => {
+  console.error(`[env-error] uncaught exception (probe crashed, NOT a consent defect — re-run manually): ${String(e?.message || e)}`);
+  process.exit(2);
+});
+process.on('unhandledRejection', (e) => {
+  console.error(`[env-error] unhandled rejection (probe crashed, NOT a consent defect — re-run manually): ${String(e?.message || e)}`);
+  process.exit(2);
+});
+
 // ── targets (public funnel, same contract as the H7 probe) ────────────────
 const TS_NET = process.env.TS_NET || 'aa.tail2948f9.ts.net';
 const arg = (name, dflt) => {
