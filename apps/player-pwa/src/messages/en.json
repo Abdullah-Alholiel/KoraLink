@@ -1362,7 +1362,7 @@
     "broadcastSent": "Announcement from KoraLink",
     "broadcastSentVenue": "Announcement from {venue}",
     "offlineTitle": "You're offline",
-    "offlineHint": "You're offline — notifications will refresh when you reconnect."
+    "offlineHint": "Notifications will refresh when you reconnect."
   },
   "attendance": {
     "title": "Attendance",
