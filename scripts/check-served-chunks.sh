@@ -92,7 +92,10 @@ check_one() {
 if [ "$#" -eq 0 ]; then
   echo "── served-chunk check: staging admin + PWA ($TS_NET) ──"
   check_one "admin" "https://$TS_NET:9451" "/login"
-  check_one "pwa" "https://$TS_NET:9450" "/en/login"
+  # Both locales (PR-Agent r3 MINOR on #394): /ar/login can reference chunks
+  # the /en page never loads — Arabic-only chunk breakage must alarm too.
+  check_one "pwa-en" "https://$TS_NET:9450" "/en/login"
+  check_one "pwa-ar" "https://$TS_NET:9450" "/ar/login"
 else
   BASE="${1:?usage: check-served-chunks.sh [base_url login_path [label]]}"
   LOGIN_PATH="${2:?usage: check-served-chunks.sh [base_url login_path [label]]}"
