@@ -233,4 +233,47 @@ describe('MediaService.removeVenueImage', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(storage.deleteVenueImage).not.toHaveBeenCalled();
   });
+
+  // Run #279 (Reviewer A): the storage PUTs now TYPE their client-input
+  // rejects (P2-485 pattern). The mapping branches must send them to 400 —
+  // never the size-limit copy, never a 500.
+  it('maps the venue PUT bad-request-input rejection to 400 (run #279)', async () => {
+    const { db } = makeDb([{ id: 'v1', owner_id: 'u1', images: [] }]);
+    (storage.putVenueImage as jest.Mock).mockRejectedValue(
+      new StorageUploadRejectedError('bad-request-input', 'empty body'),
+    );
+    const svc = new MediaService(db as never, storage);
+    await expect(svc.uploadVenueImage('u1', 'Partner', 'v1', FILE)).rejects.toMatchObject({
+      status: 400,
+      message: 'Invalid upload request.',
+    });
+  });
+
+  it('maps the avatar PUT bad-request-input rejection to 400 (run #279)', async () => {
+    const { db, update } = makeDb([], [{ id: 'u1' }]);
+    void update;
+    // uploadAvatar reads the current avatar first; a null current is fine.
+    const dbWithNullCurrent = {
+      select: jest.fn().mockReturnValue({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            limit: jest.fn().mockResolvedValue([{ avatar_url: null }]),
+          }),
+        }),
+      }),
+      update,
+    };
+    const storage2 = {
+      putAvatar: jest
+        .fn()
+        .mockRejectedValue(new StorageUploadRejectedError('bad-request-input', 'empty body')),
+      deleteAvatarImage: jest.fn(),
+      isManagedAvatarPath: jest.fn().mockReturnValue(false),
+    } as unknown as StorageService;
+    const svc = new MediaService(dbWithNullCurrent as never, storage2);
+    await expect(svc.uploadAvatar('u1', FILE)).rejects.toMatchObject({
+      status: 400,
+      message: 'Invalid upload request.',
+    });
+  });
 });

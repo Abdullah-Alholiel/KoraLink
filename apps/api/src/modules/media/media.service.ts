@@ -127,6 +127,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // Run #279 (Reviewer A): the venue PUT now types its client-input
+          // rejects (P2-485 pattern) — map to 400, never a wrong 500/copy.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -215,6 +220,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // Run #279 (Reviewer A): the avatar PUT now types its client-input
+          // rejects (P2-485 pattern) — map to 400, never a wrong 500/copy.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -301,6 +311,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // Run #279 (Reviewer A): the dispute PUT now types its client-input
+          // rejects (P2-485 pattern) — map to 400, never a wrong 500/copy.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -701,6 +716,9 @@ export class MediaService {
   async reapOrphanDisputeAttachments(): Promise<number> {
     let deleted = 0;
     let failed = 0;
+    // Run #279 (Reviewer A): count prefixes whose listing could not PROVE
+    // completion — the tick-level signal fires when this is non-zero.
+    let disputeListOutages = 0;
     try {
       const stale = await this.db
         .select({ id: disputes.id, evidence: disputes.evidence, updatedAt: disputes.updated_at })
@@ -729,8 +747,20 @@ export class MediaService {
           (attachTimes.length === 0 && row.updatedAt.getTime() < graceCutoff) ||
           (newestAttach !== null && newestAttach < graceCutoff);
         if (!isOrphan) continue;
-        const objects = await this.storage.listDisputeObjects(`disputes/${row.id.toLowerCase()}/`);
-        for (const obj of objects) {
+        // Run #279 (Reviewer A): Checked listing — a storage outage must
+        // SIGNAL (warn + Sentry), never masquerade as "nothing to delete".
+        // A partially-read bucket is never deleted from.
+        const listing = await this.storage.listDisputeObjectsChecked(
+          `disputes/${row.id.toLowerCase()}/`,
+        );
+        if (!listing.listed) {
+          disputeListOutages += 1;
+          this.logger.warn(
+            `orphan dispute reaper list failed (skipped this tick): disputes/${row.id.toLowerCase()}/`,
+          );
+          continue;
+        }
+        for (const obj of listing.objects) {
           if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
           try {
             // deleteDisputeAttachment consumes MANAGED paths (/media/…) — it
@@ -751,6 +781,17 @@ export class MediaService {
     } catch (err) {
       this.logger.error(`orphan dispute-attachment sweep failed: ${(err as Error).message}`);
       Sentry.captureException(err, { tags: { scope: 'media.orphanReaper' } });
+    }
+    // Run #279 (Reviewer A): listing outages now REACH the signal — under the
+    // old fail-open lister this condition was unreachable (dead telemetry).
+    if (disputeListOutages > 0) {
+      this.logger.warn(
+        `orphan dispute reaper: ${disputeListOutages} prefix list(s) failed — skipped this tick`,
+      );
+      Sentry.captureMessage(
+        `orphan dispute-attachment prefix list(s) failed — skipped this tick`,
+        { level: 'warning', tags: { scope: 'media.orphanReaper' } },
+      );
     }
     if (failed > 0) {
       Sentry.captureMessage(
@@ -837,20 +878,35 @@ export class MediaService {
       // prefix ids present in the bucket (anything else is a foreign or
       // tempered key — skip, never delete); a live-row IN query over those
       // ids decides which prefixes are ownerless.
+      // Run #279 (Reviewer A): the bucket-wide listing is CHECKED — under
+      // the old fail-open lister, a storage outage produced `[]` which the
+      // leg read as "no candidates" (a false-clean tick). An outage now
+      // skips the leg and counts toward the tick-level signal.
       // P2-484: cap the IN query — the candidate window ROTATES through the
       // bucket set via the advancing start index (PR-Agent r1: bucket listing
       // order is insertion order, so a fixed head slice could starve prefixes
       // beyond the window forever).
-      const candidates = Array.from(
-        new Set(
-          (await this.storage.listChatObjects('chat/'))
-            .map((o) => {
-              const id = o.key.split('/')[1] ?? '';
-              return CHAT_PREFIX_ID_RE.test(id) ? id.toLowerCase() : null;
-            })
-            .filter((id): id is string => id !== null),
-        ),
-      );
+      const bucketListing = await this.storage.listChatObjectsChecked('chat/');
+      if (!bucketListing.listed) {
+        // Run #279 (Reviewer A): an unreadable bucket is an outage, not an
+        // empty bucket — count it so the tick-level signal fires below.
+        listOutages += 1;
+        this.logger.warn(
+          `orphan chat reaper: bucket-wide candidate list failed — LEG B skipped this tick`,
+        );
+      }
+      const candidates = bucketListing.listed
+        ? Array.from(
+            new Set(
+              bucketListing.objects
+                .map((o) => {
+                  const id = o.key.split('/')[1] ?? '';
+                  return CHAT_PREFIX_ID_RE.test(id) ? id.toLowerCase() : null;
+                })
+                .filter((id): id is string => id !== null),
+            ),
+          )
+        : [];
       let window = candidates;
       if (candidates.length > ORPHAN_CANDIDATE_LIMIT) {
         const start = this.orphanCandidateOffset % candidates.length;
@@ -921,7 +977,16 @@ export class MediaService {
     const listFailed: string[] = [];
     let objects: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
     try {
-      objects = await this.storage.listChatObjects(prefix);
+      // Run #279 (Reviewer A): Checked listing. The pre-refactor call was
+      // DEAD TELEMETRY — the fail-open lister swallowed every storage error
+      // into `[]`, so `listed:false` could never fire. With the Checked
+      // lister, a persistent outage now trips the tick-level Sentry signal
+      // below instead of silently skipping prefixes forever.
+      const listing = await this.storage.listChatObjectsChecked(prefix);
+      if (!listing.listed) {
+        return { deleted, listFailed, listed: false };
+      }
+      objects = listing.objects;
     } catch (err) {
       this.logger.warn(`orphan chat reaper list failed: ${prefix}: ${(err as Error).message}`);
       return { deleted, listFailed, listed: false };
