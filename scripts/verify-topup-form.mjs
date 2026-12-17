@@ -413,19 +413,23 @@ async function checkLocale(browser, locale, token) {
 // a payment-form failure (exit 1). The deploy gate treats them differently:
 // a red H7 says "the payment form is broken for real users", which must never
 // be printed for a rate limit or a missing Chromium.
+//
+// BOTH launch steps are inside the guard: chromium.launch() can itself throw
+// (a broken binary, a wrong LD_LIBRARY_PATH) and that is the same class of
+// environment problem as a throttled dev-login.
 let token;
+let browser;
 try {
   token = await devLogin();
+  browser = await chromium.launch({
+    executablePath: EXECUTABLE,
+    args: ['--no-sandbox', '--ignore-certificate-errors'],
+    env: { ...process.env, LD_LIBRARY_PATH: LD },
+  });
 } catch (e) {
   console.error(`[env-error] ${String(e?.message || e)}`);
   process.exit(2);
 }
-
-const browser = await chromium.launch({
-  executablePath: EXECUTABLE,
-  args: ['--no-sandbox', '--ignore-certificate-errors'],
-  env: { ...process.env, LD_LIBRARY_PATH: LD },
-});
 const results = [];
 try {
   for (const locale of ['ar', 'en']) {

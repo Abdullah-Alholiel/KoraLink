@@ -73,22 +73,34 @@ say "STEP 4: migrate DB (before any restart — P0-10/P2-51 rule)"
 # MIGRATE_DATABASE_URL (Neon runbook, CI drills) must NEVER redirect a
 # staging deploy. Staging migrates the .env database, unconditionally.
 unset MIGRATE_DATABASE_URL
+unset RV_PROBE_RETRIES RV_PROBE_RETRY_WAIT
 if ! node scripts/migrate-vps.mjs; then
   die "migration step failed" 5
 fi
 
-say "STEP 5: static assets into standalone dirs (PWA hot-edit trap)"
-rsync -a --delete apps/player-pwa/public/ apps/player-pwa/.next/standalone/apps/player-pwa/public/
-if [ -d apps/admin/public ]; then
-  rsync -a --delete apps/admin/public/ apps/admin/.next/standalone/apps/admin/public/
-else
-  echo "    (no apps/admin/public — skipped)"
-fi
+say "STEP 5: publish the finished builds to the stable deploy dir (atomic swap)"
+# t_23169400: the served tree moved OUT of the work tree. `next build` wipes
+# .next/ at build start, so serving the standalone dir from the work tree
+# 404s the running process's client chunks for the whole build window (the
+# 2026-12-16 staging-outage class). Each app is now published into
+# ~/koralink-deploy/<app>/releases/<id> and served through the `current`
+# symlink, which is moved with ONE atomic rename(2).
+#
+# The publish script owns the restart + health gate per app, so the restart
+# step below only has to cover the API.
+for app in player-pwa admin; do
+  if ! node "apps/$app/scripts/publish-standalone.mjs"; then
+    die "publish of $app failed — the previous release keeps serving (check the output above)" 1
+  fi
+done
 
-say "STEP 6: restart services (order: API → PWA → Admin)"
+say "STEP 6: restart the API + verify the three services"
+# The PWA/Admin restarts already happened inside their publish (each publish
+# restarts its own unit and health-gates the new release). The API is
+# restarted here — it serves from apps/api/dist, which is NOT part of the
+# deploy-dir swap. The PWA/Admin need no second restart: their new builds
+# are already live and the API URL they call is unchanged by this deploy.
 systemctl --user restart koralink-api.service
-systemctl --user restart koralink-pwa.service
-systemctl --user restart koralink-admin.service
 sleep 4
 for svc in koralink-api koralink-pwa koralink-admin; do
   systemctl --user is-active --quiet "$svc.service" || die "$svc not active after restart" 1
@@ -109,6 +121,13 @@ probe "H5 dev-login (staging only)" \
   bash -c "curl -sf --max-time 10 -X POST https://$TS_NET:8443/api/v1/auth/dev-login -H 'Content-Type: application/json' -d '{\"phone\":\"+966500000001\"}' | grep -q token" || FAIL=1
 probe "H6 docker postgres" \
   bash -c "docker exec koralink-postgres pg_isready -U koralink -d koralink 2>&1 | grep -q 'accepting connections'" || FAIL=1
+
+# H8 (t_c5024f74, 2026-12-17): the served login pages must reference chunk
+# files that ACTUALLY answer 200. Catches the run-2025-12-16 outage class —
+# an old process serving HTML that points at chunk files the new build
+# deleted — which H1-H6 all miss (they never fetch the client JS).
+probe "H8 served chunks (admin+pwa)" \
+  bash scripts/check-served-chunks.sh || FAIL=1
 
 if [ "$FAIL" -ne 0 ]; then
   die "health matrix has failures (see [FAIL] lines above)" 1

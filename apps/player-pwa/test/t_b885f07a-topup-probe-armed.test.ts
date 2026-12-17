@@ -144,6 +144,41 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
     expect(PROBE).toContain('process.exit(2)');
   });
 
+  it('the browser launch is inside the environment guard too', () => {
+    // chromium.launch() can itself throw (broken binary, wrong
+    // LD_LIBRARY_PATH). Outside the guard it exited 1, which the deploy gate
+    // prints as "the payment form is broken for real users" — the exact
+    // phantom-outage verdict the exit-2 contract exists to prevent.
+    const lines = PROBE.split('\n');
+    const lineOf = (needle: string, from = 0): number => {
+      for (let i = from; i < lines.length; i++) if (lines[i].includes(needle)) return i;
+      return -1;
+    };
+    const guardIdx = lineOf('try {', lineOf('let token;'));
+    const loginIdx = lineOf('await devLogin()');
+    const launchIdx = lineOf('await chromium.launch(');
+    const catchIdx = lineOf('} catch (e) {', guardIdx);
+    const exitIdx = lineOf('process.exit(2)', catchIdx);
+    expect(guardIdx).toBeGreaterThan(-1);
+    // The order must be: try → devLogin → chromium.launch → catch → exit(2).
+    expect(loginIdx).toBeGreaterThan(guardIdx);
+    expect(launchIdx).toBeGreaterThan(loginIdx);
+    expect(catchIdx).toBeGreaterThan(launchIdx);
+    expect(exitIdx).toBeGreaterThan(catchIdx);
+  });
+
+  it('the deploy script keeps the deploy-dir publish and the H8 chunk check', () => {
+    // Regression guard on MY OWN diff: this task touches only the H7 block.
+    // An earlier revision of this branch carried a STALE deploy-staging.sh
+    // (copied from a branch that predated PR #395) and silently reverted
+    // the deploy-dir publish + the H8 served-chunks probe — a CRITICAL
+    // regression the PR-Agent caught. The base must stay intact.
+    const deploy = readFileSync(resolve(REPO, 'scripts/deploy-staging.sh'), 'utf8');
+    expect(deploy).toContain('publish-standalone.mjs');   // STEP 5 deploy-dir swap
+    expect(deploy).toContain('H8 served chunks');         // the outage detector
+    expect(deploy).toContain('check-served-chunks.sh');
+  });
+
   it('the z-ladder still puts the banner ABOVE the bottom sheet (consent stays reachable)', () => {
     // Regression guard on the APP-side decision: lowering the consent banner
     // below the sheet ladder (z-[70]) would make the consent buttons
