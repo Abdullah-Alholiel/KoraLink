@@ -134,8 +134,21 @@ if [ "$FAIL" -ne 0 ]; then
 fi
 
 mkdir -p scripts/artifacts
-if node scripts/verify-topup-form.mjs; then
+# H7 stays ADVISORY (a red H7 never fails the deploy), but its exit code now
+# carries a distinction the run report needs:
+#   0 = the form is fine · 1 = the payment form really is broken (escalate)
+#   2 = the probe could not RUN (dev-login rate limit, no Chromium) — that is
+#       an environment problem, NOT "the payment form is broken for real
+#       users". Printing the escalate line for it would send the run report
+#       after a phantom outage.
+# `set -e` is active: the probe's exit code MUST NOT abort the deploy, so the
+# call is guarded (`|| H7_EXIT=$?`) instead of being a bare command.
+H7_EXIT=0
+node scripts/verify-topup-form.mjs || H7_EXIT=$?
+if [ "$H7_EXIT" -eq 0 ]; then
   echo "    [ok] H7 top-up card form real-browser check (screenshots: scripts/artifacts/)"
+elif [ "$H7_EXIT" -eq 2 ]; then
+  echo "    [SKIP] H7 top-up card form real-browser check could not run (environment: dev-login throttled or no Chromium) — the payment form was NOT proven broken; re-run manually"
 else
   echo "    [FAIL] H7 top-up card form real-browser check — ESCALATE: the payment form is broken for real users (see scripts/artifacts/*.png)"
 fi
