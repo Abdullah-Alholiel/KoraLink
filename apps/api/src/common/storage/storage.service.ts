@@ -594,12 +594,18 @@ export class StorageService {
           out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
         }
         token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
-        if (out.length > 10_000) break; // paranoid loop guard
+        if (out.length > 10_000) {
+          // Run #279 (PR-Agent r1 M3): a guard-truncated list is NOT proved
+          // complete — Checked callers must see listed:false (LEG B candidate
+          // enumeration may under-select, but it must never claim a full read).
+          listed = false;
+          break; // paranoid loop guard
+        }
       } while (token);
     } catch {
       listed = false; // transport failure — NOT a clean empty listing
     }
-    return { listed, objects: out };
+    return { listed, objects: listed ? out : [] };
   }
 
   /**
