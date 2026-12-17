@@ -201,6 +201,8 @@ async function checkLocale(browser, locale, token) {
   // replica of the consent banner (role="dialog" data-testid="consent-banner",
   // fixed bottom-3 z-[80]) so the hit-test reports the very element that
   // broke the probe in the first place.
+  let faultApplied = FAULT === 'none' ? 'not-applicable' : null;
+  let faultError = null;
   if (FAULT === 'overlay-on-cta') {
     await page.evaluate(() => {
       const el = document.createElement('div');
@@ -211,6 +213,7 @@ async function checkLocale(browser, locale, token) {
       document.body.appendChild(el);
     });
     await page.waitForTimeout(300);
+    faultApplied = 'applied';
   }
 
   // ── STABILITY WAIT ────────────────────────────────────────────────────
@@ -295,10 +298,22 @@ async function checkLocale(browser, locale, token) {
   //   sheet, vendor spec → applied (same specificity, later in document order)
   // The faults therefore use inline styles with the 'important' priority —
   // the only form that reliably outranks the vendor rules.
-  if (FAULT !== 'none') {
-    await page.evaluate((fault) => {
+  //
+  // A fault that CANNOT be applied must FAIL the run loudly (PR-Agent r2
+  // MINOR): the vendor is external — if Moyasar changes its markup or stops
+  // matching `link[href*="moyasar.css"]`, a silently skipped injection would
+  // make the negative control PASS a broken page, which is precisely the
+  // false-pass the control exists to prevent.
+  if (FAULT !== 'none' && FAULT !== 'overlay-on-cta') {
+    const applied = await page.evaluate((fault) => {
       const submit = document.querySelector('.mysr-form button[type="submit"], .mysr-form button');
-      if (!submit) return;
+      if (fault === 'no-stylesheet') {
+        const link = document.querySelector('link[href*="moyasar.css"]');
+        if (!link) return { applied: false, why: 'no link[href*="moyasar.css"] found' };
+        link.remove();
+        return { applied: true };
+      }
+      if (!submit) return { applied: false, why: 'no .mysr-form button found' };
       if (fault === 'hidden-pay-button') {
         submit.style.setProperty('display', 'none', 'important');
         submit.style.setProperty('visibility', 'hidden', 'important');
@@ -307,11 +322,10 @@ async function checkLocale(browser, locale, token) {
         submit.style.setProperty('background-color', 'rgba(0, 0, 0, 0)', 'important');
         submit.style.setProperty('background-image', 'none', 'important');
       }
-      if (fault === 'no-stylesheet') {
-        const link = document.querySelector('link[href*="moyasar.css"]');
-        if (link) link.remove();
-      }
+      return { applied: true };
     }, FAULT);
+    faultApplied = applied.applied ? 'applied' : 'not-applied';
+    if (!applied.applied) faultError = `fault "${FAULT}" could not be applied: ${applied.why}`;
     await page.waitForTimeout(400);
   }
 
@@ -353,6 +367,9 @@ async function checkLocale(browser, locale, token) {
     result.submitW >= 300 && result.submitH >= 40 &&
     result.submitBg && result.submitBg !== 'rgba(0, 0, 0, 0)' &&
     result.strayPink === 0 &&
+    // A fault that could not be applied is NOT a pass — the negative control
+    // would have silently proven nothing (PR-Agent r2 MINOR).
+    (FAULT === 'none' || faultApplied === 'applied') &&
     // The form must have rendered — a click that never reached the form
     // (intercepted by an overlay) is exactly the defect class this probe
     // exists to catch.
@@ -365,7 +382,7 @@ async function checkLocale(browser, locale, token) {
     ctaHittable.found && ctaHittable.hittable &&
     ctaClick === 'CLICKED';
   return {
-    locale, pass, shot, fault: FAULT,
+    locale, pass, shot, fault: FAULT, faultApplied, faultError,
     ctaHittable, ctaClick, ctaSettled, formRendered, formError, bannerDismissedBy,
     ...result,
   };
@@ -405,7 +422,9 @@ if (failed.length) {
   for (const f of failed) {
     console.error(`  - ${f.locale}: ${f.error || `inputCount=${f.inputCount} cssRules=${f.cssRules} ` +
       `submit=${f.submitFound} ${f.submitW}x${f.submitH} bg=${f.submitBg} strayPink=${f.strayPink} ` +
-      `formRendered=${f.formRendered} cta=${JSON.stringify(f.ctaHittable)} click=${f.ctaClick}` +
+      `faultApplied=${f.faultApplied} formRendered=${f.formRendered} ` +
+      `cta=${JSON.stringify(f.ctaHittable)} click=${f.ctaClick}` +
+      (f.faultError ? ` faultError=${f.faultError}` : '') +
       (f.formError ? ` formError=${f.formError}` : '')}`);
   }
   process.exit(1);

@@ -89,6 +89,16 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
     expect(PROBE).toContain('unknown --fault mode');
   });
 
+  it('a fault that CANNOT be applied is a FAIL, not a silent pass', () => {
+    // The vendor is external: if Moyasar changes its markup or stops
+    // matching link[href*="moyasar.css"], a skipped injection would make the
+    // negative control PASS a broken page (PR-Agent r2 MINOR).
+    expect(PROBE).toContain("faultApplied = applied.applied ? 'applied' : 'not-applied'");
+    expect(PROBE).toMatch(/FAULT === 'none' \|\| faultApplied === 'applied'/);
+    // ...and it must never silently skip: no bare early return.
+    expect(PROBE).not.toMatch(/if \(!submit\) return;/);
+  });
+
   it('the vendor stylesheet outranks inline styles — the faults must use !important', () => {
     // The vendor CSS is written with !important on every utility it owns, so
     // a plain inline style would be DEFEATED and the negative control would
