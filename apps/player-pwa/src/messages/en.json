@@ -1360,7 +1360,9 @@
     "matchRescheduled": "{name} rescheduled a match you're in",
     "payoutPaid": "Your venue payout has been sent",
     "broadcastSent": "Announcement from KoraLink",
-    "broadcastSentVenue": "Announcement from {venue}"
+    "broadcastSentVenue": "Announcement from {venue}",
+    "offlineTitle": "You're offline",
+    "offlineHint": "Notifications will refresh when you reconnect."
   },
   "attendance": {
     "title": "Attendance",

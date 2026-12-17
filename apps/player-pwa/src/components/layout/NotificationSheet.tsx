@@ -23,10 +23,12 @@ import {
   CalendarClock,
   Megaphone,
   Loader2,
+  WifiOff,
   type LucideIcon,
 } from 'lucide-react';
 import { useNotificationsFeed, useMarkNotificationsRead, useUnreadNotificationCount, type NotificationsView } from '@/hooks/useNotificationsFeed';
 import { useAppStore } from '@/store/useAppStore';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { ActivityVerb } from '@/hooks/useFeed';
 import { formatRelativeTime } from '@/lib/format';
 import { trackEvent } from '@/providers/ObservabilityProvider';
@@ -113,6 +115,11 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
   } = useNotificationsFeed(view);
   const { data: unread } = useUnreadNotificationCount(open);
   const markRead = useMarkNotificationsRead();
+  // P2-474: truthful offline state — a generic error card (with a Retry that
+  // cannot succeed) lies to an offline user. React Query refetches on
+  // reconnect, so no listener of our own is needed.
+  const isOnline = useOnlineStatus();
+  const offline = !isOnline;
 
   // Lock body scroll while the sheet is open.
   useEffect(() => {
@@ -144,7 +151,9 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
   // A failed "Load more" also flips the query into error status in
   // react-query v5; keep the loaded rows and show the inline retry instead
   // of replacing the whole list with the full-screen error state.
-  const showError = isError && !isFetchNextPageError;
+  // While offline the dedicated offline state replaces the error card.
+  const showError = isError && !isFetchNextPageError && !offline;
+  const showOfflineCard = offline && !isLoading && items.length === 0;
 
   const handleLoadMore = () => {
     if (isFetchingNextPage) return;
@@ -270,9 +279,25 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
             </div>
           )}
 
+          {/* 2b. Offline (P2-474) — replaces the error card; no Retry
+              (it cannot succeed offline; React Query refetches on reconnect). */}
+          {showOfflineCard && (
+            <div className="flex flex-col items-center justify-center py-14 px-6">
+              <div className="w-14 h-14 rounded-full bg-brand-gray/10 flex items-center justify-center mb-3">
+                <WifiOff className="w-7 h-7 text-brand-gray" strokeWidth={1.5} aria-hidden="true" />
+              </div>
+              <p role="status" className="text-sm font-bold text-brand-black">
+                {t('notifications.offlineTitle')}
+              </p>
+              <p className="text-xs text-brand-gray text-center mt-1">
+                {t('notifications.offlineHint')}
+              </p>
+            </div>
+          )}
+
           {/* 3. Empty — per-view copy (P2-455): announcements deserve their
               own empty message, not the generic "no notifications" one. */}
-          {!isLoading && !showError && items.length === 0 && (
+          {!isLoading && !showError && !offline && items.length === 0 && (
             <div className="flex flex-col items-center justify-center py-14 px-6">
               <div className="w-16 h-16 rounded-full bg-brand-green/10 flex items-center justify-center mb-3">
                 {view === 'broadcasts' ? (
@@ -297,6 +322,17 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
           {/* 4. Populated */}
           {!isLoading && !showError && items.length > 0 && (
             <div className="divide-y divide-gray-50">
+              {/* P2-474: cached rows stay readable offline — one slim hint. */}
+              {offline && (
+                <div
+                  role="status"
+                  data-testid="notifications-offline-hint"
+                  className="flex items-center gap-2 px-2 py-2 text-xs text-brand-gray"
+                >
+                  <WifiOff className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <span>{t('notifications.offlineHint')}</span>
+                </div>
+              )}
               {items.map((item) => {
                 const Icon = VERB_ICON[item.verb] ?? Bell;
                 return (
@@ -366,7 +402,7 @@ export default function NotificationSheet({ open, onClose }: NotificationSheetPr
                 );
               })}
               {/* 5. Load more (P2-352) — only while the server reports more pages. */}
-              {hasNextPage && (
+              {hasNextPage && !offline && (
                 <div className="flex flex-col items-center gap-2 pt-3 pb-1">
                   {isFetchNextPageError && !isFetchingNextPage && (
                     <p role="status" className="text-xs font-medium text-brand-red text-center px-4">
