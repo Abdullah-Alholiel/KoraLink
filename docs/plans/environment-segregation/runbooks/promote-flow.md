@@ -10,6 +10,15 @@
 
 - [ ] `kanban/LOCK.json` absent (no factory run mid-flight)
 - [ ] staging deploy green: `bash scripts/deploy-staging.sh` exit 0, matrix H1/H2/H3/H5/H6 ok
+      > **The deploy SITE (t_23169400, 2026-12-17):** `deploy-staging.sh` needs
+      > (a) branch `staging` and (b) `apps/api/.env` (the migration step reads
+      > DATABASE_URL from it). The shared factory tree `/home/ubuntu/projects/koralink`
+      > is usually on a FEATURE branch with sibling WIP, and `/home/ubuntu/worktrees/koralink-staging`
+      > has no `.env` (it was never a deploy site). The deploy runs from
+      > `/home/ubuntu/worktrees/koralink-deploy-staging` (branch `staging`), with
+      > `apps/api/.env` + the app `.env.local` files copied in (never committed).
+      > A deploy from the shared tree would ship sibling WIP; a deploy from the
+      > worktree without `.env` dies at STEP 4 with "migration step failed".
 - [ ] working tree committed and pushed on `staging` (`git status` clean of YOUR work)
 - [ ] CI green on the PR (ci.yml builds + type-checks)
 - [ ] `scripts/release-preflight.sh --env-file <production-api-env>` PASSes on the
