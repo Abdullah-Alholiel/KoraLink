@@ -28,6 +28,7 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | `UNIFONIC_SENDER_ID` | empty until Abdullah provides | — | — |
 | `SSL_MODE`, `WS_REDIS_ADAPTER`, `REDIS_*`, `SENTRY_DSN` | unchanged current values | `NEXT_PUBLIC_SENTRY_DSN` unchanged | unchanged |
 | `CACHE_STORE` (t_00531d86) | **unset** (derives redis from `NODE_ENV=staging`) — redis = dedicated container **`koralink-staging-redis`** (redis:7-alpine, `127.0.0.1:6380`, host-loopback bind only; REDIS_PASSWORD in `.env`; own container since 2026-12-17, NOT Coolify's redis — standing rule: no `coolify*` container may ever be an app dependency or be queried by a factory run). Set `CACHE_STORE=memory` ONLY to deliberately downgrade | unset (dev defaults memory) | — |
+| Served tree (t_23169400) | — | **NOT the work tree**: `~/koralink-deploy/player-pwa/current` → `releases/<build-id>-<sha>` (the unit's `WorkingDirectory`); the work tree's `.next/` is only the BUILD output — a build can no longer wipe the served chunks | **NOT the work tree**: `~/koralink-deploy/admin/current` → `releases/<build-id>-<sha>` |
 
 ## 🔴 PRODUCTION (Coolify on the VPS since 2026-11-16 — branch `main`, tag `release/v<N>`)
 

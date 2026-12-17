@@ -287,19 +287,25 @@ esac
 # if any answer non-200. Staging-only (the prod sslip surfaces are checked in
 # §6 with their own page probes; prod builds run in Coolify containers whose
 # files cannot be wiped by an in-tree build).
-# DEFERRED while a factory run is mid-build (PR-Agent r3 IMPORTANT, #394):
-# during an in-tree build the served chunks are wiped-then-restored within
-# minutes, so probing INSIDE that window would false-alarm on a page that
-# self-heals at postbuild. A lock fresher than 20 min = a run is likely
-# between build-start and its restart; skip and say so. A stale lock (or
-# none) = full check as usual — the between-runs window is exactly what this
-# net exists for. ABSOLUTE path: this unit runs with the systemd default
-# WorkingDirectory ($HOME), not the repo root.
-LOCK_FRESH_S=1200
-LOCK_FILE=/home/ubuntu/projects/koralink/kanban/LOCK.json
-if [ -f "$LOCK_FILE" ] \
-   && [ "$(( $(date +%s) - $(stat -c%Y "$LOCK_FILE" 2>/dev/null || echo 0) ))" -lt "$LOCK_FRESH_S" ]; then
-  say "OK served-chunk check deferred (factory run mid-build — kanban/LOCK.json fresher than 20 min)"
+#
+# t_23169400: the served tree now lives in the stable deploy dir
+# (~/koralink-deploy/<app>/current → releases/<id>), which NO build writes to.
+# The mid-build chunk-404 window is therefore GONE — a build cannot wipe the
+# served chunks any more. So the old coarse deferral (a 20-minute LOCK.json
+# freshness window, which suppressed this check for the WHOLE build and
+# blind-sided the 35h outage) is REMOVED: the check now runs on every fire.
+#
+# The only remaining window is the sub-second restart inside the publish
+# itself, which the publish script marks with
+# ~/koralink-deploy/.in-progress/<app>. That marker is precise (seconds,
+# not minutes) and is only honoured while it is FRESH (<120s).
+DEPLOY_IN_PROGRESS=/home/ubuntu/koralink-deploy/.in-progress
+SWAP_MARKER_MAX_AGE_S=120
+# The marker is PER APP (the publish writes one file per app), so the check is
+# skipped only while ANY of them is fresh.
+if ls "$DEPLOY_IN_PROGRESS"/* >/dev/null 2>&1 \
+   && [ "$(( $(date +%s) - $(stat -c%Y "$(ls -t "$DEPLOY_IN_PROGRESS"/* 2>/dev/null | head -1)" 2>/dev/null || echo 0) ))" -lt "$SWAP_MARKER_MAX_AGE_S" ]; then
+  say "OK served-chunk check deferred (publish swap in progress — marker fresher than ${SWAP_MARKER_MAX_AGE_S}s)"
 else
   CHUNKCHECK_MAX_CHUNKS=8 bash "$(dirname "$0")/check-served-chunks.sh" \
     || { say "FAIL served-chunk check: a staging login page references chunk files that answer non-200 (restart the stale service or redeploy)"; FAIL=1; }

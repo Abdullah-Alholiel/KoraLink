@@ -78,18 +78,29 @@ if ! node scripts/migrate-vps.mjs; then
   die "migration step failed" 5
 fi
 
-say "STEP 5: static assets into standalone dirs (PWA hot-edit trap)"
-rsync -a --delete apps/player-pwa/public/ apps/player-pwa/.next/standalone/apps/player-pwa/public/
-if [ -d apps/admin/public ]; then
-  rsync -a --delete apps/admin/public/ apps/admin/.next/standalone/apps/admin/public/
-else
-  echo "    (no apps/admin/public — skipped)"
-fi
+say "STEP 5: publish the finished builds to the stable deploy dir (atomic swap)"
+# t_23169400: the served tree moved OUT of the work tree. `next build` wipes
+# .next/ at build start, so serving the standalone dir from the work tree
+# 404s the running process's client chunks for the whole build window (the
+# 2026-12-16 staging-outage class). Each app is now published into
+# ~/koralink-deploy/<app>/releases/<id> and served through the `current`
+# symlink, which is moved with ONE atomic rename(2).
+#
+# The publish script owns the restart + health gate per app, so the restart
+# step below only has to cover the API.
+for app in player-pwa admin; do
+  if ! node "apps/$app/scripts/publish-standalone.mjs"; then
+    die "publish of $app failed — the previous release keeps serving (check the output above)" 1
+  fi
+done
 
-say "STEP 6: restart services (order: API → PWA → Admin)"
+say "STEP 6: restart the API + verify the three services"
+# The PWA/Admin restarts already happened inside their publish (each publish
+# restarts its own unit and health-gates the new release). The API is
+# restarted here — it serves from apps/api/dist, which is NOT part of the
+# deploy-dir swap. The PWA/Admin need no second restart: their new builds
+# are already live and the API URL they call is unchanged by this deploy.
 systemctl --user restart koralink-api.service
-systemctl --user restart koralink-pwa.service
-systemctl --user restart koralink-admin.service
 sleep 4
 for svc in koralink-api koralink-pwa koralink-admin; do
   systemctl --user is-active --quiet "$svc.service" || die "$svc not active after restart" 1

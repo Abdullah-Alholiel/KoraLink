@@ -15,9 +15,16 @@ STEP 2 deps        : npm install --no-audit --no-fund  (workspaces)
 STEP 3 build       : env -u NODE_ENV npx turbo run build --filter=api --filter=player-pwa --filter=admin --force
                      (turbo cached outputs are ignored; NODE_ENV MUST be unset — dev-build trap)
 STEP 4 migrate     : node scripts/migrate-vps.mjs   (see Contract 2; DB BEFORE any restart)
-STEP 5 assets      : rsync -a --delete apps/player-pwa/public/ apps/player-pwa/.next/standalone/apps/player-pwa/public/
-                     rsync -a --delete apps/admin/public/      apps/admin/.next/standalone/apps/admin/public/ 2>/dev/null || true
-STEP 6 restart     : systemctl --user restart koralink-api.service koralink-pwa.service koralink-admin.service
+STEP 5 publish     : node apps/<app>/scripts/publish-standalone.mjs   (for player-pwa and admin)
+                     The served tree lives OUTSIDE the work tree: ~/koralink-deploy/<app>/releases/<id>
+                     with a `current` symlink the unit serves. Each publish copies the finished
+                     build into a NEW release dir, validates it, and swaps `current` with ONE
+                     atomic rename(2) — then restarts + health-gates its own unit.
+                     (t_23169400: the old STEP 5 rsynced assets INTO the served tree, which was
+                     inside .next/ — a build wiped it and 404'd the running process's chunks.)
+STEP 6 restart     : systemctl --user restart koralink-api.service
+                     (the API serves from apps/api/dist — NOT part of the deploy-dir swap; the
+                     PWA/Admin restarts happen inside their publish, already health-gated)
                      sleep 4 (then per-service is-active check)
 STEP 7 verify      : health matrix (below); any probe failing after 3 tries (2s apart) = exit 1 with matrix printed
 OUTPUT             : one `==> STEP N: name` line per step; final `[OK]` / `[FAIL: reason]` banner
