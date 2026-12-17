@@ -248,8 +248,22 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
     const h7Block = deploy.slice(h7Start);
     expect(h7Block).toContain('node scripts/verify-topup-form.mjs || H7_EXIT=$?');
     expect(h7Block).toContain('[FAIL] H7 top-up card form real-browser check');
-    // No `die` inside the H7 block — an advisory check must never abort.
-    expect(h7Block.slice(0, 600)).not.toContain('die ');
+    // The WHOLE H7 block must be free of a deploy-aborting `die` — not just
+    // its first 600 characters (PR-Agent r7 MINOR: a `die` appended deeper
+    // into the block would have silently passed the bounded scan).
+    expect(h7Block).not.toContain('die ');
+  });
+
+  it('the probe exercises BOTH locales', () => {
+    // If a refactor dropped the Arabic leg, the whole suite would stay green
+    // while Arabic top-up silently lost its post-deploy check — the very
+    // blindness this PR fixes, for one locale only (PR-Agent r7 MINOR).
+    expect(PROBE_CODE).toMatch(/for \(const locale of \['ar', 'en'\]\)/);
+    // ...and the locale-specific copy must be there for both.
+    expect(PROBE_CODE).toContain('المتابعة إلى الدفع بالبطاقة');
+    expect(PROBE_CODE).toContain('Continue to card payment');
+    expect(PROBE_CODE).toContain("'شحن'");
+    expect(PROBE_CODE).toContain("'Top Up'");
   });
 
   it('the H7 block survives `set -e` and tells exit 2 from exit 1', () => {
@@ -318,8 +332,8 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
     expect(PROBE_CODE).toContain('env: environment');
     expect(PROBE_CODE).toContain('failed.every((r) => r.env)');
     // The environment branch exits 2 BEFORE the fail branch.
-    const envExit = PROBE.indexOf('process.exit(2);', PROBE.indexOf('failed.every'));
-    const failExit = PROBE.indexOf('process.exit(1);', PROBE.indexOf('failed.every'));
+    const envExit = PROBE_CODE.indexOf('process.exit(2);', PROBE_CODE.indexOf('failed.every'));
+    const failExit = PROBE_CODE.indexOf('process.exit(1);', PROBE_CODE.indexOf('failed.every'));
     expect(envExit).toBeGreaterThan(-1);
     expect(failExit).toBeGreaterThan(envExit);
     // The classifier must NOT treat a missing element as environmental.
