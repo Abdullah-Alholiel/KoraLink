@@ -15,6 +15,7 @@ import { selectUser, useAppStore } from '@/store/useAppStore';
 import { useNow } from '@/hooks/useNow';
 import { uuid } from '@/lib/uuid';
 import { resolveDateLocale } from '@/lib/format';
+import { avatarUrl } from '@/lib/media-url';
 import type { RosterPlayer } from '@/types';
 
 // ── Date grouping (same style as ChatSheet) ────────────
@@ -120,6 +121,13 @@ export default function ConversationPage({
     });
   };
 
+  // PR-Agent r1 (t_a473d50a): one builder call per render — the header avatar
+  // renders the managed path through the full API URL (null on
+  // foreign/absent → letter-initials fallback). No cast, no double call.
+  const headerAvatarSrc = conversation
+    ? avatarUrl(conversation.otherParticipant.avatarUrl)
+    : null;
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length]);
@@ -165,10 +173,10 @@ export default function ConversationPage({
             aria-label={t('matchDetail.playerProfile')}
           >
             <span className="w-9 h-9 rounded-full bg-brand-green/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
-              {conversation?.otherParticipant.avatarUrl ? (
+              {headerAvatarSrc ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={conversation.otherParticipant.avatarUrl}
+                  src={headerAvatarSrc}
                   alt={otherName}
                   className="w-full h-full object-cover"
                 />
@@ -244,6 +252,11 @@ export default function ConversationPage({
 
               {group.messages.map((m) => {
                 const mine = m.sender.id === storeUser?.id;
+                // PR-Agent r1 (t_a473d50a): one builder call per bubble —
+                // null on foreign/absent → initials fallback, no cast.
+                const bubbleAvatarSrc = m.sender.avatarUrl
+                  ? avatarUrl(m.sender.avatarUrl)
+                  : null;
                 const timeStr = now === null
                   ? ' '
                   : new Date(m.createdAt).toLocaleTimeString(resolveDateLocale(locale === 'ar' ? 'ar' : 'en'), {
@@ -273,10 +286,10 @@ export default function ConversationPage({
                           aria-hidden="true"
                           className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-brand-green/20 transition-transform group-active:scale-95"
                         >
-                          {m.sender.avatarUrl ? (
+                          {bubbleAvatarSrc ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
-                              src={m.sender.avatarUrl}
+                              src={bubbleAvatarSrc}
                               alt={m.sender.fullName ?? 'Player'}
                               className="w-full h-full object-cover"
                             />
