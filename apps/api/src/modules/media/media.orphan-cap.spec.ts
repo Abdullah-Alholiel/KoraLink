@@ -263,22 +263,30 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
 
   function makeStorageMock() {
     return {
-      listDisputeObjects: jest.fn().mockResolvedValue([
-        { key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`, uploadId: 'a'.repeat(64), lastModified: new Date() },
-      ]),
+      // Run #279: the reaper consumes the CHECKED lister — mocks must carry
+      // the `{ listed, objects }` envelope (listed:true = proved complete).
+      listDisputeObjectsChecked: jest.fn().mockResolvedValue({
+        listed: true,
+        objects: [
+          { key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`, uploadId: 'a'.repeat(64), lastModified: new Date() },
+        ],
+      }),
       deleteDisputeAttachment: jest.fn().mockResolvedValue(undefined),
     } as unknown as StorageService;
   }
 
   it('deletes objects of a TERMINAL dispute with no attach evidence past the grace window', async () => {
     const storage = makeStorageMock();
-    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
-      {
-        key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
-        uploadId: 'a'.repeat(64),
-        lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS),
-      },
-    ]);
+    (storage.listDisputeObjectsChecked as jest.Mock).mockResolvedValue({
+      listed: true,
+      objects: [
+        {
+          key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
+          uploadId: 'a'.repeat(64),
+          lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS),
+        },
+      ],
+    });
     const db = makeDb([
       {
         id: DISPUTE_ID,
@@ -295,18 +303,21 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
 
   it('object-age floor: a FRESH object on an orphan dispute is spared (PR-Agent r1)', async () => {
     const storage = makeStorageMock();
-    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
-      {
-        key: `${DISPUTE_PREFIX}fresh.jpg`,
-        uploadId: 'fresh',
-        lastModified: new Date(Date.now() - 2 * HOURS), // inside grace
-      },
-      {
-        key: `${DISPUTE_PREFIX}old.jpg`,
-        uploadId: 'old',
-        lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 1) * HOURS),
-      },
-    ]);
+    (storage.listDisputeObjectsChecked as jest.Mock).mockResolvedValue({
+      listed: true,
+      objects: [
+        {
+          key: `${DISPUTE_PREFIX}fresh.jpg`,
+          uploadId: 'fresh',
+          lastModified: new Date(Date.now() - 2 * HOURS), // inside grace
+        },
+        {
+          key: `${DISPUTE_PREFIX}old.jpg`,
+          uploadId: 'old',
+          lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 1) * HOURS),
+        },
+      ],
+    });
     const db = makeDb([
       {
         id: DISPUTE_ID,
@@ -322,9 +333,10 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
 
   it('an object with UNKNOWN age (null LastModified) is never deleted', async () => {
     const storage = makeStorageMock();
-    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
-      { key: `${DISPUTE_PREFIX}unknown.jpg`, uploadId: 'unknown', lastModified: null },
-    ]);
+    (storage.listDisputeObjectsChecked as jest.Mock).mockResolvedValue({
+      listed: true,
+      objects: [{ key: `${DISPUTE_PREFIX}unknown.jpg`, uploadId: 'unknown', lastModified: null }],
+    });
     const db = makeDb([
       {
         id: DISPUTE_ID,
@@ -355,13 +367,16 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
 
   it('reaps when the newest attach entry itself is past the grace window', async () => {
     const storage = makeStorageMock();
-    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
-      {
-        key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
-        uploadId: 'a'.repeat(64),
-        lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 3) * HOURS),
-      },
-    ]);
+    (storage.listDisputeObjectsChecked as jest.Mock).mockResolvedValue({
+      listed: true,
+      objects: [
+        {
+          key: `${DISPUTE_PREFIX}${'a'.repeat(64)}.jpg`,
+          uploadId: 'a'.repeat(64),
+          lastModified: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 3) * HOURS),
+        },
+      ],
+    });
     const db = makeDb([
       {
         id: DISPUTE_ID,
@@ -378,11 +393,14 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
   it('continues past a failing delete and reports only successes', async () => {
     const storage = makeStorageMock();
     const old = new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS);
-    (storage.listDisputeObjects as jest.Mock).mockResolvedValue([
-      { key: `${DISPUTE_PREFIX}k1.jpg`, uploadId: 'k1', lastModified: old },
-      { key: `${DISPUTE_PREFIX}k2.jpg`, uploadId: 'k2', lastModified: old },
-      { key: `${DISPUTE_PREFIX}k3.jpg`, uploadId: 'k3', lastModified: old },
-    ]);
+    (storage.listDisputeObjectsChecked as jest.Mock).mockResolvedValue({
+      listed: true,
+      objects: [
+        { key: `${DISPUTE_PREFIX}k1.jpg`, uploadId: 'k1', lastModified: old },
+        { key: `${DISPUTE_PREFIX}k2.jpg`, uploadId: 'k2', lastModified: old },
+        { key: `${DISPUTE_PREFIX}k3.jpg`, uploadId: 'k3', lastModified: old },
+      ],
+    });
     (storage.deleteDisputeAttachment as jest.Mock).mockRejectedValueOnce(new Error('boom'));
     const db = makeDb([
       {
@@ -400,6 +418,33 @@ describe('reapOrphanDisputeAttachments (P2-428)', () => {
     const db = makeDb([]);
     const svc = new MediaService(db as never, storage);
     expect(await svc.reapOrphanDisputeAttachments()).toBe(0);
+  });
+
+  // Run #279 (Reviewer A): a dispute-prefix listing outage must SKIP the
+  // prefix (never delete from an unproved/partial list) AND fire the Sentry
+  // signal — under the old fail-open lister this path was unreachable.
+  it('a listed:false dispute listing skips the prefix and fires the signal (run #279)', async () => {
+    const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
+    const storage = makeStorageMock();
+    (storage.listDisputeObjectsChecked as jest.Mock).mockResolvedValue({
+      listed: false,
+      objects: [],
+    });
+    const db = makeDb([
+      {
+        id: DISPUTE_ID,
+        evidence: [],
+        updatedAt: new Date(Date.now() - (ORPHAN_GRACE_HOURS + 5) * HOURS),
+      },
+    ]);
+    const svc = new MediaService(db as never, storage);
+    expect(await svc.reapOrphanDisputeAttachments()).toBe(0); // outage ⇒ NO delete
+    expect(storage.deleteDisputeAttachment).not.toHaveBeenCalled();
+    expect(sentry).toHaveBeenCalledWith(
+      expect.stringContaining('prefix list(s) failed'),
+      expect.objectContaining({ tags: { scope: 'media.orphanReaper' } }),
+    );
+    sentry.mockRestore();
   });
 });
 
@@ -449,11 +494,14 @@ describe('reapOrphanChatAttachments (P2-479)', () => {
 
   function makeChatStorage(objects: Array<{ key: string; lastModified: Date | null }>) {
     return {
-      listChatObjects: jest
+      // Run #279: the reaper consumes the CHECKED lister — mocks must carry
+      // the `{ listed, objects }` envelope (listed:true = proved complete).
+      listChatObjectsChecked: jest
         .fn()
-        .mockResolvedValue(
-          objects.map((o) => ({ key: o.key, uploadId: 'u', lastModified: o.lastModified })),
-        ),
+        .mockResolvedValue({
+          listed: true,
+          objects: objects.map((o) => ({ key: o.key, uploadId: 'u', lastModified: o.lastModified })),
+        }),
       deleteChatImage: jest.fn().mockResolvedValue(undefined),
     } as unknown as StorageService;
   }
@@ -521,7 +569,7 @@ describe('reapOrphanChatAttachments (P2-479)', () => {
 
   it('a storage list failure never throws (tick stays green)', async () => {
     const storage = makeChatStorage([]);
-    (storage.listChatObjects as jest.Mock).mockRejectedValue(new Error('storage down'));
+    (storage.listChatObjectsChecked as jest.Mock).mockRejectedValue(new Error('storage down'));
     const svc = new MediaService(makeChatDb([{ id: MATCH, updatedAt: OLD }]) as never, storage);
     await expect(svc.reapOrphanChatAttachments()).resolves.toBe(0);
   });
@@ -529,9 +577,50 @@ describe('reapOrphanChatAttachments (P2-479)', () => {
   it('a prefix LIST outage fires the tick-level Sentry signal (PR-Agent r2, run #276)', async () => {
     const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
     const storage = makeChatStorage([]);
-    (storage.listChatObjects as jest.Mock).mockRejectedValue(new Error('storage down'));
+    (storage.listChatObjectsChecked as jest.Mock).mockRejectedValue(new Error('storage down'));
     const svc = new MediaService(makeChatDb([{ id: MATCH, updatedAt: OLD }]) as never, storage);
     await svc.reapOrphanChatAttachments();
+    expect(sentry).toHaveBeenCalledWith(
+      expect.stringContaining('prefix list(s) failed'),
+      expect.objectContaining({ tags: { scope: 'media.chatOrphanReaper' } }),
+    );
+    sentry.mockRestore();
+  });
+
+  // Run #279 (Reviewer A): the fail-open lister swallowed storage errors into
+  // `[]`, so `listed:false` could NEVER fire — these two pins lock the live
+  // signal path (listed:false now reaches both the warn log and Sentry).
+  it('a listed:false envelope (unproved listing) fires the tick-level signal (run #279)', async () => {
+    const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
+    const storage = makeChatStorage([{ key: `chat/${MATCH}/${SHA}.jpg`, lastModified: OLD }]);
+    (storage.listChatObjectsChecked as jest.Mock).mockResolvedValue({
+      listed: false,
+      objects: [],
+    });
+    const svc = new MediaService(makeChatDb([{ id: MATCH, updatedAt: OLD }]) as never, storage);
+    expect(await svc.reapOrphanChatAttachments()).toBe(0); // outage ⇒ NO delete
+    expect(storage.deleteChatImage).not.toHaveBeenCalled();
+    expect(sentry).toHaveBeenCalledWith(
+      expect.stringContaining('prefix list(s) failed'),
+      expect.objectContaining({ tags: { scope: 'media.chatOrphanReaper' } }),
+    );
+    sentry.mockRestore();
+  });
+
+  it('LEG B bucket-wide list outage skips the leg and fires the signal (run #279)', async () => {
+    const sentry = jest.spyOn(Sentry, 'captureMessage').mockImplementation(() => '');
+    const storage = makeChatStorage([{ key: `chat/${GONE_MATCH}/${SHA}.png`, lastModified: OLD }]);
+    // Leg B's bucket-wide call is the one with prefix 'chat/'; per-prefix leg A
+    // calls (if any) keep listed:true. Here leg A has no stale rows, so the
+    // ONLY call is the bucket-wide one — simulate its outage.
+    (storage.listChatObjectsChecked as jest.Mock).mockImplementation((prefix: string) =>
+      prefix === 'chat/'
+        ? Promise.resolve({ listed: false, objects: [] })
+        : Promise.resolve({ listed: true, objects: [] }),
+    );
+    const svc = new MediaService(makeChatDb([], []) as never, storage);
+    expect(await svc.reapOrphanChatAttachments()).toBe(0); // outage ⇒ no candidate sweep
+    expect(storage.deleteChatImage).not.toHaveBeenCalled();
     expect(sentry).toHaveBeenCalledWith(
       expect.stringContaining('prefix list(s) failed'),
       expect.objectContaining({ tags: { scope: 'media.chatOrphanReaper' } }),
@@ -598,7 +687,7 @@ describe('chat reaper bounds (P2-484, run #277)', () => {
       select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
     };
     const svc = new MediaService(db as never, {
-      listChatObjects: jest.fn().mockResolvedValue([]),
+      listChatObjectsChecked: jest.fn().mockResolvedValue({ listed: true, objects: [] }),
     } as never);
     await svc.reapOrphanChatAttachments();
     expect(orderBy).toHaveBeenCalled();
@@ -620,7 +709,7 @@ describe('chat reaper bounds (P2-484, run #277)', () => {
       select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
     };
     const svc = new MediaService(db as never, {
-      listChatObjects: jest.fn().mockResolvedValue([]),
+      listChatObjectsChecked: jest.fn().mockResolvedValue({ listed: true, objects: [] }),
       deleteChatImage: jest.fn().mockResolvedValue(undefined),
     } as never);
     await svc.reapOrphanChatAttachments();
@@ -648,7 +737,7 @@ describe('chat reaper bounds (P2-484, run #277)', () => {
       select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
     };
     const svc = new MediaService(db as never, {
-      listChatObjects: jest.fn().mockResolvedValue([]),
+      listChatObjectsChecked: jest.fn().mockResolvedValue({ listed: true, objects: [] }),
       deleteChatImage: jest.fn().mockResolvedValue(undefined),
     } as never);
     await svc.reapOrphanChatAttachments(); // offset(0) → full → offset field = LIMIT
@@ -675,8 +764,11 @@ describe('chat reaper bounds (P2-484, run #277)', () => {
     };
     const svc = new MediaService(db as never, {
       // Real shape: the prefix list returns only that prefix's objects.
-      listChatObjects: jest.fn((prefix: string) =>
-        Promise.resolve(objects.filter((o) => o.key.startsWith(prefix))),
+      listChatObjectsChecked: jest.fn((prefix: string) =>
+        Promise.resolve({
+          listed: true,
+          objects: objects.filter((o) => o.key.startsWith(prefix)),
+        }),
       ),
       deleteChatImage: jest.fn().mockResolvedValue(undefined),
     } as never);
@@ -713,8 +805,11 @@ describe('chat reaper bounds (P2-484, run #277)', () => {
       select: jest.fn().mockReturnValue({ from: jest.fn().mockReturnValue({ where }) }),
     };
     const svc = new MediaService(db as never, {
-      listChatObjects: jest.fn((prefix: string) =>
-        Promise.resolve(objects.filter((o) => o.key.startsWith(prefix))),
+      listChatObjectsChecked: jest.fn((prefix: string) =>
+        Promise.resolve({
+          listed: true,
+          objects: objects.filter((o) => o.key.startsWith(prefix)),
+        }),
       ),
       deleteChatImage: jest.fn().mockResolvedValue(undefined),
     } as never);

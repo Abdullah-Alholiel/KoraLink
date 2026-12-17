@@ -113,6 +113,22 @@ export class StorageUploadRejectedError extends Error {
   }
 }
 
+/**
+ * Run #279 (Reviewer A): a prefix listing that can PROVE it saw every page
+ * (listed=true) vs one that could not (listed=false — transport throw, a
+ * non-OK page, or storage env unconfigured). The legacy `list*Objects`
+ * methods keep their fail-open shape for the upload-cap/serve paths; the
+ * orphan reapers consume the `*Checked` wrappers so a persistent storage
+ * outage raises the tick-level signal instead of silently skipping forever
+ * (the run-#276 "prefix list(s) failed" Sentry signal was DEAD code: the
+ * old lister swallowed every error into `[]`, so `listed:false` could
+ * never fire).
+ */
+export type StorageListing = {
+  listed: boolean;
+  objects: Array<{ key: string; uploadId: string; lastModified: Date | null }>;
+};
+
 /** Magic-byte sniffing — never trust the client-declared Content-Type. */
 function sniffMime(buf: Buffer): string | null {
   if (buf.length < 12) return null;
@@ -229,7 +245,9 @@ export class StorageService {
   async putVenueImage(venueId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.venuesConfigured) throw new StorageNotConfiguredError('venues');
     void declaredMime; // never trusted — magic bytes only (same rule as avatars)
-    if (!buf.length) throw new Error('empty body');
+    // Run #279 (Reviewer A): client-input conditions are typed rejections
+    // (P2-485 pattern) — bare Error escaped as a 500 on a client mistake.
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_UPLOAD_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_UPLOAD_BYTES} byte cap)`);
     // Magic bytes ONLY (PR-Agent r1 run #170): a client-declared Content-Type
@@ -337,7 +355,9 @@ export class StorageService {
   async putAvatar(userId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.avatarConfigured) throw new StorageNotConfiguredError('avatars');
     void declaredMime; // never trusted — magic bytes only (same rule as venues)
-    if (!buf.length) throw new Error('empty body');
+    // Run #279 (Reviewer A): typed rejection (P2-485 pattern) — bare Error
+    // escaped as a 500 on a client mistake.
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_AVATAR_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_AVATAR_BYTES} byte cap)`);
     const mime = sniffMime(buf);
@@ -455,8 +475,11 @@ export class StorageService {
   async putDisputeAttachment(disputeId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.venuesConfigured) throw new StorageNotConfiguredError('disputes');
     void declaredMime; // never trusted — magic bytes only
-    if (!UUID_RE.test(disputeId)) throw new Error('invalid dispute id');
-    if (!buf.length) throw new Error('empty body');
+    // Run #279 (Reviewer A): client-input conditions are typed rejections
+    // (P2-485 pattern) — bare Error escaped as a 500 on a client mistake.
+    if (!UUID_RE.test(disputeId))
+      throw new StorageUploadRejectedError('bad-request-input', 'invalid dispute id');
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_DISPUTE_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_DISPUTE_BYTES} byte cap)`);
     const mime = sniffMime(buf);
@@ -510,13 +533,31 @@ export class StorageService {
    * equivalent SigV4 output (the verb enters the canonical request only).
    * P2-428, run #247.
    */
-  async listDisputeObjects(
+  /**
+   * Shared prefix lister (run #279 refactor of the P2-428/P2-479 listers).
+   *
+   * The raw S3 LIST verb is NOT in sigv4Request's method union, so the list
+   * call reuses the signing core with 'GET' + a pre-encoded canonical query —
+   * equivalent SigV4 output (the verb enters the canonical request only).
+   * P2-428, run #247.
+   *
+   * Returns `{ listed, objects }` (run #279, Reviewer A): `listed` is FALSE
+   * when storage env is unconfigured, the transport throws, or ANY page
+   * answers non-OK — the pre-refactor code silently `break`-ed to partial
+   * rows on `!res.ok`, which the reapers cannot distinguish from a clean
+   * empty bucket. Callers that need the proof use the `*Checked` wrappers;
+   * the legacy `list*Objects` methods keep the fail-open contract (docstring
+   * below) for the upload-cap and serve paths.
+   */
+  private async listObjectsRaw(
     prefix: string,
-  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
-    if (!this.venuesConfigured) return [];
-    if (!prefix.startsWith('disputes/')) return [];
+    kind: 'disputes' | 'chat',
+  ): Promise<StorageListing> {
+    if (!this.venuesConfigured) return { listed: false, objects: [] };
+    if (!prefix.startsWith(`${kind}/`)) return { listed: false, objects: [] };
     const out: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
     let token: string | null = null;
+    let listed = true;
     try {
       do {
         // SigV4 REQUIRES canonical query params sorted by encoded key name —
@@ -534,7 +575,12 @@ export class StorageService {
           {},
           listQ,
         );
-        if (!res.ok) break;
+        if (!res.ok) {
+          // Run #279: a non-OK page is a listing failure, not a short read —
+          // the old `break` handed the reaper a silently truncated list.
+          listed = false;
+          break;
+        }
         const xml = await res.text();
         // Parse per-<Contents> block — the page holds one LastModified PER key.
         for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
@@ -548,12 +594,59 @@ export class StorageService {
           out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
         }
         token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
-        if (out.length > 10_000) break; // paranoid loop guard
+        if (out.length > 10_000) {
+          // Run #279 (PR-Agent r1 M3): a guard-truncated list is NOT proved
+          // complete — Checked callers must see listed:false (LEG B candidate
+          // enumeration may under-select, but it must never claim a full read).
+          listed = false;
+          break; // paranoid loop guard
+        }
       } while (token);
     } catch {
-      return []; // fail-open (see docstring)
+      listed = false; // transport failure — NOT a clean empty listing
     }
-    return out;
+    return { listed, objects: listed ? out : [] };
+  }
+
+  /**
+   * Fail-open dispute listing for the UPLOAD cap path (P2-428): a storage
+   * list hiccup can never block an upload (the DB-level unique index and
+   * the attach-path cap stay the correctness owners). The orphan reaper
+   * must NOT use this — it takes `listDisputeObjectsChecked`.
+   */
+  async listDisputeObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    return (await this.listObjectsRaw(prefix, 'disputes')).objects;
+  }
+
+  /**
+   * Checked variant (run #279): reports whether the listing PROVED
+   * complete. The orphan dispute reaper skips a prefix when
+   * `listed:false` — deleting from a partially-read bucket would be a
+   * silent data loss, and skipping-with-signal beats silent-skipping.
+   */
+  async listDisputeObjectsChecked(prefix: string): Promise<StorageListing> {
+    return this.listObjectsRaw(prefix, 'disputes');
+  }
+
+  /**
+   * Fail-open chat listing for the upload-cap counter and serve paths
+   * (P1-3): the same contract as `listDisputeObjects`. The orphan chat
+   * reaper must NOT use this — it takes `listChatObjectsChecked`.
+   */
+  async listChatObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    return (await this.listObjectsRaw(prefix, 'chat')).objects;
+  }
+
+  /**
+   * Checked variant (run #279): same shape/contract as
+   * `listDisputeObjectsChecked` for the chat orphan reaper.
+   */
+  async listChatObjectsChecked(prefix: string): Promise<StorageListing> {
+    return this.listObjectsRaw(prefix, 'chat');
   }
 
   /** Stored-object upload ids for one dispute (the upload cap's counter). */
@@ -669,53 +762,6 @@ export class StorageService {
       throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
     }
     return { path: `/media/${key}`, bytes: buf.length, mime };
-  }
-
-  /**
-   * List stored objects under a `chat/...` key prefix
-   * (`chat/<matchId>/<sha256>.<ext>`). Same SigV4 LIST shape as
-   * listDisputeObjects (sorted canonical query; fail-open → [] so a list
-   * hiccup can never block an upload — the DB-level unique index and the
-   * chat-closed guard remain the correctness owners).
-   */
-  async listChatObjects(
-    prefix: string,
-  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
-    if (!this.venuesConfigured) return [];
-    if (!prefix.startsWith('chat/')) return [];
-    const out: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
-    let token: string | null = null;
-    try {
-      do {
-        const listQ = token
-          ? `continuation-token=${encodeURIComponent(token)}&list-type=2&prefix=${encodeURIComponent(prefix)}`
-          : `list-type=2&prefix=${encodeURIComponent(prefix)}`;
-        const res = await this.sigv4Request(
-          'GET' as const,
-          `/${this.bucket}?${listQ}`,
-          null,
-          {},
-          listQ,
-        );
-        if (!res.ok) break;
-        const xml = await res.text();
-        for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
-          const block = c[1];
-          const key = /<Key>([^<]+)<\/Key>/.exec(block)?.[1];
-          if (!key || !key.startsWith(prefix)) continue;
-          const base = key.slice(prefix.length);
-          const dot = base.lastIndexOf('.');
-          const uploadId = dot > 0 ? base.slice(0, dot) : base;
-          const lm = /<LastModified>([^<]+)<\/LastModified>/.exec(block)?.[1] ?? null;
-          out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
-        }
-        token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
-        if (out.length > 10_000) break; // paranoid loop guard
-      } while (token);
-    } catch {
-      return []; // fail-open (see docstring)
-    }
-    return out;
   }
 
   /** Stored-object upload ids for one match (the upload cap's counter). */
