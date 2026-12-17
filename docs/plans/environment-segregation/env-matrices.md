@@ -42,7 +42,7 @@ Current truth (release/v4 live since 2026-12-16; re-verified by t_87370e45 on 20
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | set (push live server-side; phone subscribe test still open, NEW-8) | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` set as a **Build Variable** (baked at build; release-verify §7 chunk-grep passes with the key prefix) | — |
 | `NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR` | — | `true` (baked) | `true` (baked) |
 | Turnstile | real Cloudflare production keys (dummy-secret boot-guard applies; real sitekey served by `/health`) | — | — |
-| `GIT_SHA` | — | **hand-set Build Variable** = the main commit — Coolify does NOT pass it by itself: set it BEFORE each PWA/admin deploy until card t_c5024f74 automates it (CI Release-Verify greps `public/build-id.txt` against the SHA) | **hand-set Build Variable** = the main commit (same caveat) |
+| `GIT_SHA` | — | **no hand-set variable needed after the t_c5024f74 PR's Dockerfiles deploy** — `GIT_SHA` falls back to Coolify's `SOURCE_COMMIT` (prereq, ONE-TIME per app: Advanced → Build → "Source commit availability" = **Available during build**; then delete the hand-set variables). Until those images deploy, keep setting it per release (CI Release-Verify greps `public/build-id.txt` against the SHA) | same as PWA (no hand-set variable after the t_c5024f74 images deploy) |
 
 **Legacy platform matrix (Render + Vercel + Neon) below — kept as the documented fallback until A8 retirement. Render/Vercel skip `main` and are NOT production; their rows are historical:**
 

@@ -67,11 +67,15 @@ Done after every release so far (#178, #276, #317, #332 → `32900c84`, #341 →
 
 Deploy the three Coolify apps (`koralink-api`, `koralink-pwa`, `koralink-admin`) from
 the new tag — Claude's session or the owner in the Coolify panel. Takes ~3–5 min per
-app. **BEFORE deploying the PWA and admin apps, set their `GIT_SHA` Build Variable to
-the released main commit** — Coolify does not pass it by itself (it is hand-set today;
-card t_c5024f74 automates this later). Skipping it makes the CI Release-Verify
-build-id check red on SHA mismatch even though the deploy is fine. The
-`release-verify` workflow on main sleeps 120 s before probing and has a
+app. **No `GIT_SHA` Build Variable needed anymore (t_c5024f74 PR, 2026-12-17): once
+the Dockerfiles from that PR are deployed, the PWA/admin images fall back to
+`SOURCE_COMMIT` — set each app's "Source commit availability" to "Available during
+build" ONCE in Coolify (Advanced → Build) and delete the hand-set `GIT_SHA` build
+variables. Until that PR's images are actually deployed, keep setting `GIT_SHA`.**
+The `release-verify` workflow on main now waits for the full sequential deploy
+window before giving up: 300 s grace sleep + SHA/build-id polls spaced 60 s apart
+(t_c5024f74), and it can be re-started from the Actions UI (Run workflow) if a
+deploy lands after the run finished. It still has a
 retry budget on SHA mismatch (per run #217), so a deploy landing a few minutes late is
 still verified; if it goes red, re-run the workflow after the apps come up
 (workflow → release-verify → Re-run).

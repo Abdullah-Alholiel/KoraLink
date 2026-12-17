@@ -279,6 +279,32 @@ case "$code" in
   *) say "FAIL prod admin got $code (expected final 200 after redirects) — ${PROD_ADMIN}"; FAIL=1 ;;
 esac
 
+# 7. SERVED-CHUNK reachability (t_c5024f74, 2026-12-17): the 2026-12-16
+# staging outage class — an old process serving /login HTML whose chunk URLs
+# point at files a newer in-tree build deleted (HTTP 400 on the JS) — kept
+# every probe above green for ~35h because none fetched the client chunks.
+# Cheap fix: sample 8 chunk URLs per surface (CHUNKCHECK_MAX_CHUNKS) and fail
+# if any answer non-200. Staging-only (the prod sslip surfaces are checked in
+# §6 with their own page probes; prod builds run in Coolify containers whose
+# files cannot be wiped by an in-tree build).
+# DEFERRED while a factory run is mid-build (PR-Agent r3 IMPORTANT, #394):
+# during an in-tree build the served chunks are wiped-then-restored within
+# minutes, so probing INSIDE that window would false-alarm on a page that
+# self-heals at postbuild. A lock fresher than 20 min = a run is likely
+# between build-start and its restart; skip and say so. A stale lock (or
+# none) = full check as usual — the between-runs window is exactly what this
+# net exists for. ABSOLUTE path: this unit runs with the systemd default
+# WorkingDirectory ($HOME), not the repo root.
+LOCK_FRESH_S=1200
+LOCK_FILE=/home/ubuntu/projects/koralink/kanban/LOCK.json
+if [ -f "$LOCK_FILE" ] \
+   && [ "$(( $(date +%s) - $(stat -c%Y "$LOCK_FILE" 2>/dev/null || echo 0) ))" -lt "$LOCK_FRESH_S" ]; then
+  say "OK served-chunk check deferred (factory run mid-build — kanban/LOCK.json fresher than 20 min)"
+else
+  CHUNKCHECK_MAX_CHUNKS=8 bash "$(dirname "$0")/check-served-chunks.sh" \
+    || { say "FAIL served-chunk check: a staging login page references chunk files that answer non-200 (restart the stale service or redeploy)"; FAIL=1; }
+fi
+
 if [ "$FAIL" -eq 1 ]; then
   say "=== WATCHDOG: FAILURES DETECTED ==="
   exit 1

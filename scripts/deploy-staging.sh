@@ -73,6 +73,7 @@ say "STEP 4: migrate DB (before any restart — P0-10/P2-51 rule)"
 # MIGRATE_DATABASE_URL (Neon runbook, CI drills) must NEVER redirect a
 # staging deploy. Staging migrates the .env database, unconditionally.
 unset MIGRATE_DATABASE_URL
+unset RV_PROBE_RETRIES RV_PROBE_RETRY_WAIT
 if ! node scripts/migrate-vps.mjs; then
   die "migration step failed" 5
 fi
@@ -109,6 +110,13 @@ probe "H5 dev-login (staging only)" \
   bash -c "curl -sf --max-time 10 -X POST https://$TS_NET:8443/api/v1/auth/dev-login -H 'Content-Type: application/json' -d '{\"phone\":\"+966500000001\"}' | grep -q token" || FAIL=1
 probe "H6 docker postgres" \
   bash -c "docker exec koralink-postgres pg_isready -U koralink -d koralink 2>&1 | grep -q 'accepting connections'" || FAIL=1
+
+# H8 (t_c5024f74, 2026-12-17): the served login pages must reference chunk
+# files that ACTUALLY answer 200. Catches the run-2025-12-16 outage class —
+# an old process serving HTML that points at chunk files the new build
+# deleted — which H1-H6 all miss (they never fetch the client JS).
+probe "H8 served chunks (admin+pwa)" \
+  bash scripts/check-served-chunks.sh || FAIL=1
 
 if [ "$FAIL" -ne 0 ]; then
   die "health matrix has failures (see [FAIL] lines above)" 1

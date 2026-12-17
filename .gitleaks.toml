@@ -1,0 +1,29 @@
+# KoraLink gitleaks config — extends the DEFAULT gitleaks rule set; this file
+# exists ONLY to silence verified false positives, as narrowly as gitleaks
+# supports (t_c5024f74, owner release-hygiene brief 2026-12-17).
+#
+# Discovered automatically by `gitleaks detect` (and therefore by the
+# Security Gates workflow's gitleaks-action, which passes no --config) —
+# no workflow change needed. Schema: [[allowlists]] global table with
+# targetRules (v8.x, config/config.go viperGlobalAllowlist — verified in the
+# gitleaks source tree).
+title = "koralink gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+# docs/plans/run259-fonts/00-retro.md line 30 lists OpenType layout FEATURE
+# TAGS — init/medi/fina/rlig/ccmp/liga — kept while subsetting the self-hosted
+# fonts (D-20261207-02, run #259; Arabic joining verified). gitleaks'
+# generic-api-key rule reads the slash-delimited token as a credential; it is
+# a font shaping table list, not a secret. PR scans never flagged it; the
+# squash-to-main scan did, so every promote would stay red without this.
+# Narrowest form: rule-targeted, exact file, exact line — condition="AND"
+# requires ALL three to match (config.go parseAllowlist), so nothing else in
+# that file or any other file is exempted.
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)docs/plans/run259-fonts/00-retro\.md$''']
+regexes = ['''init/medi/fina/rlig/ccmp/liga''']
+regexTarget = "line"
+condition = "AND"
