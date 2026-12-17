@@ -136,11 +136,15 @@ export class CacheShutdownHook implements OnApplicationShutdown {
         if (kind === 'redis') {
           const password = config.get('REDIS_PASSWORD', '');
           const store = await redisStore({
-            // Discrete socket + password fields (NOT a redis:// URL): the
-            // coolify-redis password is base64-ish ('+'/'=' chars) and the
-            // URL parser mangles it → WRONGPASS even when encodeURIComponent
-            // is applied. Verified live 2026-12-02 (redis-auth-matrix.mjs):
-            // URL forms fail, socket+password gives PONG.
+            // Discrete socket + password fields (NOT a redis:// URL): a
+            // base64-ish ('+'/'=' chars) redis password gets mangled by the
+            // URL parser → WRONGPASS even when encodeURIComponent is
+            // applied. Verified live 2026-12-02 (redis-auth-matrix.mjs):
+            // URL forms fail, socket+password gives PONG. True for every
+            // redis backend (staging `koralink-staging-redis`, prod
+            // `koralink-prod-redis`) — the old borrowing of Coolify's
+            // platform redis is gone since 2026-12-17 (t_87370e45): no
+            // coolify* container is ever an app dependency.
             socket: {
               host: config.get('REDIS_HOST', 'localhost'),
               port: config.get<number>('REDIS_PORT', 6379),
