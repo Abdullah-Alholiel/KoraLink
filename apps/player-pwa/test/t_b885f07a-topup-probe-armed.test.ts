@@ -110,16 +110,38 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
   it('the deploy gate keeps H7 ADVISORY (a red H7 must not fail a deploy)', () => {
     const deploy = readFileSync(resolve(REPO, 'scripts/deploy-staging.sh'), 'utf8');
     expect(deploy).toContain('node scripts/verify-topup-form.mjs');
-    // The probe's exit code must be handled by an if/else, NOT by `die`:
+    // The probe's exit code must be captured and branched on — NOT `die`:
     // a red H7 prints [FAIL] … for the run report to escalate, and the
     // deploy still completes.
-    const h7Start = deploy.lastIndexOf('if node scripts/verify-topup-form.mjs', deploy.indexOf('node scripts/verify-topup-form.mjs'));
+    const h7Start = deploy.indexOf('H7_EXIT=0');
     expect(h7Start).toBeGreaterThan(-1);
     const h7Block = deploy.slice(h7Start);
-    expect(h7Block).toContain('if node scripts/verify-topup-form.mjs; then');
+    expect(h7Block).toContain('node scripts/verify-topup-form.mjs || H7_EXIT=$?');
     expect(h7Block).toContain('[FAIL] H7 top-up card form real-browser check');
     // No `die` inside the H7 block — an advisory check must never abort.
-    expect(h7Block.slice(0, 500)).not.toContain('die ');
+    expect(h7Block.slice(0, 600)).not.toContain('die ');
+  });
+
+  it('the H7 block survives `set -e` and tells exit 2 from exit 1', () => {
+    // `set -euo pipefail` is active in deploy-staging.sh: a bare probe call
+    // that returns 1 would ABORT the deploy, which would break the whole
+    // advisory contract. The call must be guarded.
+    const deploy = readFileSync(resolve(REPO, 'scripts/deploy-staging.sh'), 'utf8');
+    expect(deploy).toContain('node scripts/verify-topup-form.mjs || H7_EXIT=$?');
+    // exit 2 = the probe could not RUN (dev-login throttled, no Chromium) —
+    // an environment problem, never "the payment form is broken for real users".
+    expect(deploy).toContain('[SKIP] H7 top-up card form real-browser check could not run');
+    // exit 1 = the form really is broken → escalate.
+    expect(deploy).toContain('[FAIL] H7 top-up card form real-browser check');
+  });
+
+  it('the probe treats a throttled dev-login as an ENVIRONMENT error (exit 2)', () => {
+    // Consecutive probe runs trip the per-IP dev-login limit; an unhandled
+    // 429 killed the run with a stack trace and no verdict.
+    expect(PROBE).toContain('res.status === 429');
+    expect(PROBE).toContain('[env-error]');
+    // ...and it must be reported as an environment error, not as a form failure.
+    expect(PROBE).toContain('process.exit(2)');
   });
 
   it('the z-ladder still puts the banner ABOVE the bottom sheet (consent stays reachable)', () => {

@@ -98,16 +98,37 @@ mkdirSync(OUT_DIR, { recursive: true });
 
 const SEED_PHONE = '+966500000001';
 
-async function devLogin() {
-  const res = await fetch(`${API}/auth/dev-login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone: SEED_PHONE, surface: 'player' }),
-  });
-  if (!res.ok) throw new Error(`dev-login failed: HTTP ${res.status} (staging only)`);
-  const { token } = await res.json();
-  if (!token) throw new Error('dev-login returned no token');
-  return token;
+/**
+ * dev-login, with a bounded backoff on the 429 rate limit.
+ *
+ * The staging API throttles dev-login per IP. The probe logs in ONCE per run,
+ * but consecutive runs (a deploy gate + a local re-run, or the negative-control
+ * matrix) can trip the limit — and an unhandled 429 threw out of the script,
+ * killing the run with a stack trace instead of a verdict. A rate-limited
+ * dev-login is an ENVIRONMENT problem, not a payment-form problem: the probe
+ * must not report it as a broken top-up form.
+ */
+async function devLogin({ attempts = 4, backoffMs = 5000 } = {}) {
+  for (let i = 1; i <= attempts; i++) {
+    const res = await fetch(`${API}/auth/dev-login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: SEED_PHONE, surface: 'player' }),
+    });
+    if (res.ok) {
+      const { token } = await res.json();
+      if (!token) throw new Error('dev-login returned no token');
+      return token;
+    }
+    if (res.status === 429 && i < attempts) {
+      console.error(`[retry] dev-login rate-limited (429) — attempt ${i}/${attempts}, waiting ${backoffMs}ms`);
+      await new Promise((r) => setTimeout(r, backoffMs));
+      backoffMs *= 2;
+      continue;
+    }
+    throw new Error(`dev-login failed: HTTP ${res.status} (staging only)`);
+  }
+  throw new Error('dev-login failed: exhausted retries');
 }
 
 /**
@@ -388,7 +409,18 @@ async function checkLocale(browser, locale, token) {
   };
 }
 
-const token = await devLogin();
+// A dev-login / browser-launch failure is an ENVIRONMENT problem (exit 2), not
+// a payment-form failure (exit 1). The deploy gate treats them differently:
+// a red H7 says "the payment form is broken for real users", which must never
+// be printed for a rate limit or a missing Chromium.
+let token;
+try {
+  token = await devLogin();
+} catch (e) {
+  console.error(`[env-error] ${String(e?.message || e)}`);
+  process.exit(2);
+}
+
 const browser = await chromium.launch({
   executablePath: EXECUTABLE,
   args: ['--no-sandbox', '--ignore-certificate-errors'],
