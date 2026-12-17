@@ -45,7 +45,8 @@
     objects when listed=false — skip, never delete from a partial list).
 - Same for `listDisputeObjectsChecked`.
 - putVenueImage: empty body → StorageUploadRejectedError('bad-request-input', …) (was Error).
-- putAvatar: same. putDisputeAttachment: invalid id → ('invalid-id', …); empty body →
-  ('bad-request-input', …). HTTP mapping already exists (P2-480/P2-485 pipeline).
+- putAvatar: same. putDisputeAttachment: invalid id AND empty body → ('bad-request-input', …)
+  (matches the P2-485 vocabulary exactly — 'invalid-id' would add a union member for zero
+  consumer benefit; the 400 mapping branches on bad-request-input across all four surfaces).
 - Checklist: [✓] no mutation endpoints touched [✓] legacy return shapes unchanged
   [✓] typed errors reuse existing class+codes [✓] no i18n keys needed.
