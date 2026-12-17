@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Download, Share, X } from 'lucide-react';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
 import { trackEvent } from '@/providers/ObservabilityProvider';
+import { isLegalPagePathname } from '@/lib/public-routes';
 import Portal from '@/components/layout/Portal';
 
 /**
@@ -12,16 +14,25 @@ import Portal from '@/components/layout/Portal';
  * iOS Safari gets share-sheet instructions (no beforeinstallprompt on iOS).
  * Hidden when standalone, when not installable, or within the 7-day dismiss
  * cooldown. Rendered at the layout level; self-managing.
+ *
+ * t_8040555a: NEVER on the legal/contact pages — those exist to be READ
+ * (the login screen's consent links), and the fixed bottom card overlaps the
+ * text there (fresh-visitor browser proof at 390x844). Both the show timer
+ * and the render are gated: the banner stays layout-mounted across client
+ * navigations, so a banner shown on an app page must also hide when the
+ * user opens a legal page, and returns when they come back.
  */
 export default function InstallPrompt() {
     const t = useTranslations('pwa.install');
+    const pathname = usePathname();
+    const onLegalPage = isLegalPagePathname(pathname);
     const { canInstall, isIos, shouldShowBanner, promptInstall, dismiss } = usePwaInstall();
     const [visible, setVisible] = useState(false);
 
     // Delay first appearance until the user has settled (2s) — never nag on
     // first paint.
     useEffect(() => {
-        if (!shouldShowBanner) return;
+        if (!shouldShowBanner || onLegalPage) return;
         const timer = setTimeout(() => {
             setVisible(true);
             trackEvent('pwa_install_banner_shown', {
@@ -29,9 +40,9 @@ export default function InstallPrompt() {
             });
         }, 2000);
         return () => clearTimeout(timer);
-    }, [shouldShowBanner, canInstall]);
+    }, [shouldShowBanner, canInstall, onLegalPage]);
 
-    if (!visible) return null;
+    if (!visible || onLegalPage) return null;
 
     const handleInstall = async () => {
         if (canInstall) {

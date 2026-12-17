@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, waitFor, cleanup, screen } from '@testing-library/react';
+import { render, waitFor, cleanup, screen, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,6 +12,7 @@ import PrivacyPage from '@/app/[locale]/privacy/page';
 import ContactPage from '@/app/[locale]/contact/page';
 import AuthBootstrap from '@/components/auth/AuthBootstrap';
 import InstallLandingGuard from '@/components/pwa/InstallLandingGuard';
+import InstallPrompt from '@/components/pwa/InstallPrompt';
 
 // t_8040555a: a signed-out visitor must be able to READ /terms, /privacy and
 // /contact (the login screen's consent links). These suites mount the REAL
@@ -266,6 +267,63 @@ describe('InstallLandingGuard: overlay exempt on legal pages only (t_8040555a)',
   });
 });
 
+describe('InstallPrompt banner: never on legal pages (t_8040555a)', () => {
+  function fireBIP() {
+    const event = new Event('beforeinstallprompt');
+    Object.assign(event, { prompt: vi.fn().mockResolvedValue(undefined), userChoice: Promise.resolve({ outcome: 'accepted' }) });
+    window.dispatchEvent(event);
+  }
+
+  function renderBanner(pathname: string) {
+    seedLocation(pathname);
+    return render(
+      <NextIntlClientProvider messages={enMessages} locale="en">
+        <InstallPrompt />
+      </NextIntlClientProvider>,
+    );
+  }
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('legal page: banner NEVER appears even when the browser offers install', async () => {
+    vi.useFakeTimers();
+    renderBanner('/en/terms');
+    fireBIP(); // AFTER mount — the hook's listener is attached post-render
+
+    // Step 1: flush the BIP state updates + effect re-runs (schedules the
+    // 2s show-timer); Step 2: move the clock past it.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+
+    // Well past the show-timer: an installable, non-standalone, undismissed
+    // visitor — the banner would be visible on any app page. Not here.
+    expect(screen.queryByRole('dialog', { name: enMessages.pwa.install.title })).not.toBeInTheDocument();
+  });
+
+  it('control app page: banner appears after the 2s settle delay (unchanged)', async () => {
+    vi.useFakeTimers();
+    renderBanner('/en/feed');
+    fireBIP(); // AFTER mount, matching usePwaInstall.test.tsx's canonical order
+
+    expect(screen.queryByRole('dialog', { name: enMessages.pwa.install.title })).not.toBeInTheDocument();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000);
+    });
+    expect(screen.getByRole('dialog', { name: enMessages.pwa.install.title })).toBeInTheDocument();
+  });
+});
+
 describe('structure pins: the seams consume the shared public list', () => {
   const ROOT = resolve(__dirname, '../..');
   const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8');
@@ -287,6 +345,13 @@ describe('structure pins: the seams consume the shared public list', () => {
     const src = read('src/components/pwa/InstallLandingGuard.tsx');
     expect(src).toContain('isLegalPagePathname(pathname)');
     expect(src).not.toContain('isPublicPagePathname');
+  });
+
+  it('InstallPrompt banner is gated off legal pages (show timer AND render)', () => {
+    const src = read('src/components/pwa/InstallPrompt.tsx');
+    expect(src).toContain('isLegalPagePathname(pathname)');
+    expect(src).toContain('if (!shouldShowBanner || onLegalPage) return;');
+    expect(src).toContain('if (!visible || onLegalPage) return null;');
   });
 
   it('the login screen still links the (now readable) consent pages', () => {
