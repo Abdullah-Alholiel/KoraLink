@@ -15,6 +15,7 @@ import { selectUser, useAppStore } from '@/store/useAppStore';
 import { useNow } from '@/hooks/useNow';
 import { uuid } from '@/lib/uuid';
 import { resolveDateLocale } from '@/lib/format';
+import { avatarUrl } from '@/lib/media-url';
 import type { RosterPlayer } from '@/types';
 
 // ── Date grouping (same style as ChatSheet) ────────────
@@ -165,10 +166,11 @@ export default function ConversationPage({
             aria-label={t('matchDetail.playerProfile')}
           >
             <span className="w-9 h-9 rounded-full bg-brand-green/10 flex items-center justify-center flex-shrink-0 overflow-hidden">
-              {conversation?.otherParticipant.avatarUrl ? (
+              {conversation?.otherParticipant.avatarUrl &&
+              avatarUrl(conversation.otherParticipant.avatarUrl) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={conversation.otherParticipant.avatarUrl}
+                  src={avatarUrl(conversation.otherParticipant.avatarUrl) as string}
                   alt={otherName}
                   className="w-full h-full object-cover"
                 />
@@ -273,10 +275,10 @@ export default function ConversationPage({
                           aria-hidden="true"
                           className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-brand-green/20 transition-transform group-active:scale-95"
                         >
-                          {m.sender.avatarUrl ? (
+                          {m.sender.avatarUrl && avatarUrl(m.sender.avatarUrl) ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
-                              src={m.sender.avatarUrl}
+                              src={avatarUrl(m.sender.avatarUrl) as string}
                               alt={m.sender.fullName ?? 'Player'}
                               className="w-full h-full object-cover"
                             />

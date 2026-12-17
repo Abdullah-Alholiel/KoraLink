@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Camera } from 'lucide-react';
 import { fetcher, clearAuthToken } from '@/lib/fetcher';
+import { avatarUrl as buildAvatarUrl } from '@/lib/media-url';
 import { useAppStore, selectUser } from '@/store/useAppStore';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -39,6 +40,9 @@ export default function AvatarUpload({
     const queryClient = useQueryClient();
 
     const avatarInitial = fullName.charAt(0).toUpperCase();
+    // t_a473d50a: the prop/store hold a MANAGED path (/media/avatars/…) —
+    // render through the full API URL builder (null on foreign → initials).
+    const avatarSrc = buildAvatarUrl(avatarUrl ?? null);
 
     const pickFile = () => inputRef.current?.click();
 
@@ -111,7 +115,7 @@ export default function AvatarUpload({
 
     return (
         <div className="relative flex-shrink-0" style={{ width: size, height: size }}>
-            {avatarUrl ? (
+            {avatarSrc ? (
                 <div
                     className="h-full w-full overflow-hidden rounded-full border-2 border-white/40"
                     style={{ height: size, width: size }}
@@ -121,7 +125,7 @@ export default function AvatarUpload({
                         paths are sha256-keyed IMMUTABLE objects (a new photo is a
                         new path), so a re-render must re-use the same URL; the
                         render-path clock also diverged SSR vs hydration. */}
-                    <img src={avatarUrl} alt={fullName} className="h-full w-full object-cover" />
+                    <img src={avatarSrc} alt={fullName} className="h-full w-full object-cover" />
                 </div>
             ) : (
                 <div

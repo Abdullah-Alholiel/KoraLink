@@ -11,6 +11,7 @@ import { formatTimeLeft, type AppLocale } from '@/lib/format';
 import { trackEvent, addBreadcrumb } from '@/providers/ObservabilityProvider';
 import PomVotingSheet from './PomVotingSheet';
 import PomResultsSheet from './PomResultsSheet';
+import { avatarUrl } from '@/lib/media-url';
 
 /**
  * Ticking, hydration-safe wall clock (run #80, P2-101). `null` during SSR AND
@@ -192,11 +193,11 @@ export default function PostMatchSection({ matchId, currentUserId, format = '7v7
               <ChevronRight className="w-4 h-4 text-gray-300 ms-auto" strokeWidth={2} />
             </div>
             <div className="flex items-center gap-3">
-              {pom.winner.avatarUrl ? (
+              {pom.winner.avatarUrl && avatarUrl(pom.winner.avatarUrl) ? (
                 <div className="w-14 h-14 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={pom.winner.avatarUrl}
+                    src={avatarUrl(pom.winner.avatarUrl) as string}
                     alt={pom.winner.fullName}
                     className="w-full h-full object-cover"
                   />

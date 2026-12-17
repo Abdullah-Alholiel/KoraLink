@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { X, Trophy, Crown } from 'lucide-react';
 import type { PomResultRow } from '@/hooks/usePom';
 import BottomSheet from '@/components/layout/BottomSheet';
+import { avatarUrl } from '@/lib/media-url';
 
 interface PomResultsSheetProps {
   open: boolean;
@@ -79,11 +80,11 @@ export default function PomResultsSheet({
                   <div className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-500 flex-shrink-0">
                     {idx + 2}
                   </div>
-                  {r.avatarUrl ? (
+                  {r.avatarUrl && avatarUrl(r.avatarUrl) ? (
                     <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden flex-shrink-0">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={r.avatarUrl}
+                        src={avatarUrl(r.avatarUrl) as string}
                         alt={r.fullName}
                         className="w-full h-full object-cover"
                       />

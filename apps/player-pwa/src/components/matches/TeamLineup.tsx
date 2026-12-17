@@ -3,6 +3,7 @@
 import { Users, Crown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { RosterPlayer } from '@/types';
+import { avatarUrl } from '@/lib/media-url';
 
 interface TeamLineupProps {
     format: string;
@@ -115,6 +116,8 @@ function TeamHeader({ dark, count, perSide, label }: { dark: boolean; count: num
 
 /* ─── Player Slot (filled) ─── */
 function PlayerSlot({ player, dark, onClick }: { player: RosterPlayer; dark?: boolean; onClick?: (p: RosterPlayer) => void }) {
+    // t_a473d50a: managed avatar path → full API URL (null → initials fallback).
+    const avatarSrc = avatarUrl(player.avatarUrl);
     return (
         <button
             onClick={() => onClick?.(player)}
@@ -123,9 +126,9 @@ function PlayerSlot({ player, dark, onClick }: { player: RosterPlayer; dark?: bo
             <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold overflow-hidden flex-shrink-0 ${
                 dark ? 'bg-gray-700 text-gray-200' : 'bg-gray-200 text-gray-600'
             }`}>
-                {player.avatarUrl ? (
+                {avatarSrc ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={player.avatarUrl} alt={player.name} className="w-full h-full object-cover" />
+                    <img src={avatarSrc} alt={player.name} className="w-full h-full object-cover" />
                 ) : (
                     player.name.charAt(0).toUpperCase()
                 )}
