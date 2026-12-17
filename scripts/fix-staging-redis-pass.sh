@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# t_00531d86: sync REDIS_PASSWORD in apps/api/.env from coolify-redis' real
-# requirepass (read live from the container's Cmd). Values never printed.
+# t_87370e45 (2026-12-17): sync REDIS_PASSWORD in apps/api/.env from the
+# dedicated `koralink-staging-redis` container's requirepass (read live from
+# the container's Cmd). Supersedes the coolify-redis version — standing rule:
+# no `coolify*` container may ever be an app dependency or be queried by a
+# factory run. Values never printed.
 set -euo pipefail
 cd /home/ubuntu/projects/koralink/apps/api
-cp .env .env.bak-t00531d86-pass
+cp .env .env.bak-staging-redis-pass
 python3 - <<'PY'
 import json, re, subprocess
 
 inspect = subprocess.run(
-    ["docker", "inspect", "coolify-redis", "--format", "{{json .Config.Cmd}}"],
+    ["docker", "inspect", "koralink-staging-redis", "--format", "{{json .Config.Cmd}}"],
     capture_output=True, text=True, check=True,
 ).stdout
 cmd = json.loads(inspect)
@@ -29,3 +32,4 @@ print("REDIS_PASSWORD now set:", bool(check and check.group(1)))
 print("length:", len(check.group(1)) if check else 0)
 print("matches container:", check.group(1) == pw if check else False)
 PY
+echo "next: restart koralink-api and check the boot log for \"OTP store backed by 'redis' cache store.\""

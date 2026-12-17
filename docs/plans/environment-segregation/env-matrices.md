@@ -10,7 +10,7 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | Branch | `staging` | `staging` | `staging` |
 | `NODE_ENV` | `staging` | build-forced `production` by `next build` | build-forced `production` |
 | `PORT` | `3001` | `3000` | `3002` |
-| `DATABASE_URL` | VPS PG docker (`127.0.0.1:5432/koralink_dev`, value already in `.env`) | — | — |
+| `DATABASE_URL` | VPS PG docker `koralink-postgres` (`127.0.0.1:5432/koralink`, value in `.env`; the old `koralink_dev` name never existed on this box) | — | — |
 | `DEV_LOGIN_ENABLED` | `true` | — | — |
 | `PLAYER_URL` | `http://localhost:3000, http://100.93.99.24:3000, https://aa.tail2948f9.ts.net:9450, https://aa.tail2948f9.ts.net:10000` — **Vercel origins REMOVED** | — | — |
 | `ADMIN_URL` | `http://localhost:3002,http://100.93.99.24:3002,https://aa.tail2948f9.ts.net:9451` | — | — |
@@ -27,9 +27,24 @@ written here — only key names and non-secret values. `…` = existing secret, 
 | Staging admin fixture | DB row `813f7bd8-…` (seed admin `+96650000000**`) — `email=factory-admin@example.com` (reserved address; replaced the real gmail run-161 had seeded, 2026-12-02), role `Admin`, `email_verified_at` set | — | — |
 | `UNIFONIC_SENDER_ID` | empty until Abdullah provides | — | — |
 | `SSL_MODE`, `WS_REDIS_ADAPTER`, `REDIS_*`, `SENTRY_DSN` | unchanged current values | `NEXT_PUBLIC_SENTRY_DSN` unchanged | unchanged |
-| `CACHE_STORE` (t_00531d86) | **unset** (derives redis from `NODE_ENV=staging`) — redis = `coolify-redis` @ `10.0.2.8:6379` (REDIS_PASSWORD already set in `.env`); set `CACHE_STORE=memory` ONLY to deliberately downgrade | unset (dev defaults memory) | — |
+| `CACHE_STORE` (t_00531d86) | **unset** (derives redis from `NODE_ENV=staging`) — redis = dedicated container **`koralink-staging-redis`** (redis:7-alpine, `127.0.0.1:6380`, host-loopback bind only; REDIS_PASSWORD in `.env`; own container since 2026-12-17, NOT Coolify's redis — standing rule: no `coolify*` container may ever be an app dependency or be queried by a factory run). Set `CACHE_STORE=memory` ONLY to deliberately downgrade | unset (dev defaults memory) | — |
 
-## 🔴 PRODUCTION (Vercel ×2 + Render + Neon — branch `main`)
+## 🔴 PRODUCTION (Coolify on the VPS since 2026-11-16 — branch `main`, tag `release/v<N>`)
+
+Current truth (release/v4 live since 2026-12-16; re-verified by t_87370e45 on 2026-12-17):
+
+| Var | Coolify API (`koralink-api`) | Coolify PWA (`koralink-pwa`) | Coolify Admin (`koralink-admin`) |
+|---|---|---|---|
+| Branch / deploy | `main` @ tag `release/v4` = `f04392b3` — deploys are EXPLICIT (Coolify auto-deploy OFF; nothing deploys from a push) | same | same |
+| `DATABASE_URL` | VPS `koralink-prod-pg` (container `pueuhjtpfzarvotzbpqtude4`, Coolify network only) | — | — |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` / `CACHE_STORE` | dedicated **`koralink-prod-redis`** (valkey 9, uuid `muwqey9hefnddblj9wnsx4te`, private Coolify network, no host port), `CACHE_STORE=redis` — boot log `OTP store backed by 'redis' cache store.` Prod and staging each own a dedicated redis; `coolify-redis` is platform-internal only | — | — |
+| `DEV_LOGIN_ENABLED` | `false` (dev-login answers **403** — re-probed live 2026-12-17) | — | — |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | set (push live server-side; phone subscribe test still open, NEW-8) | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` set as a **Build Variable** (baked at build; release-verify §7 chunk-grep passes with the key prefix) | — |
+| `NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR` | — | `true` (baked) | `true` (baked) |
+| Turnstile | real Cloudflare production keys (dummy-secret boot-guard applies; real sitekey served by `/health`) | — | — |
+| `GIT_SHA` | — | **hand-set Build Variable** = the main commit — Coolify does NOT pass it by itself: set it BEFORE each PWA/admin deploy until card t_c5024f74 automates it (CI Release-Verify greps `public/build-id.txt` against the SHA) | **hand-set Build Variable** = the main commit (same caveat) |
+
+**Legacy platform matrix (Render + Vercel + Neon) below — kept as the documented fallback until A8 retirement. Render/Vercel skip `main` and are NOT production; their rows are historical:**
 
 | Var | Render API (`srv-dadabif10e5c73e207bg`) | Vercel PWA (`kora-link-player-pwa`) | Vercel Admin (`kora-link-admin`) |
 |---|---|---|---|
