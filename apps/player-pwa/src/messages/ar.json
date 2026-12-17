@@ -1360,7 +1360,9 @@
     "matchRescheduled": "قام {name} بإعادة جدولة مباراة أنت فيها",
     "payoutPaid": "تم إرسال مستحقات ملعبك",
     "broadcastSent": "إعلان من إدارة كورا لينك",
-    "broadcastSentVenue": "إعلان من {venue}"
+    "broadcastSentVenue": "إعلان من {venue}",
+    "offlineTitle": "لا يوجد اتصال بالإنترنت",
+    "offlineHint": "لا يوجد اتصال بالإنترنت — ستُحدَّث الإشعارات عند عودة الاتصال."
   },
   "attendance": {
     "title": "الحضور والغياب",
