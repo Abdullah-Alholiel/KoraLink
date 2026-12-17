@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # t_87370e45 (2026-12-17): sync REDIS_PASSWORD in apps/api/.env from the
 # dedicated `koralink-staging-redis` container's requirepass (read live from
-# the container's Cmd). Supersedes the coolify-redis version — standing rule:
-# no `coolify*` container may ever be an app dependency or be queried by a
-# factory run. Values never printed.
+# the container's Cmd). Staging must never depend on Coolify's platform
+# redis — standing rule: no `coolify*` container may ever be an app
+# dependency or be queried by a factory run. Values never printed.
 set -euo pipefail
 cd /home/ubuntu/projects/koralink/apps/api
 cp .env .env.bak-staging-redis-pass
