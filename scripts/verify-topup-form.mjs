@@ -201,9 +201,16 @@ async function checkLocale(browser, locale, token) {
     !!document.querySelector('[data-testid="consent-banner"]'));
   let bannerDismissedBy = 'seeded-key';
   if (bannerPresent) {
-    await page.getByTestId('consent-decline').click({ timeout: 8000 }).catch(() => {});
+    // The backstop must REPORT whether it actually worked: a swallowed click
+    // timeout would otherwise claim the banner was dismissed while it is
+    // still covering the sheet — degrading the diagnosis of exactly the
+    // overlay-defect class this probe exists to catch (PR-Agent r4 MINOR).
+    const dismissed = await page.getByTestId('consent-decline')
+      .click({ timeout: 8000 })
+      .then(() => true)
+      .catch(() => false);
     await page.waitForTimeout(600);
-    bannerDismissedBy = 'decline-backstop';
+    bannerDismissedBy = dismissed ? 'decline-backstop' : 'decline-backstop-FAILED';
   }
 
   const topupBtn = page.getByRole('button', { name: locale === 'ar' ? 'شحن' : 'Top Up' }).first();
@@ -440,11 +447,28 @@ try {
     try {
       results.push(await checkLocale(browser, locale, token));
     } catch (err) {
+      // Environment failures (a page.goto timeout, a browser-context crash,
+      // a network blip mid-run) are NOT a broken payment form. Classifying
+      // them as pass:false made the deploy gate print "the payment form is
+      // broken for real users" for what was a transient — the phantom-outage
+      // verdict the exit-2 contract exists to prevent (PR-Agent r4 MINOR).
+      //
+      // The split is deliberate:
+      //   ENVIRONMENT → the page never LOADED (goto timeout, connection
+      //                  reset, target/browser closed)
+      //   APP DEFECT  → the page loaded but an expected element was missing
+      //                  (the Top Up button, the amount input) — that IS a
+      //                  broken wallet page and must stay a hard failure.
+      const message = String(err?.message || err);
+      const environment =
+        /page\.goto|ECONNREFUSED|ECONNRESET|ETIMEDOUT|net::ERR|Target closed|has been closed|Socket|browser has been closed|Protocol error/i
+          .test(message);
       results.push({
         locale,
         pass: false,
+        env: environment,
         fault: FAULT,
-        error: String(err?.message || err).split('\n').slice(0, 3).join(' | ').slice(0, 300),
+        error: message.split('\n').slice(0, 3).join(' | ').slice(0, 300),
       });
     }
   }
@@ -453,6 +477,14 @@ try {
 }
 console.log('TOPUP_FORM_CHECK ' + JSON.stringify(results));
 const failed = results.filter((r) => !r.pass);
+// An environment failure is NOT evidence that the payment form is broken:
+// exit 2 (the probe could not run) instead of 1 (the form is broken).
+if (failed.length && failed.every((r) => r.env)) {
+  console.error('[env-error] the probe could not complete — environment failure, ' +
+    'NOT a broken payment form:');
+  for (const f of failed) console.error(`  - ${f.locale}: ${f.error}`);
+  process.exit(2);
+}
 if (failed.length) {
   console.error(`[FAIL] top-up form check failed for: ${failed.map((f) => f.locale).join(', ')}`);
   for (const f of failed) {

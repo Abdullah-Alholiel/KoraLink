@@ -179,6 +179,31 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
     expect(deploy).toContain('check-served-chunks.sh');
   });
 
+  it('an environment failure exits 2, an APP defect exits 1', () => {
+    // A page that never loaded (goto timeout, connection reset, target
+    // closed) is an environment problem; a page that loaded but is missing
+    // the Top Up button is a BROKEN WALLET and must stay a hard failure.
+    // Both were classified as pass:false, so the gate printed "the payment
+    // form is broken for real users" for a transient (PR-Agent r4 MINOR).
+    expect(PROBE).toContain('env: environment');
+    expect(PROBE).toContain('failed.every((r) => r.env)');
+    // The environment branch exits 2 BEFORE the fail branch.
+    const envExit = PROBE.indexOf('process.exit(2);', PROBE.indexOf('failed.every'));
+    const failExit = PROBE.indexOf('process.exit(1);', PROBE.indexOf('failed.every'));
+    expect(envExit).toBeGreaterThan(-1);
+    expect(failExit).toBeGreaterThan(envExit);
+    // The classifier must NOT treat a missing element as environmental.
+    expect(PROBE).not.toMatch(/environment\s*=\s*[^;]*TimeoutError/);
+  });
+
+  it('the backstop reports whether it ACTUALLY dismissed the banner', () => {
+    // A swallowed click timeout would claim the banner was dismissed while it
+    // still covers the sheet — degrading the diagnosis of the overlay-defect
+    // class this probe exists to catch (PR-Agent r4 MINOR).
+    expect(PROBE).toContain("'decline-backstop-FAILED'");
+    expect(PROBE).not.toContain(".click({ timeout: 8000 }).catch(() => {})");
+  });
+
   it('the z-ladder still puts the banner ABOVE the bottom sheet (consent stays reachable)', () => {
     // Regression guard on the APP-side decision: lowering the consent banner
     // below the sheet ladder (z-[70]) would make the consent buttons
