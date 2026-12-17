@@ -18,6 +18,42 @@ const SHEET = readFileSync(
 );
 
 /**
+ * The probe's CODE with every comment stripped.
+ *
+ * The source-string pins below matched the probe's own EXPLANATORY comments
+ * as well as its code — e.g. the `waitForStableRect` docblock contains
+ * "elementFromPoint()", so DELETING the actual hit-test left the guard green
+ * (PR-Agent r5 MINOR). A pin that can be satisfied by prose is not a guard:
+ * every code-level assertion below must run against this stripped source.
+ */
+const PROBE_CODE = (() => {
+  let out = '';
+  let inBlock = false;
+  for (const line of PROBE.split('\n')) {
+    const t = line.trim();
+    if (inBlock) {
+      if (t.includes('*/')) inBlock = false;
+      continue;
+    }
+    if (t.startsWith('/*')) {
+      if (!t.includes('*/')) inBlock = true;
+      continue;
+    }
+    if (t.startsWith('//')) continue;
+    // Strip a trailing line comment (but keep a `//` inside a string literal,
+    // e.g. 'https://…' — strip only when it is not inside quotes).
+    const quoteCount = (line.match(/'/g) || []).length + (line.match(/"/g) || []).length;
+    let code = line;
+    if (quoteCount % 2 === 0) {
+      const idx = line.indexOf('//');
+      if (idx > -1) code = line.slice(0, idx);
+    }
+    out += code + '\n';
+  }
+  return out;
+})();
+
+/**
  * t_b885f07a — the H7 top-up probe went BLIND when the analytics-consent
  * banner landed (t_21195f09): the banner (fixed bottom-3 z-[80]) sits OVER
  * the bottom sheet (z-[70]) and swallowed the probe's first click
@@ -66,25 +102,27 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
   it('the probe asserts the CTA SETTLED before it hit-tests it', () => {
     // An unsettled rect (the sheet slides up over 350ms) yields a misleading
     // hit-test verdict; the wait's result must be part of the PASS condition
-    // (PR-Agent r1 MINOR).
-    expect(PROBE).toContain('const ctaSettled = await waitForStableRect');
-    expect(PROBE).toMatch(/ctaSettled &&/);
+    // (PR-Agent r1 MINOR). CODE only — the docblock mentions the same words.
+    expect(PROBE_CODE).toContain('const ctaSettled = await waitForStableRect');
+    expect(PROBE_CODE).toMatch(/ctaSettled &&/);
   });
 
   it('the probe HIT-TESTS the CTA — visibility alone is not enough', () => {
-    expect(PROBE).toContain('elementFromPoint');
-    expect(PROBE).toContain('hittable');
+    // CODE only (PROBE_CODE strips the comments): a docblock mentioning
+    // "elementFromPoint" must not satisfy this guard.
+    expect(PROBE_CODE).toContain('elementFromPoint');
+    expect(PROBE_CODE).toContain('hittable');
     // The hit-test must be part of the PASS condition, not just reported.
-    expect(PROBE).toMatch(/ctaHittable\.found\s*&&\s*ctaHittable\.hittable/);
+    expect(PROBE_CODE).toMatch(/ctaHittable\.found\s*&&\s*ctaHittable\.hittable/);
     // ...and the click itself must be part of it too.
-    expect(PROBE).toMatch(/ctaClick === 'CLICKED'/);
+    expect(PROBE_CODE).toMatch(/ctaClick === 'CLICKED'/);
   });
 
   it('the probe carries negative-control fault modes (it can still FAIL)', () => {
     for (const mode of ['overlay-on-cta', 'hidden-pay-button', 'transparent-pay-button', 'no-stylesheet']) {
-      expect(PROBE).toContain(mode);
+      expect(PROBE_CODE).toContain(mode);
     }
-    expect(PROBE).toContain('FAULT_MODES');
+    expect(PROBE_CODE).toContain('FAULT_MODES');
     // An unknown mode must be rejected (exit 2), never silently ignored.
     expect(PROBE).toContain('unknown --fault mode');
   });
@@ -200,8 +238,30 @@ describe('t_b885f07a — H7 top-up probe stays armed against overlays', () => {
     // A swallowed click timeout would claim the banner was dismissed while it
     // still covers the sheet — degrading the diagnosis of the overlay-defect
     // class this probe exists to catch (PR-Agent r4 MINOR).
-    expect(PROBE).toContain("'decline-backstop-FAILED'");
-    expect(PROBE).not.toContain(".click({ timeout: 8000 }).catch(() => {})");
+    expect(PROBE_CODE).toContain("'decline-backstop-FAILED'");
+    expect(PROBE_CODE).not.toContain(".click({ timeout: 8000 }).catch(() => {})");
+  });
+
+  it('the CTA must ATTACH before the stability wait spends its budget', () => {
+    // Without this wait the stability check spends its whole 15s budget on a
+    // locator that has not attached yet (slow staging hydration) and fails an
+    // otherwise healthy run (PR-Agent r5 MINOR).
+    expect(PROBE_CODE).toContain("continueBtn.waitFor({ state: 'attached'");
+  });
+
+  it('the browser teardown cannot change the verdict', () => {
+    // browser.close() can throw (Chromium already crashed); an unhandled
+    // rejection there exits 1 → the gate would print "the payment form is
+    // broken for real users" for a teardown problem (PR-Agent r5 MINOR).
+    expect(PROBE_CODE).toContain('browser.close().catch(');
+  });
+
+  it('the code-level pins are NOT satisfiable by prose', () => {
+    // The comment-stripper must actually strip: a docblock mentioning
+    // "elementFromPoint" must NOT satisfy the hit-test pin (PR-Agent r5).
+    expect(PROBE).toContain('elementFromPoint');       // the prose still has it
+    expect(PROBE_CODE).not.toContain('elementFromPoint() returns null'); // the prose is gone
+    expect(PROBE_CODE.length).toBeLessThan(PROBE.length);
   });
 
   it('the z-ladder still puts the banner ABOVE the bottom sheet (consent stays reachable)', () => {

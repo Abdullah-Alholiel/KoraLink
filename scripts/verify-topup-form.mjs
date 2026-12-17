@@ -223,6 +223,12 @@ async function checkLocale(browser, locale, token) {
   const continueBtn = page.getByRole('button', {
     name: locale === 'ar' ? /المتابعة إلى الدفع بالبطاقة/ : /Continue to card payment/ }).first();
 
+  // The CTA must EXIST before it can settle. Without this wait the stability
+  // check below would spend its whole 15s budget on a locator that has not
+  // attached yet (slow staging hydration) and fail an otherwise healthy run
+  // (PR-Agent r5 MINOR).
+  await continueBtn.waitFor({ state: 'attached', timeout: 15000 }).catch(() => {});
+
   // ── NEGATIVE CONTROL: overlay-on-cta ──────────────────────────────────
   // Reproduces the exact t_b885f07a defect class: a fixed overlay sitting
   // over the CTA swallows the user's tap. The injected node is a FAITHFUL
@@ -473,7 +479,12 @@ try {
     }
   }
 } finally {
-  await browser.close();
+  // browser.close() can itself throw (Chromium already crashed) — and an
+  // unhandled rejection here would exit 1, i.e. the deploy gate would print
+  // "the payment form is broken for real users" for a browser teardown
+  // problem (PR-Agent r5 MINOR). Teardown failures must never change the
+  // verdict.
+  await browser.close().catch(() => {});
 }
 console.log('TOPUP_FORM_CHECK ' + JSON.stringify(results));
 const failed = results.filter((r) => !r.pass);
