@@ -24,9 +24,77 @@ import ar from '@/messages/ar.json';
 let online = true;
 let feedMode: 'error' | 'empty' | 'items' = 'items';
 
+vi.mock('@/hooks/useNotificationsFeed', async () => {
+  const actual = await vi.importActual<typeof import('@/hooks/useNotificationsFeed')>('@/hooks/useNotificationsFeed');
+  return {
+    ...actual,
+    useNotificationsFeed: (view: 'all' | 'broadcasts' = 'all') => makeFeedState(view),
+    useUnreadNotificationCount: () => ({ data: { unreadCount: 0 } }),
+    useMarkNotificationsRead: () => ({ mutate: vi.fn(), isPending: false }),
+  };
+});
+
 vi.mock('@/hooks/useOnlineStatus', () => ({
   useOnlineStatus: () => online,
 }));
+
+// Feed-state factory — lets a test simulate the REAL offline-cold-open shape:
+// a PAUSED query (React Query v5 networkMode 'online' + navigator.onLine false)
+// reports isLoading=false / isError=false / data=undefined. The offline card
+// MUST render in that state (PR-Agent r2 regression pin, factory run #278).
+type FeedState = {
+  data?: { pages: { items: FeedItem[]; total: number; hasMore: boolean }[]; pageParams: number[] };
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => void;
+  hasNextPage: boolean;
+  fetchNextPage: () => void;
+  isFetchingNextPage: boolean;
+  isFetchNextPageError: boolean;
+};
+
+let feedOverride: Partial<FeedState> | null = null;
+
+function makeFeedState(_view: 'all' | 'broadcasts'): FeedState {
+  if (feedMode === 'error') {
+    return {
+      isLoading: false,
+      isError: true,
+      refetch: vi.fn(),
+      hasNextPage: false,
+      fetchNextPage: vi.fn(),
+      isFetchingNextPage: false,
+      isFetchNextPageError: false,
+      ...(feedOverride ?? {}),
+    };
+  }
+  const page = { items: feedMode === 'items' ? [makeItem()] : [], total: feedMode === 'items' ? 1 : 0, hasMore: false };
+  return {
+    data: { pages: [page], pageParams: [1] },
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+    hasNextPage: false,
+    fetchNextPage: vi.fn(),
+    isFetchingNextPage: false,
+    isFetchNextPageError: false,
+    ...(feedOverride ?? {}),
+  };
+}
+
+function makeItem(): FeedItem {
+  return {
+    id: 'fi-n1',
+    isRead: false,
+    verb: 'followed',
+    createdAt: new Date().toISOString(),
+    actor: { id: 'u2', name: 'Sara', handle: null, avatarUrl: null },
+    subjectUserId: null,
+    match: null,
+    content: null,
+  };
+}
+
 
 vi.mock('@/lib/fetcher', () => ({
   fetcher: vi.fn((url: string) => {
@@ -53,7 +121,8 @@ function makePage(): NotificationsFeedResponse {
           isRead: false,
           verb: 'followed',
           createdAt: new Date().toISOString(),
-          actor: { id: 'u2', name: 'Sara' },
+          actor: { id: 'u2', name: 'Sara', handle: null, avatarUrl: null },
+          subjectUserId: null,
           match: null,
           content: null,
         },
@@ -81,6 +150,7 @@ describe('NotificationSheet offline state (P2-474)', () => {
   beforeEach(() => {
     online = true;
     feedMode = 'items';
+    feedOverride = null;
     vi.clearAllMocks();
   });
   afterEach(cleanup);
@@ -123,6 +193,18 @@ describe('NotificationSheet offline state (P2-474)', () => {
     expect(await screen.findByRole('button', { name: en.common.retry })).toBeTruthy();
     expect(screen.queryByText(en.notifications.offlineTitle)).toBeNull();
     expect(screen.queryByText(en.notifications.offlineHint)).toBeNull();
+  });
+
+  it('(b2) offline cold-open with a PAUSED query renders the offline card, not a spinner (PR-Agent r2 regression pin)', async () => {
+    // Real offline-cold-open shape (React Query v5, networkMode 'online'):
+    // the query is paused — isLoading=false, isError=false, data=undefined.
+    online = false;
+    feedOverride = { isLoading: false, isError: false, data: undefined };
+    feedMode = 'empty';
+    renderSheet();
+    expect(await screen.findByText(en.notifications.offlineTitle)).toBeTruthy();
+    expect(screen.getByText(en.notifications.offlineHint)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: en.common.retry })).toBeNull();
   });
 
   it('(b) online with rows shows no offline hint row', async () => {
