@@ -46,7 +46,7 @@ brief.
 - A review of the attached **privacy notice** and **terms** (English; Arabic mirrors
   are attached for reference).
 - Written answers to the **10 questions** in the brief. Questions 1–3 and 9 are on our
-  critical path for the launch; 4–7 are needed before launch; 8 and 10 can follow
+  critical path for the launch; 4–7 and 10 are needed before launch; 8 can follow
   shortly after. We have marked which is which.
 - An indication of your **estimated turnaround**, since the launch date depends on it.
 

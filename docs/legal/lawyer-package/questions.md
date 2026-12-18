@@ -131,9 +131,10 @@ analytics.
 storage (self-hosted S3) runs on the **same Riyadh VPS** since the 2026-12-16
 release (verified 2026-12-18; avatar uploads stay off; zero files stored on that
 date). Its encrypted offsite copy goes to the same private repository abroad as the
-database backup (see Q7). Three processors operate outside the
-Kingdom: **Brevo (EU)** for email, **Sentry
-(EU)** for crash reporting, and the **push provider** (region per contract). The
+database backup (see Q7). Two processors operate outside the
+Kingdom at launch: **Brevo (EU)** for email and **Sentry (EU)** for crash reporting.
+Push notifications are not active at launch; if enabled later, the **push provider**
+(region per contract) would become a third. The
 notice says transfers rely on "the transfer mechanisms permitted by PDPL (such as risk
 assessment, contractual safeguards, or your consent)" and that a record of transfers
 is kept.
@@ -227,7 +228,7 @@ wording with the live-key cutover.
 
 ---
 
-## Q10 — Free invite beta clause 🟡 short after launch
+## Q10 — Free invite beta clause 🟠 needed before launch (the DRAFT clause ships in the launch terms)
 
 **Facts.** The service starts as a **free, invite-only beta**. During the beta,
 players do not pay through the app: venues are **paid offline** (directly, outside the
