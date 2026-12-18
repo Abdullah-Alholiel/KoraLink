@@ -86,7 +86,7 @@ before registration vs after.
 | Moyasar | card processing | card data (tokenized; full numbers never stored by KoraLink) | KSA company (SAMA-licensed per Moyasar's public statements — **TODO-lawyer verify**) |
 | Brevo | transactional email (OTP + notifications) | email address | EU (Brevo SAS) |
 | Sentry | error monitoring (project region EU: de.sentry.io) | error payloads (may contain data fragments) | EU |
-| PostHog | product analytics | pseudonymous IDs + app events | **US cloud** (`us.i.posthog.com`) — **OFF at launch** (key empty per owner decision D-20261124-03; see §4 claim 2) |
+| PostHog | product analytics | pseudonymous IDs + app events | **EU cloud** (`eu.i.posthog.com`, code default since 2026-12-17; was US) — **OFF at launch** (key empty per owner decision D-20261124-03; consent-gated if ever enabled; see §4 claim 2) |
 | Oracle Cloud | app + DB hosting (this VPS) | full user DB | **Riyadh, KSA** (region me-riyadh-1, verified from the instance metadata today) |
 | SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS — **VERIFIED on production 2026-12-18:** own prod storage since the 2026-12-16 release, internal network only; avatar uploads off; zero files stored on that date; encrypted offsite copy to the private backup repository (see Q7) |
 | Render (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod API host | n/a (retired) |
