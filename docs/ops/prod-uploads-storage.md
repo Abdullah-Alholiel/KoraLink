@@ -77,16 +77,24 @@ branch that checkout is on (it lands on `staging` with this PR).
 
 ## 3. Restore check (prod)
 
-Run 2026-12-18 by the delegated session — see the run report for the log. Procedure:
+Run 2026-12-18 by the delegated session: archive part of
+`koralink-uploads-prod-20261218-050609` fetched via `git/blobs` = byte-identical to the
+local ciphertext; manifest of `…-050507` decrypted from its git blob
+(`{"buckets":["koralink-venues","koralink-avatars"],"objects":[]}` — prod holds 0
+objects, so the restore proves the pipeline, not a data volume). Procedure:
+
+**Always fetch through the git blob endpoint.** GitHub's `contents/` API (raw and
+base64) charset-detects small binary files and can serve them transcoded (seen
+2026-12-18 on ~300-byte age files); `git/blobs/<sha>` returns the stored bytes.
 
 ```bash
 REPO=$(grep -m1 '^GH_BACKUP_REPO=' ~/.config/koralink/offsite.env | cut -d= -f2-)
 D=$(mktemp -d)
-gh api "repos/$REPO/contents/uploads-prod/YYYY/MM" --jq '.[].name'       # pick newest <stamp>
-for p in <parts in order>; do gh api "repos/$REPO/contents/uploads-prod/YYYY/MM/$p" \
-  -H 'Accept: application/vnd.github.raw' >> "$D/a.age"; done
-gh api "repos/$REPO/contents/uploads-prod/YYYY/MM/<base>.manifest.json.age" \
-  -H 'Accept: application/vnd.github.raw' > "$D/m.age"
+DIR=uploads-prod/YYYY/MM
+gh api "repos/$REPO/contents/$DIR" --jq '.[] | .name + " " + .sha'   # pick newest <stamp>
+blob() { gh api "repos/$REPO/git/blobs/$1" -H 'Accept: application/vnd.github.raw'; }
+for sha in <part shas in part order>; do blob "$sha" >> "$D/a.age"; done
+blob <manifest sha> > "$D/m.age"
 age -d -i ~/.config/koralink/koralink-offsite.key "$D/a.age" > "$D/a.tar.gz"
 age -d -i ~/.config/koralink/koralink-offsite.key "$D/m.age" > "$D/m.json"
 mkdir "$D/x" && tar -xzf "$D/a.tar.gz" -C "$D/x"

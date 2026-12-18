@@ -421,9 +421,18 @@ push_verified() {
   COMMIT="$(push_blob "$LOCAL_ENC" "$REPO_PATH")" \
     || fail "gh api push failed for $REPO_PATH (repo exists? PAT has Contents:write? network?)"
   log "PUSHED ${REPO_PATH} commit ${COMMIT}"
-  local CMP_SRC="${LOCAL_PLAIN:-$LOCAL_ENC}"
+  local CMP_SRC="${LOCAL_PLAIN:-$LOCAL_ENC}" BLOB_SHA
   API_URL="repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}"
-  gh api "$API_URL" -H "Accept: application/vnd.github.raw" > "$WORK/remote-verify.age" 2>/dev/null \
+  # 2026-12-18 (D-20261207-03 prod run): fetch through the GIT BLOB endpoint,
+  # not contents/ — GitHub's contents API (raw AND base64) charset-detects
+  # small binary blobs and served a ~300-byte age file transcoded as UTF-16,
+  # while the stored blob was byte-identical (proved via git/blobs). The
+  # blob endpoint returns the stored bytes verbatim.
+  BLOB_SHA="$(gh api "$API_URL" --jq '.sha' 2>/dev/null)" \
+    || fail "remote sha lookup FAILED for $REPO_PATH"
+  [ -n "$BLOB_SHA" ] || fail "remote sha empty for $REPO_PATH"
+  gh api "repos/${GH_BACKUP_REPO}/git/blobs/${BLOB_SHA}" -H "Accept: application/vnd.github.raw" \
+    > "$WORK/remote-verify.age" 2>/dev/null \
     || fail "remote fetch FAILED for $REPO_PATH"
   [ -s "$WORK/remote-verify.age" ] || fail "remote fetch empty for $REPO_PATH"
   cmp -s "$WORK/remote-verify.age" "$CMP_SRC" \
