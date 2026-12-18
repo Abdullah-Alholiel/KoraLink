@@ -160,8 +160,9 @@ owner). The dump contains the whole user database. Local backups stay inside the
 The earlier plan wording ("owner action NEW-10 still open") is obsolete — the transfer
 **already happens every night**, so this is no longer a future decision. The same
 repository also receives an encrypted copy of the **uploaded media** (venue photos, chat
-photos, dispute evidence): staging since 2026-12-06, production from 2026-12-18 (first
-verified copy that day; production held zero files).
+photos, dispute evidence): staging nightly since 2026-12-06; production — one manual,
+remote-verified and restore-tested copy on 2026-12-18 (production held zero files), with
+the nightly production schedule to be switched on before the first venue.
 
 **Question.** Is storing an encrypted full-database copy on a non-Saudi platform
 acceptable, and does it need its own transfer basis distinct from the processor

@@ -35,8 +35,9 @@ PENDING (domain not registered).*
    internal network. Venue photos, chat photos and dispute evidence store there;
    **avatar uploads stay switched off** on production. On 2026-12-18 the stored
    count was **zero files** (no venues yet). An **encrypted offsite copy** of the
-   production upload buckets now goes to the same private GitHub repository as the
-   database backup (first verified copy + restore test 2026-12-18) — that is a
+   production upload buckets goes to the same private GitHub repository as the
+   database backup (one manual verified copy + restore test 2026-12-18; the nightly
+   production schedule is switched on before the first venue) — that is a
    transfer outside the Kingdom, covered by Q7 together with the database copy.
 4. **Support / privacy contact address — PENDING, does not work yet.** Every legal
    text names `hello@koralink.sa`. As of 2026-12-18 the domain **`koralink.sa` is not
