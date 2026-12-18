@@ -41,7 +41,11 @@ API_CTR="$(docker ps --filter "name=^${API_UUID}-" --filter status=running \
   --format '{{.CreatedAt}}\t{{.Names}}' | sort -r | head -1 | cut -f2)"
 [ -n "$API_CTR" ] || fail "no running prod API container (name prefix ${API_UUID}-)"
 
-TMPENV="$(mktemp /tmp/koralink-uploads-prod-env.XXXXXX)"
+# RAM-backed (never hits disk; gone on reboot) + sweep leftovers from a run
+# that was SIGKILLed before its EXIT trap fired (PR-Agent r2 #402).
+TMPBASE=/dev/shm; { [ -d "$TMPBASE" ] && [ -w "$TMPBASE" ]; } || TMPBASE=/tmp
+find "$TMPBASE" -maxdepth 1 -name 'koralink-uploads-prod-env.*' -user "$(id -u)" -mmin +120 -delete 2>/dev/null || true
+TMPENV="$(mktemp "$TMPBASE/koralink-uploads-prod-env.XXXXXX")"
 trap 'rm -f "$TMPENV"' EXIT
 chmod 600 "$TMPENV"
 
