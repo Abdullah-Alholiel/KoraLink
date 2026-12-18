@@ -2,7 +2,7 @@
 
 ## Snapshot (2026-12-18 ~05:20Z, owner-delegated session)
 - **Owner away; delegated session 2026-12-18 answered the waiting cards with the recommended defaults** (D-20261218-03 in DECISIONS.md). Owner reviews 2026-12-22/23. Report: `kanban/RUNS/2026-12-18T0455Z-owner-delegated.md`.
-- Open PRs: #402 (prod uploads offsite backup, tier B) · #403 (lawyer package final QC, tier C) · #399 (consent-banner, sibling) · #388 (promote DRAFT, OWNER MERGE ONLY)
+- Merged this session (staging): **#402** `634c63af` (prod uploads offsite backup, tier B) · **#403** `c371be0c` (lawyer package final QC, tier C). Open PRs: #399 (consent-banner, sibling) · #388 (promote DRAFT, OWNER MERGE ONLY)
 - Prod: `release/v4` `f04392b3` — API health 200, PWA 200, admin 200 (→ /dashboard login) · 4 players, 0 admins, 0 venues · Redis (Valkey) connected · top-up OFF · Turnstile ON (real keys)
 - Staging: API/PWA 200, admin 307→login · Turnstile ON (Cloudflare test keys) · top-up ON (sandbox)
 - Promote gap: 226 ahead of main · pending migrations: ZERO

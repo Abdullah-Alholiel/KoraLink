@@ -54,8 +54,19 @@ copies, just not marked pushed. **`db-offsite-push.sh` uses the same contents/ v
   of the PR #403 branch). Truth pins updated: `lawyer-docs-truth.test.ts` 14/14; full PWA vitest 196 files /
   1494 tests pass.
 
-## Tier C merged
-- PR #403 (docs/legal) — see the merge state in the session summary; rollback line in the PR body.
+## Merged to staging
+- **PR #402 (tier B)** squash `634c63af` — 15/15 checks; different-model review = PR-Agent (GLM) over 4 rounds,
+  every CRITICAL/IMPORTANT fixed (locale-proof label, all S3 vars required, keys in /dev/shm only + stale
+  sweep, host-only endpoint rewrite, timer moved to 05:37). One residual MINOR (SIGKILL leaves the /dev/shm
+  file until the next run's sweep or reboot) accepted.
+  Rollback: `git revert 634c63af` on staging — no runtime surface (staging timer path unchanged by default).
+- **Tier C merged: PR #403 (docs/legal)** squash `c371be0c` — 15/15 checks; PR-Agent over 5 rounds, all
+  IMPORTANTs fixed (prod media offsite = one manual copy, not nightly; PostHog EU everywhere; Q6 push off;
+  Q10 before launch). Residual MINORs: test-pin coverage only.
+  Rollback: `git revert c371be0c` on staging — docs + test only. ZIP rebuilt from staging after the merge.
+- Factory follow-ups (not built): `privacyCookiesBody1` repeats "no advertising or cross-site tracking"
+  twice (app copy, legal namespace — lawyer pass); `db-offsite-push.sh` verifies via `contents/` (same
+  small-blob transcoding risk); prod uploads freshness watchdog.
 
 ## Not done (and why)
 1. **Prod uploads nightly timer not installed** — writing `~/.config/systemd/user/*` and `systemctl enable`
