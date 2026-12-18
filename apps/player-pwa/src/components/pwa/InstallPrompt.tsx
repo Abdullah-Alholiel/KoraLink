@@ -7,6 +7,8 @@ import { Download, Share, X } from 'lucide-react';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
 import { trackEvent } from '@/providers/ObservabilityProvider';
 import { isLegalPagePathname } from '@/lib/public-routes';
+// t_8f0e96d8: while a bottom sheet is open the banner yields (see render gate).
+import { useModalTakeoverOpen } from '@/lib/modal-visibility';
 import Portal from '@/components/layout/Portal';
 
 /**
@@ -26,6 +28,9 @@ export default function InstallPrompt() {
     const t = useTranslations('pwa.install');
     const pathname = usePathname();
     const onLegalPage = isLegalPagePathname(pathname);
+    // t_8f0e96d8: hook MUST sit at the top level — the render gate below
+    // consumes it (rules-of-hooks; the gate itself stays unconditional).
+    const sheetOpen = useModalTakeoverOpen();
     const { canInstall, isIos, shouldShowBanner, promptInstall, dismiss } = usePwaInstall();
     const [visible, setVisible] = useState(false);
 
@@ -43,6 +48,14 @@ export default function InstallPrompt() {
     }, [shouldShowBanner, canInstall, onLegalPage]);
 
     if (!visible || onLegalPage) return null;
+
+    // t_8f0e96d8: same yield rule as the consent banner — while a bottom
+    // sheet is open, passive bottom chrome gets out of its way. The install
+    // banner anchors on the same bottom edge the sheet's CTAs sit on (its
+    // own X button was banner-covered on a fresh device), and it returns
+    // the moment the sheet closes. Dismissing it is a 30-day nag cooldown,
+    // not a consent decision — but the yield here still writes nothing.
+    if (sheetOpen) return null;
 
     const handleInstall = async () => {
         if (canInstall) {

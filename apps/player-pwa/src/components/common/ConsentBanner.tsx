@@ -30,6 +30,8 @@ import {
   readAnalyticsConsent,
   writeAnalyticsConsent,
 } from '@/providers/ObservabilityProvider';
+// t_8f0e96d8: the banner yields while a bottom sheet is open (see below).
+import { useModalTakeoverOpen } from '@/lib/modal-visibility';
 import { env } from '@/env.mjs';
 
 export function ConsentBanner() {
@@ -39,6 +41,18 @@ export function ConsentBanner() {
   const [visible, setVisible] = useState(false);
   // createPortal target — document exists only after mount (client-side).
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  // t_8f0e96d8: while ANY bottom sheet is open the banner YIELDS (renders
+  // nothing). The banner (z-[80]) overlaps the sheet's bottom-anchored CTAs
+  // (panel z-[70]) — on a fresh device that made "Continue to card payment"
+  // untappable until the banner happened to be dismissed first (measured:
+  // elementFromPoint at the CTA centre resolved to the banner's <p>). The
+  // z-ladder stays untouched (the t_b885f07a pin holds: the banner stays
+  // ABOVE the sheet so its own buttons remain reachable when no sheet is
+  // open) — the surfaces simply never want the bottom edge at the same time.
+  // Crucially this writes NOTHING: no consent decision is recorded, implied,
+  // or fabricated while a sheet is open — the banner returns the moment the
+  // sheet closes and the player still owes the same choice.
+  const sheetOpen = useModalTakeoverOpen();
 
   useEffect(() => {
     setPortalTarget(document.body);
@@ -56,7 +70,7 @@ export function ConsentBanner() {
     }
   };
 
-  if (!visible || !portalTarget) return null;
+  if (!visible || !portalTarget || sheetOpen) return null;
 
   return createPortal(
     <div
