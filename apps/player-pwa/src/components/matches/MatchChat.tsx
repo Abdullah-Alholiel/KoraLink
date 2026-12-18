@@ -12,7 +12,7 @@ import { resolveDateLocale, formatCount, type AppLocale } from '@/lib/format';
 import { useNow } from '@/hooks/useNow';
 import { classifyError, errorKey, type ErrorKind } from '@/lib/error-classify';
 import { chatUrl } from '@/lib/media-url';
-import { fetcher } from '@/lib/fetcher';
+import { fetcher, FetchError } from '@/lib/fetcher';
 import ReportSheet from '@/components/matches/ReportSheet';
 
 /** Client-side mirror of the API's MAX_CHAT_BYTES (storage.service.ts). */
@@ -288,12 +288,19 @@ export default function MatchChat({
       blobUrl = null; // ownership transferred to state
     } catch (err) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
-      // PR-Agent r1 MINOR (run #275): map the API's authored 400s honestly —
-      // an unsupported-type rejection (e.g. a GIF renamed .jpg) must not read
-      // as "too large". FetchError carries the API message + status.
-      const status = (err as { status?: number }).status;
+      // P2-488: map by the STRUCTURED code for the cap branch, never by
+      // English copy. The API's per-match photo cap is a
+      // 409 { code: 'CHAT_UPLOAD_CAP' } — it must not fall into the generic
+      // "check your connection" copy (false network blame). The API never
+      // returns 413 (the old check was dead code). The 400 branches keep a
+      // message fallback because those authored rejects carry no code.
+      const code = err instanceof FetchError ? err.code : undefined;
       const msg = err instanceof Error ? err.message : '';
-      if (status === 413 || msg.includes('3 MB')) {
+      // r2 (PR-Agent r1 on #401): code-ONLY for the cap branch — a bare status
+      // fallback would misrender cap copy for any future non-cap 409.
+      if (code === 'CHAT_UPLOAD_CAP') {
+        setPhotoNotice(t('chatSheet.photoCapReached'));
+      } else if (msg.includes('3 MB')) {
         setPhotoNotice(t('chatSheet.photoTooLarge'));
       } else if (msg.includes('JPEG, PNG or WebP')) {
         setPhotoNotice(t('chatSheet.photoUnsupported'));
