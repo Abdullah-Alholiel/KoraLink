@@ -84,7 +84,8 @@ STAMP="$(date -u +%Y%m%d-%H%M%S)"
 LABEL="${UPLOADS_OFFSITE_LABEL:-}"
 case "$LABEL" in
   '') ;;
-  *[!a-z0-9-]*) echo "UPLOADS OFFSITE FAIL: UPLOADS_OFFSITE_LABEL must match [a-z0-9-] (got '$LABEL')" >&2; exit 1 ;;
+  # explicit list, not a range: [a-z] is locale-collation dependent in bash
+  *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) echo "UPLOADS OFFSITE FAIL: UPLOADS_OFFSITE_LABEL must match [a-z0-9-] (got '$LABEL')" >&2; exit 1 ;;
 esac
 [ "${#LABEL}" -le 20 ] || { echo "UPLOADS OFFSITE FAIL: UPLOADS_OFFSITE_LABEL longer than 20 chars" >&2; exit 1; }
 WORK="$(mktemp -d /tmp/koralink-uploads-offsite.XXXXXX)"

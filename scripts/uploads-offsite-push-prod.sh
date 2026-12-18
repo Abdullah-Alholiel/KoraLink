@@ -48,6 +48,9 @@ chmod 600 "$TMPENV"
 docker inspect "$API_CTR" --format '{{range .Config.Env}}{{println .}}{{end}}' \
   | grep -E '^S3_(ENDPOINT|BUCKET_VENUES|BUCKET_AVATARS|ACCESS_KEY|SECRET_KEY|REGION)=' > "$TMPENV" \
   || fail "prod API container carries no S3_* settings"
+for K in S3_ENDPOINT S3_BUCKET_VENUES S3_BUCKET_AVATARS S3_ACCESS_KEY S3_SECRET_KEY; do
+  grep -qE "^${K}=.+" "$TMPENV" || fail "prod API container: ${K} missing or empty"
+done
 
 ENDPOINT="$(grep -m1 '^S3_ENDPOINT=' "$TMPENV" | cut -d= -f2-)"
 [ -n "$ENDPOINT" ] || fail "S3_ENDPOINT empty on the prod API"
