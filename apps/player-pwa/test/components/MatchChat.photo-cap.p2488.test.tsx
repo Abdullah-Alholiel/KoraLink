@@ -139,6 +139,9 @@ describe('P2-488 chat photo upload rejection copy', () => {
       'utf8',
     );
     expect(src).toContain("code === 'CHAT_UPLOAD_CAP'");
+    // PR-Agent r1 (#401): the bare status fallback must never return — it
+    // would misrender cap copy for any future non-cap 409.
+    expect(src).not.toContain('|| status === 409');
     expect(src).not.toContain('status === 413');
     expect(src).not.toContain('maximum of 20');
   });

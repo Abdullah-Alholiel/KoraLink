@@ -288,16 +288,17 @@ export default function MatchChat({
       blobUrl = null; // ownership transferred to state
     } catch (err) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
-      // P2-488: map by STRUCTURED fields first (status/code), never by
-      // English copy for the cap branch. The API's per-match photo cap is a
+      // P2-488: map by the STRUCTURED code for the cap branch, never by
+      // English copy. The API's per-match photo cap is a
       // 409 { code: 'CHAT_UPLOAD_CAP' } — it must not fall into the generic
       // "check your connection" copy (false network blame). The API never
       // returns 413 (the old check was dead code). The 400 branches keep a
       // message fallback because those authored rejects carry no code.
-      const status = err instanceof FetchError ? err.status : undefined;
       const code = err instanceof FetchError ? err.code : undefined;
       const msg = err instanceof Error ? err.message : '';
-      if (code === 'CHAT_UPLOAD_CAP' || status === 409) {
+      // r2 (PR-Agent r1 on #401): code-ONLY for the cap branch — a bare status
+      // fallback would misrender cap copy for any future non-cap 409.
+      if (code === 'CHAT_UPLOAD_CAP') {
         setPhotoNotice(t('chatSheet.photoCapReached'));
       } else if (msg.includes('3 MB')) {
         setPhotoNotice(t('chatSheet.photoTooLarge'));
