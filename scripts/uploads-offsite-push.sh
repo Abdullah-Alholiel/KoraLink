@@ -400,11 +400,18 @@ verify_remote_blob() {
 
 if [ "$SKIP_PUSH" = "1" ]; then
   log "SKIP PUSH (UPLOADS_OFFSITE_SKIP_PUSH=1) — local pipeline verified; remote push skipped"
-  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, remote push skipped"
+  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, $N_PARTS part(s), remote push skipped"
   exit 0
 fi
 
-YYYY="$(date -u +%Y)"; MM="$(date -u +%m)"
+# P2-470 (run #281): the month dir derives from the ARCHIVE's OWN stamp
+# (embedded in ARCHIVE_BASE at :92), not the run date — a month-boundary
+# retry (archive stamped 12-31 23:59, push landing 01-01) must land on the
+# SAME path the original push used, or restore lookups by name miss the
+# parts (the stale-part prune is also scoped to one month dir).
+YM_STAMP="$(printf '%s' "$ARCHIVE_BASE" | grep -oE '20[0-9]{6}' | head -1 || true)"
+YYYY="${YM_STAMP:0:4}"; MM="${YM_STAMP:4:2}"
+case "$YYYY$MM" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) YYYY="$(date -u +%Y)"; MM="$(date -u +%m)" ;; esac
 ARCHIVE_PATH="${REMOTE_DIR}/${YYYY}/${MM}/${ARCHIVE_BASE}.tar.gz.age"
 MANIFEST_PATH="${REMOTE_DIR}/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
 
@@ -439,12 +446,6 @@ push_verified() {
   cmp -s "$WORK/remote-verify.age" "$CMP_SRC" \
     || fail "remote blob verification FAILED for $REPO_PATH — upload not provably intact; run NOT marked pushed"
 }
-
-if [ "$SKIP_PUSH" = "1" ]; then
-  log "SKIP PUSH (UPLOADS_OFFSITE_SKIP_PUSH=1) — local pipeline verified; remote push skipped"
-  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, $N_PARTS part(s), remote push skipped"
-  exit 0
-fi
 
 IDX=0
 for PART in "${PARTS[@]}"; do
