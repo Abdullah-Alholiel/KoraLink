@@ -58,15 +58,20 @@ ExecStart=/bin/bash /home/ubuntu/projects/koralink/scripts/uploads-offsite-push-
 
 ```ini
 [Unit]
-Description=Nightly PROD uploads offsite backup (05:07 UTC, after the staging 04:47 slot)
+Description=Nightly PROD uploads offsite backup (05:37 UTC, 50 min after the staging 04:47 slot)
 
 [Timer]
-OnCalendar=*-*-* 05:07:00
+OnCalendar=*-*-* 05:37:00
 Persistent=true
 
 [Install]
 WantedBy=timers.target
 ```
+
+Both uploads backups push per-file commits to the same backup repo. The staging run
+takes ~5 s today; if it ever grows close to 50 min, move this slot later so the two
+never push at once (a concurrent push fails loud with `UPLOADS OFFSITE FAIL`, it does
+not corrupt).
 
 Then: `systemctl --user daemon-reload && systemctl --user enable --now koralink-uploads-offsite-prod.timer`.
 Rollback: `systemctl --user disable --now koralink-uploads-offsite-prod.timer` and delete
