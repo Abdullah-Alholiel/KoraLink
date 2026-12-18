@@ -43,7 +43,8 @@ API_CTR="$(docker ps --filter "name=^${API_UUID}-" --filter status=running \
 
 # RAM-backed (never hits disk; gone on reboot) + sweep leftovers from a run
 # that was SIGKILLed before its EXIT trap fired (PR-Agent r2 #402).
-TMPBASE=/dev/shm; { [ -d "$TMPBASE" ] && [ -w "$TMPBASE" ]; } || TMPBASE=/tmp
+TMPBASE=/dev/shm
+{ [ -d "$TMPBASE" ] && [ -w "$TMPBASE" ]; } || fail "/dev/shm not writable — refusing to write prod S3 keys to a disk-backed temp file"
 find "$TMPBASE" -maxdepth 1 -name 'koralink-uploads-prod-env.*' -user "$(id -u)" -mmin +120 -delete 2>/dev/null || true
 TMPENV="$(mktemp "$TMPBASE/koralink-uploads-prod-env.XXXXXX")"
 trap 'rm -f "$TMPENV"' EXIT
@@ -76,7 +77,9 @@ for NET in $API_NETS; do
 done
 [ -n "$STORE_IP" ] || fail "storage container '$EP_HOST' not found on the API's networks ($API_NETS)"
 
-sed -i -E "s#^S3_ENDPOINT=.*#S3_ENDPOINT=http://${STORE_IP}:${EP_PORT}#" "$TMPENV"
+# Swap ONLY the host part; scheme, port and any path are preserved.
+sed -i -E "s#^(S3_ENDPOINT=[a-z]+://)${EP_HOST//./\\.}(:|/|\$)#\1${STORE_IP}\2#" "$TMPENV"
+grep -q "^S3_ENDPOINT=[a-z]*://${STORE_IP//./\\.}" "$TMPENV" || fail "S3_ENDPOINT host rewrite did not apply"
 log "prod API ${API_CTR}; storage ${EP_HOST} -> ${STORE_IP}:${EP_PORT}"
 
 UPLOADS_S3_ENV_FILE="$TMPENV" \
