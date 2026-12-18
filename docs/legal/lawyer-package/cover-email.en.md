@@ -22,8 +22,10 @@ brief.
    uploaded media (venue photos, chat photos, dispute evidence) run on our own
    infrastructure in Riyadh. The cross-border flows are transactional email, crash
    reporting, and — already running — a nightly encrypted offsite backup of the
-   database and of the uploaded media to a private repository abroad (details in the
-   attached processors table; question 7 asks you to rule on that transfer). SMS,
+   database to a private repository abroad. An encrypted offsite copy of the uploaded
+   media goes to the same repository (for production: one verified copy so far, made
+   nightly before the first venue joins). Details are in the attached processors table;
+   question 7 asks you to rule on that transfer. SMS,
    push notifications and product analytics are not active at launch.
 2. **We start as a free, invite-only beta; no card payments run in production.** Card
    top-up is switched off in production and no payment keys are installed there, so no

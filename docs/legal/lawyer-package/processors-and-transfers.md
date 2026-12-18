@@ -15,7 +15,7 @@
 | **Brevo** | Transactional email (email one-time code, notifications) | Email address | EU (Brevo SAS) | `privacySharingBody1` |
 | **Push notification service** | Web push (VAPID) | Push token, device identifier, notification payload | Provider-operated (region per provider contract — *confirm*) | `privacySharingBody1` (unnamed in copy) |
 | **Sentry** | Crash / error monitoring | Error payloads (may contain data fragments) | **EU** (`de.sentry.io`, project region pinned) | `privacySharingBody1`, `privacyCookiesBody1` |
-| **PostHog** | Product analytics (page views, user actions; session recording disabled) | Pseudonymous IDs + app events | **US cloud** (`us.i.posthog.com`) | `privacySharingBody1`, `privacyCookiesBody1` |
+| **PostHog** | Product analytics (page views, user actions; session recording disabled) | Pseudonymous IDs + app events | **EU cloud** (`eu.i.posthog.com`, code default since 2026-12-17; was US) — **OFF at launch**, consent-gated if ever enabled | `privacySharingBody1`, `privacyCookiesBody1` |
 
 ### Analytics at launch — the key is intentionally empty
 
@@ -35,11 +35,11 @@ Engineering verification (2026-11-30):
   (`apps/player-pwa/.env.local`), so enabling analytics is a **redeploy**, not a
   runtime toggle.
 
-**Consequence for the lawyer:** the app's privacy copy names PostHog as a processor
-(*"product analytics (PostHog, US cloud)"*), which is accurate for the *documented*
-architecture but describes a capability that is **switched off at launch**. Two
-questions follow (Q5, Q6 in `questions.md`): does naming a non-running processor
-create a disclosure obligation, and does the copy need a launch-state qualifier?
+**Consequence for the lawyer:** since 2026-12-14 the privacy copy says analytics are
+**not active at launch** and that, if ever switched on, they would run on PostHog's
+**EU cloud**, be collected only with consent, and be disclosed first (the in-code host
+default is `eu.i.posthog.com`; consent banner gates any init). Q5/Q6 in `questions.md`
+ask whether that wording is enough and what must happen before enabling it.
 
 ## 2. Hosting and data locations — production is inside the Kingdom
 
@@ -52,7 +52,7 @@ create a disclosure obligation, and does the copy need a launch-state qualifier?
 | Offsite encrypted backup | **Outside the Kingdom** — private GitHub repository | **LIVE since 2026-12-02**: every night at 04:00 UTC a full database dump is encrypted with age (X25519) and pushed to the private repo; the copy is decrypted and byte-verified after each push (roundtrip + remote verify). The dump therefore **already leaves the Kingdom nightly** — the transfer decision is the lawyer's, see Q7. The same repository also receives an encrypted copy of the uploaded-media buckets (staging since 2026-12-06; production: one manual copy 2026-12-18, remote-verified and restore-tested, nightly schedule to be switched on before the first venue). The private encryption key is held **with the owner**; no further detail is disclosed here. |
 | Crash reporting | EU (Sentry) | See processors above |
 | Transactional email | EU (Brevo) | See processors above |
-| Product analytics | US cloud (PostHog) | **Off at launch** — see §1 |
+| Product analytics | EU cloud (PostHog) if ever enabled | **Off at launch** — see §1 |
 
 Legacy hosting (Render US-West, Vercel, Neon US-West) **retired at the 2026-11-16
 cutover** and no longer serves production traffic. The privacy copy was corrected to
@@ -73,9 +73,10 @@ Engineering's read of the current transfer set:
 
 1. **Brevo (EU)** — email address + one-time codes + notification content.
 2. **Sentry (EU)** — error payloads, which may incidentally contain user identifiers.
-3. **Push provider** — push token + device identifier + message content.
-4. **PostHog (US)** — pseudonymous identifiers + app events, **only if the key is
-   enabled** (off at launch).
+3. **Push provider** — push token + device identifier + message content, **only once
+   push is switched on** (not active at launch).
+4. **PostHog (EU)** — pseudonymous identifiers + app events, **only if the key is
+   enabled and the user consents** (off at launch).
 5. **Offsite backup (outside the Kingdom)** — **LIVE since 2026-12-02**: a full
    database dump, encrypted with age (X25519), pushed nightly (04:00 UTC) to a
    private GitHub repository and byte-verified after each push. This is the largest

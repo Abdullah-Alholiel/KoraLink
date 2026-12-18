@@ -127,7 +127,9 @@ describe('lawyer docs D-20261210-02 send-truth (run #265)', () => {
     const flat = COVER.replace(/\s+/g, ' ');
     expect(flat).toContain('database and uploaded media (venue photos, chat photos, dispute evidence) run on our own infrastructure in Riyadh');
     expect(flat).not.toContain('production media storage is not yet');
-    expect(flat).toContain('offsite backup of the database and of the uploaded media');
+    expect(flat).toContain('An encrypted offsite copy of the uploaded media');
+    // never claim the PROD media copy is already nightly (timer not installed 2026-12-18)
+    expect(flat).not.toContain('nightly encrypted offsite backup of the database and of the uploaded media');
   });
 
   it('cover email frames the launch as a free invite beta with no money through the app', () => {

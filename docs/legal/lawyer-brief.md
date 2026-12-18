@@ -26,8 +26,8 @@ This brief exists so the lawyer's first pass can start from facts, not discovery
 > old "NEW-10 still open" wording is obsolete; the transfer already happens every
 > night). Production has **no SMS provider** — the login opens on Email; Unifonic
 > stays configured in code with the owner decision pending (the copy's "phone
-> number or email address" remains true either way). The package now carries
-> **9 questions**: Q7 became "the transfer is already happening", and new **Q9**
+> number or email address" remains true either way). The package then carried
+> **9 questions** (STALE — 10 since Q10 was added 2026-12-14; see the 2026-12-18 note): Q7 became "the transfer is already happening", and new **Q9**
 > asks the lawyer to review the proposed **live-payments terms wording**
 > (`docs/legal/lawyer-package/payments-live-wording.md`, DRAFT FOR REVIEW).
 >
