@@ -55,6 +55,14 @@
 #                               real; verification without a remote write)
 #   UPLOADS_OFFSITE_RESTORE_TEST=0  skip restore check B (canary + sample)
 #   OFFSITE_PART_BYTES=N  override the shard part size (default 64MB, floor 4096)
+#   UPLOADS_OFFSITE_LABEL=<name>  (D-20261207-03, 2026-12-18) tag a SECOND
+#                               source (e.g. `prod`): archives become
+#                               koralink-uploads-<name>-<stamp> under
+#                               uploads-<name>/YYYY/MM/ in the backup repo, so a
+#                               prod copy can never be confused with (or
+#                               overwrite) a staging copy. Empty (default) =
+#                               the original staging names + paths, unchanged.
+#                               Allowed: [a-z0-9-], 1-20 chars.
 #
 # RESTORE (P2-452 sharded layout): reassemble the parts IN ORDER, then decrypt:
 #   cat koralink-uploads-<stamp>.tar.gz.age.part-* \   # zero-padded = glob order
@@ -73,8 +81,16 @@ STATE_DIR="${UPLOADS_OFFSITE_STATE_DIR:-/home/ubuntu/backups/koralink-uploads/.o
 SKIP_PUSH="${UPLOADS_OFFSITE_SKIP_PUSH:-0}"
 RESTORE_TEST="${UPLOADS_OFFSITE_RESTORE_TEST:-1}"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
+LABEL="${UPLOADS_OFFSITE_LABEL:-}"
+case "$LABEL" in
+  '') ;;
+  # explicit list, not a range: [a-z] is locale-collation dependent in bash
+  *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) echo "UPLOADS OFFSITE FAIL: UPLOADS_OFFSITE_LABEL must match [a-z0-9-] (got '$LABEL')" >&2; exit 1 ;;
+esac
+[ "${#LABEL}" -le 20 ] || { echo "UPLOADS OFFSITE FAIL: UPLOADS_OFFSITE_LABEL longer than 20 chars" >&2; exit 1; }
 WORK="$(mktemp -d /tmp/koralink-uploads-offsite.XXXXXX)"
-ARCHIVE_BASE="koralink-uploads-${STAMP}"
+ARCHIVE_BASE="koralink-uploads-${LABEL:+${LABEL}-}${STAMP}"
+REMOTE_DIR="uploads${LABEL:+-${LABEL}}"
 # P2-452 (run #268): ENCRYPT-THEN-SPLIT. The archive ciphertext is produced
 # exactly as before (age over the whole tar.gz), then split into
 # OFFSITE_PART_BYTES (default 64MB, floor 4096) byte-range parts pushed as
@@ -384,13 +400,20 @@ verify_remote_blob() {
 
 if [ "$SKIP_PUSH" = "1" ]; then
   log "SKIP PUSH (UPLOADS_OFFSITE_SKIP_PUSH=1) — local pipeline verified; remote push skipped"
-  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, remote push skipped"
+  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, $N_PARTS part(s), remote push skipped"
   exit 0
 fi
 
-YYYY="$(date -u +%Y)"; MM="$(date -u +%m)"
-ARCHIVE_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.tar.gz.age"
-MANIFEST_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
+# P2-470 (run #281): the month dir derives from the ARCHIVE's OWN stamp
+# (embedded in ARCHIVE_BASE at :92), not the run date — a month-boundary
+# retry (archive stamped 12-31 23:59, push landing 01-01) must land on the
+# SAME path the original push used, or restore lookups by name miss the
+# parts (the stale-part prune is also scoped to one month dir).
+YM_STAMP="$(printf '%s' "$ARCHIVE_BASE" | grep -oE '20[0-9]{6}' | head -1 || true)"
+YYYY="${YM_STAMP:0:4}"; MM="${YM_STAMP:4:2}"
+case "$YYYY$MM" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) YYYY="$(date -u +%Y)"; MM="$(date -u +%m)" ;; esac
+ARCHIVE_PATH="${REMOTE_DIR}/${YYYY}/${MM}/${ARCHIVE_BASE}.tar.gz.age"
+MANIFEST_PATH="${REMOTE_DIR}/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
 
 # P2-452: every ciphertext file (archive parts + manifest) pushes through the
 # SAME primitive; parts verify RAW byte-identical (an age decrypt of a
@@ -406,20 +429,23 @@ push_verified() {
   COMMIT="$(push_blob "$LOCAL_ENC" "$REPO_PATH")" \
     || fail "gh api push failed for $REPO_PATH (repo exists? PAT has Contents:write? network?)"
   log "PUSHED ${REPO_PATH} commit ${COMMIT}"
-  local CMP_SRC="${LOCAL_PLAIN:-$LOCAL_ENC}"
+  local CMP_SRC="${LOCAL_PLAIN:-$LOCAL_ENC}" BLOB_SHA
   API_URL="repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}"
-  gh api "$API_URL" -H "Accept: application/vnd.github.raw" > "$WORK/remote-verify.age" 2>/dev/null \
+  # 2026-12-18 (D-20261207-03 prod run): fetch through the GIT BLOB endpoint,
+  # not contents/ — GitHub's contents API (raw AND base64) charset-detects
+  # small binary blobs and served a ~300-byte age file transcoded as UTF-16,
+  # while the stored blob was byte-identical (proved via git/blobs). The
+  # blob endpoint returns the stored bytes verbatim.
+  BLOB_SHA="$(gh api "$API_URL" --jq '.sha' 2>/dev/null)" \
+    || fail "remote sha lookup FAILED for $REPO_PATH"
+  [ -n "$BLOB_SHA" ] || fail "remote sha empty for $REPO_PATH"
+  gh api "repos/${GH_BACKUP_REPO}/git/blobs/${BLOB_SHA}" -H "Accept: application/vnd.github.raw" \
+    > "$WORK/remote-verify.age" 2>/dev/null \
     || fail "remote fetch FAILED for $REPO_PATH"
   [ -s "$WORK/remote-verify.age" ] || fail "remote fetch empty for $REPO_PATH"
   cmp -s "$WORK/remote-verify.age" "$CMP_SRC" \
     || fail "remote blob verification FAILED for $REPO_PATH — upload not provably intact; run NOT marked pushed"
 }
-
-if [ "$SKIP_PUSH" = "1" ]; then
-  log "SKIP PUSH (UPLOADS_OFFSITE_SKIP_PUSH=1) — local pipeline verified; remote push skipped"
-  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, $N_PARTS part(s), remote push skipped"
-  exit 0
-fi
 
 IDX=0
 for PART in "${PARTS[@]}"; do

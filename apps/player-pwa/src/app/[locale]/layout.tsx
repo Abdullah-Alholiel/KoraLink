@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
+import { INDEXING_ENABLED, canonicalAppUrl } from '@/lib/indexing';
 import IntlClientProvider from '@/providers/IntlClientProvider';
 import QueryProvider from '@/providers/QueryProvider';
 import { ObservabilityProvider } from '@/providers/ObservabilityProvider';
+import { ConsentBanner } from '@/components/common/ConsentBanner';
 import { LocationProvider } from '@/providers/LocationProvider';
 import AuthBootstrap from '@/components/auth/AuthBootstrap';
 import PushNavHandler from '@/components/layout/PushNavHandler';
@@ -53,6 +55,11 @@ export async function generateMetadata({
   const resolved = await params;
   const locale = resolved?.locale === 'en' ? 'en' : 'ar';
   return {
+    // D-20261216-02 (run #277): canonical base for og:image etc. — without it
+    // the OG image URL resolves relative to the serving origin. PR-Agent r1+r2
+    // (PR #387): parse is GUARDED and the fallback domain is single-sourced
+    // via canonicalAppUrl() (shared with robots.ts) so they can never diverge.
+    metadataBase: new URL(canonicalAppUrl()),
     title: {
       default: 'KoraLink',
       template: '%s | KoraLink',
@@ -87,7 +94,28 @@ export async function generateMetadata({
       description: locale === 'en'
       ? 'Organise and join football & padel matches near you'
       : 'نظّم وانضم إلى مباريات كرة القدم والبادل القريبة منك',
+      // D-20261216-02 (run #277): shared invite links must render a real
+      // link card. One brand card serves both locales (Arabic OG rendering
+      // is unreliable across link apps); /og-default.png is 1200×630.
+      // PR-Agent r1 (PR #387): alt text IS localized (the card image itself
+      // stays single-brand).
+      images: [
+        {
+          url: '/og-default.png',
+          width: 1200,
+          height: 630,
+          alt:
+            locale === 'en'
+              ? 'KoraLink — organise and join football & padel matches'
+              : 'كورا لينك — نظّم وانضم إلى مباريات كرة القدم والبادل',
+        },
+      ],
     },
+    // D-20261216-02 (run #277): page-level noindex while invite-beta —
+    // matches robots.ts (crawl directives) via src/lib/indexing.ts.
+    robots: INDEXING_ENABLED
+      ? { index: true, follow: true }
+      : { index: false, follow: false },
   };
 }
 
@@ -166,6 +194,10 @@ export default async function RootLayout({
                   <InstallPrompt />
                   <div className="app-shell">{children}</div>
                 </InstallLandingGuard>
+                {/* t_21195f09 (PDPL): analytics consent — mounts before the
+                    provider tree closes so it floats above everything; itself
+                    no-op when analytics are unconfigured (launch state). */}
+                <ConsentBanner />
               </LocationProvider>
             </IntlClientProvider>
           </ObservabilityProvider>

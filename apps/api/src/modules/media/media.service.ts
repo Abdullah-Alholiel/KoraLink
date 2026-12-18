@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, InternalServerErrorException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as Sentry from '@sentry/node';
 import * as schema from '../../database/schema';
@@ -17,6 +18,8 @@ import {
   MAX_CHAT_UPLOAD_OBJECTS,
 } from '../../common/storage/storage.service';
 
+import { withTimestamp } from '../../common/utils/timestamp';
+
 type DB = PostgresJsDatabase<typeof schema>;
 
 /** venues.images cap — moderation-sane, keeps the admin grid tidy. */
@@ -29,6 +32,22 @@ export const MAX_VENUE_IMAGES = 6;
  * is storage cost with no product purpose.
  */
 export const ORPHAN_GRACE_HOURS = 72;
+
+/**
+ * P2-484 (run #277, Reviewer A #277; PR-Agent r1 round-trip): the reaper's
+ * per-tick work is BOUNDED, and the bounds ROTATE instead of truncating —
+ * a fixed oldest-first window would re-select the same rows every tick and
+ * starve everything beyond the cap (rows 1001+ would NEVER be reaped).
+ * LEG A walks the stale set with an advancing OFFSET; LEG B walks the
+ * candidate set with an advancing start index. Coverage: every stale row /
+ * candidate prefix is visited within ceil(total/limit) ticks ASSUMING a
+ * stable sort key; a row whose updated_at is bumped mid-walk (e.g. a late
+ * dispute touch) can straddle a window boundary — the guarantee is then
+ * "delayed, self-correcting when the walk restarts", never lost (the sweep
+ * is idempotent and the offset resets on any partial window).
+ */
+export const ORPHAN_LEG_LIMIT = 1000;
+export const ORPHAN_CANDIDATE_LIMIT = 2000;
 
 /** UUID shape for chat-prefix match ids (mirrors storage.service UUID_RE). */
 const CHAT_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -44,6 +63,14 @@ const CHAT_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 @Injectable()
 export class MediaService {
   private readonly logger = new Logger(MediaService.name);
+  /**
+   * P2-484 (PR-Agent r1): advancing window offsets — persisted across ticks
+   * so the bounded reaper ROTATES through the stale set instead of re-selecting
+   * the same first N rows forever. Reset to 0 whenever a tick sees a set
+   * smaller than its window (everything was covered).
+   */
+  private orphanLegOffset = 0;
+  private orphanCandidateOffset = 0;
 
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
@@ -100,6 +127,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // Run #279 (Reviewer A): the venue PUT now types its client-input
+          // rejects (P2-485 pattern) — map to 400, never a wrong 500/copy.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -188,6 +220,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // Run #279 (Reviewer A): the avatar PUT now types its client-input
+          // rejects (P2-485 pattern) — map to 400, never a wrong 500/copy.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -274,6 +311,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // Run #279 (Reviewer A): the dispute PUT now types its client-input
+          // rejects (P2-485 pattern) — map to 400, never a wrong 500/copy.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -526,6 +568,11 @@ export class MediaService {
       }
       const msg = err instanceof Error ? err.message : String(err);
       if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // P2-485 (run #277): malformed matchId / empty body are client-input
+          // conditions — typed rejection maps to 400, never a 500.
+          throw new BadRequestException('Invalid upload request.');
+        }
         if (err.reason === 'unsupported-type') {
           throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
         }
@@ -592,7 +639,10 @@ export class MediaService {
   private async setUserAvatar(userId: string, path: string): Promise<boolean> {
     const updated = await this.db
       .update(users)
-      .set({ avatar_url: path })
+      // withTimestamp (run #277, Reviewer A #277 minor): the users table's
+      // other writers all stamp updated_at explicitly — the avatar write
+      // silently stalled it.
+      .set(withTimestamp({ avatar_url: path }))
       .where(eq(users.id, userId))
       .returning({ id: users.id });
     return updated.length > 0;
@@ -666,6 +716,9 @@ export class MediaService {
   async reapOrphanDisputeAttachments(): Promise<number> {
     let deleted = 0;
     let failed = 0;
+    // Run #279 (Reviewer A): count prefixes whose listing could not PROVE
+    // completion — the tick-level signal fires when this is non-zero.
+    let disputeListOutages = 0;
     try {
       const stale = await this.db
         .select({ id: disputes.id, evidence: disputes.evidence, updatedAt: disputes.updated_at })
@@ -694,8 +747,20 @@ export class MediaService {
           (attachTimes.length === 0 && row.updatedAt.getTime() < graceCutoff) ||
           (newestAttach !== null && newestAttach < graceCutoff);
         if (!isOrphan) continue;
-        const objects = await this.storage.listDisputeObjects(`disputes/${row.id.toLowerCase()}/`);
-        for (const obj of objects) {
+        // Run #279 (Reviewer A): Checked listing — a storage outage must
+        // SIGNAL (warn + Sentry), never masquerade as "nothing to delete".
+        // A partially-read bucket is never deleted from.
+        const listing = await this.storage.listDisputeObjectsChecked(
+          `disputes/${row.id.toLowerCase()}/`,
+        );
+        if (!listing.listed) {
+          disputeListOutages += 1;
+          this.logger.warn(
+            `orphan dispute reaper list failed (skipped this tick): disputes/${row.id.toLowerCase()}/`,
+          );
+          continue;
+        }
+        for (const obj of listing.objects) {
           if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
           try {
             // deleteDisputeAttachment consumes MANAGED paths (/media/…) — it
@@ -716,6 +781,17 @@ export class MediaService {
     } catch (err) {
       this.logger.error(`orphan dispute-attachment sweep failed: ${(err as Error).message}`);
       Sentry.captureException(err, { tags: { scope: 'media.orphanReaper' } });
+    }
+    // Run #279 (Reviewer A): listing outages now REACH the signal — under the
+    // old fail-open lister this condition was unreachable (dead telemetry).
+    if (disputeListOutages > 0) {
+      this.logger.warn(
+        `orphan dispute reaper: ${disputeListOutages} prefix list(s) failed — skipped this tick`,
+      );
+      Sentry.captureMessage(
+        `orphan dispute-attachment prefix list(s) failed — skipped this tick`,
+        { level: 'warning', tags: { scope: 'media.orphanReaper' } },
+      );
     }
     if (failed > 0) {
       Sentry.captureMessage(
@@ -767,7 +843,10 @@ export class MediaService {
     let listOutages = 0;
     const objectCutoff = new Date(Date.now() - ORPHAN_GRACE_HOURS * 3_600_000);
     try {
-      // LEG A: terminal matches past the grace window.
+      // LEG A: terminal matches past the grace window. Ordered + bounded
+      // (P2-484): the terminal set grows monotonically — the window ROTATES
+      // via the advancing offset (PR-Agent r1: a fixed oldest-first window
+      // would re-select the same rows every tick and starve rows 1001+).
       const staleMatches = await this.db
         .select({ id: matches.id, updatedAt: matches.updated_at })
         .from(matches)
@@ -779,7 +858,14 @@ export class MediaService {
               sql`now() - (${ORPHAN_GRACE_HOURS} * interval '1 hour')`,
             ),
           ),
-        );
+        )
+        .orderBy(asc(matches.updated_at))
+        .limit(ORPHAN_LEG_LIMIT)
+        .offset(this.orphanLegOffset);
+      // Advance/rotate: when the window covered everything that remains,
+      // restart from the oldest; otherwise step past what this tick swept.
+      this.orphanLegOffset =
+        staleMatches.length < ORPHAN_LEG_LIMIT ? 0 : this.orphanLegOffset + ORPHAN_LEG_LIMIT;
       for (const row of staleMatches) {
         const res = await this.reapChatPrefix(`chat/${row.id.toLowerCase()}/`, objectCutoff);
         deleted += res.deleted;
@@ -792,25 +878,57 @@ export class MediaService {
       // prefix ids present in the bucket (anything else is a foreign or
       // tempered key — skip, never delete); a live-row IN query over those
       // ids decides which prefixes are ownerless.
-      const candidates = Array.from(
-        new Set(
-          (await this.storage.listChatObjects('chat/'))
-            .map((o) => {
-              const id = o.key.split('/')[1] ?? '';
-              return CHAT_PREFIX_ID_RE.test(id) ? id.toLowerCase() : null;
-            })
-            .filter((id): id is string => id !== null),
-        ),
-      );
+      // Run #279 (Reviewer A): the bucket-wide listing is CHECKED — under
+      // the old fail-open lister, a storage outage produced `[]` which the
+      // leg read as "no candidates" (a false-clean tick). An outage now
+      // skips the leg and counts toward the tick-level signal.
+      // P2-484: cap the IN query — the candidate window ROTATES through the
+      // bucket set via the advancing start index (PR-Agent r1: bucket listing
+      // order is insertion order, so a fixed head slice could starve prefixes
+      // beyond the window forever).
+      const bucketListing = await this.storage.listChatObjectsChecked('chat/');
+      if (!bucketListing.listed) {
+        // Run #279 (Reviewer A): an unreadable bucket is an outage, not an
+        // empty bucket — count it so the tick-level signal fires below.
+        listOutages += 1;
+        this.logger.warn(
+          `orphan chat reaper: bucket-wide candidate list failed — LEG B skipped this tick`,
+        );
+      }
+      const candidates = bucketListing.listed
+        ? Array.from(
+            new Set(
+              bucketListing.objects
+                .map((o) => {
+                  const id = o.key.split('/')[1] ?? '';
+                  return CHAT_PREFIX_ID_RE.test(id) ? id.toLowerCase() : null;
+                })
+                .filter((id): id is string => id !== null),
+            ),
+          )
+        : [];
+      let window = candidates;
+      if (candidates.length > ORPHAN_CANDIDATE_LIMIT) {
+        const start = this.orphanCandidateOffset % candidates.length;
+        window = candidates.slice(start, start + ORPHAN_CANDIDATE_LIMIT);
+        if (window.length < ORPHAN_CANDIDATE_LIMIT) {
+          // wrap-around window: prepend from the head so the tick still
+          // processes exactly ORPHAN_CANDIDATE_LIMIT candidates
+          window = [...window, ...candidates.slice(0, ORPHAN_CANDIDATE_LIMIT - window.length)];
+        }
+        this.orphanCandidateOffset = (start + ORPHAN_CANDIDATE_LIMIT) % candidates.length;
+      } else {
+        this.orphanCandidateOffset = 0;
+      }
       const existingRows =
-        candidates.length > 0
+        window.length > 0
           ? await this.db
               .select({ id: matches.id })
               .from(matches)
-              .where(inArray(matches.id, candidates))
+              .where(inArray(matches.id, window))
           : [];
       const existing = new Set(existingRows.map((r) => r.id.toLowerCase()));
-      for (const id of candidates) {
+      for (const id of window) {
         if (existing.has(id)) continue;
         const res = await this.reapChatPrefix(`chat/${id}/`, objectCutoff);
         deleted += res.deleted;
@@ -859,7 +977,16 @@ export class MediaService {
     const listFailed: string[] = [];
     let objects: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
     try {
-      objects = await this.storage.listChatObjects(prefix);
+      // Run #279 (Reviewer A): Checked listing. The pre-refactor call was
+      // DEAD TELEMETRY — the fail-open lister swallowed every storage error
+      // into `[]`, so `listed:false` could never fire. With the Checked
+      // lister, a persistent outage now trips the tick-level Sentry signal
+      // below instead of silently skipping prefixes forever.
+      const listing = await this.storage.listChatObjectsChecked(prefix);
+      if (!listing.listed) {
+        return { deleted, listFailed, listed: false };
+      }
+      objects = listing.objects;
     } catch (err) {
       this.logger.warn(`orphan chat reaper list failed: ${prefix}: ${(err as Error).message}`);
       return { deleted, listFailed, listed: false };
@@ -878,10 +1005,4 @@ export class MediaService {
     }
     return { deleted, listFailed, listed: true };
   }
-}
-
-/** Serialize a string[] for inline SQL (jsonb literal, single-quote escaped). */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for the P2-268 orphan-sweep query builder
-function jsonbOf(arr: string[]): string {
-  return JSON.stringify(arr).replace(/'/g, "''");
 }

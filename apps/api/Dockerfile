@@ -43,6 +43,16 @@ EXPOSE 3001
 ARG GIT_SHA
 ENV GIT_SHA=$GIT_SHA
 
+# t_21195f09 (owner P1 observability): Sentry release stamp — the runtime env
+# getSentryRelease() reads first (see @sentry/node-core sdk/api.js). The
+# commit resolver in main.ts already covers Render/Coolify images via
+# GIT_SHA/RENDER_GIT_COMMIT; this ENV makes the release explicit and keeps
+# working even if the identity vars are ever renamed. Declared AFTER the
+# layers above for the same per-commit cache reason as GIT_SHA.
+# CI/Coolify: pass --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)".
+ARG SENTRY_RELEASE
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD wget -qO- http://localhost:3001/api/v1/health || exit 1
 
