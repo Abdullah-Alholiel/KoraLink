@@ -8,7 +8,11 @@ live, `release/v3` in production, live-payments wording draft added; refreshed
 below, object-storage location flagged UNVERIFIED pending an owner decision;
 refreshed 2026-12-10 (factory run #265, D-20261210-02) — cover-email storage claim
 qualified, sandbox-only beta framing made explicit, attachment list matches the
-folder (the brief ships alongside it), 9-question count corrected in the brief.*
+folder (the brief ships alongside it), 9-question count corrected in the brief;
+refreshed 2026-12-18 (owner-delegated session, final pre-send QC) — legal texts
+re-exported from the live app copy (free-beta DRAFT clause, launch-state SMS / push /
+analytics wording), production storage now VERIFIED, contact address flagged
+PENDING (domain not registered).*
 
 ## Engineering facts added 2026-12-08 (recent product changes the lawyer should know about)
 
@@ -23,21 +27,30 @@ folder (the brief ships alongside it), 9-question count corrected in the brief.*
    user accepted and WHEN (`users.terms_accepted_at` + `users.terms_version`,
    migration 0063, PR #354). No backfill by design — a fabricated consent stamp
    would be a false legal record; each account self-stamps on its next login.
-3. **Object storage location — UNVERIFIED, needs an owner decision.** The
-   privacy copy says hosting/database/storage run "inside the Kingdom (Riyadh)".
-   Hosting + database are verified (production probes + instance metadata).
-   Object storage (venue photos, avatars, dispute evidence) is **staging-only
-   today** (`apps/api/.env.example` documents it as such; production carries no
-   S3 keys) — production uploads degrade typed and no user files are stored on
-   prod. The owner must decide the production storage posture before the
-   storage sentence is relied on (see `processors-and-transfers.md` §2).
+3. **Object storage location — VERIFIED on production 2026-12-18 (was UNVERIFIED
+   2026-12-08).** The privacy copy says hosting/database/storage run "inside the
+   Kingdom (Riyadh)". Since the `release/v4` deploy (2026-12-16) production has its
+   own self-hosted S3 storage (SeaweedFS, Coolify service `koralink-prod-storage`) on
+   the same Riyadh VPS (instance metadata `me-riyadh-1`), reachable only on the
+   internal network. Venue photos, chat photos and dispute evidence store there;
+   **avatar uploads stay switched off** on production. On 2026-12-18 the stored
+   count was **zero files** (no venues yet). An **encrypted offsite copy** of the
+   production upload buckets now goes to the same private GitHub repository as the
+   database backup (first verified copy + restore test 2026-12-18) — that is a
+   transfer outside the Kingdom, covered by Q7 together with the database copy.
+4. **Support / privacy contact address — PENDING, does not work yet.** Every legal
+   text names `hello@koralink.sa`. As of 2026-12-18 the domain **`koralink.sa` is not
+   registered** (DNS NXDOMAIN, no whois record), so mail to that address cannot be
+   delivered. The owner will register the domain and mailbox (or pick another
+   address) before launch; the address is single-sourced in the app so the swap is a
+   one-line change. Q4 asks what the channel and response time must be.
 
 ## What to send, and in what order
 
 | # | File | What it is | Priority |
 |---|---|---|---|
 | 1 | `cover-email.en.md` | The email to forward — copy everything under the line, fill two bracketed fields, attach the files below | Send first |
-| 2 | `questions.md` | The **9 questions** with our engineering position on each and what we will do with the answer. Q1–Q3 and Q9 are launch-critical | **Core ask** |
+| 2 | `questions.md` | The **10 questions** with our engineering position on each and what we will do with the answer. Q1–Q3 and Q9 are launch-critical | **Core ask** |
 | 3 | `payments-live-wording.md` | DRAFT EN+AR terms wording for a launch with **live** card payments, shown next to the current sandbox sentence (Q9) | **Core ask** |
 | 4 | `lawyer-brief.md` (one level up) | What the product does, the controller/entity position, and the claims we know are still open | Context |
 | 5 | `processors-and-transfers.md` | Processor table, data locations, cross-border flows, rights tooling | Context |
@@ -87,14 +100,16 @@ review — question 9.)
 
 1. **The controller name is a placeholder** ("KoraLink Sports") and there is no CR
    number — question 1 exists precisely for this.
-2. **`hello@koralink.sa` has no reachable mail infrastructure** — the notice names it
-   as the rights channel; question 4 asks what the channel and response time must be.
+2. **`hello@koralink.sa` does not work yet — the domain `koralink.sa` is not
+   registered** (checked 2026-12-18) — the notice names it as the rights channel;
+   question 4 asks what the channel and response time must be.
 3. **The offsite backup copy is outside the Kingdom and ALREADY RUNNING** — since
    2026-12-02 the nightly encrypted database dump is pushed to the private GitHub
    repository and byte-verified; question 7 asks whether that transfer is acceptable
    (and, if not, how fast the offsite copies must be removed).
-4. **The copy names PostHog while analytics is off at launch** — question 5 asks
-   whether that needs a launch-state qualifier.
+4. **Analytics are off at launch** — since 2026-12-14 the copy says so and names
+   PostHog only as a possible future, consent-gated EU-cloud processor; question 5
+   still asks whether that wording is enough.
 
 ## Regenerating / verifying
 
