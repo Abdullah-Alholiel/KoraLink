@@ -1142,6 +1142,7 @@
     "photoUnsupported": "That file type isn't supported — use JPG, PNG or WebP.",
     "photoUploading": "Uploading photo…",
     "photoSendFail": "Photo couldn't be sent. Check your connection and try again.",
+    "photoCapReached": "This match's chat has reached its photo limit (20). Older photos would need to be removed before new ones can be added.",
     "photoAlt": "Shared photo"
   },
   "pom": {
