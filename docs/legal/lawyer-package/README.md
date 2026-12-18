@@ -42,8 +42,9 @@ PENDING (domain not registered).*
    text names `hello@koralink.sa`. As of 2026-12-18 the domain **`koralink.sa` is not
    registered** (DNS NXDOMAIN, no whois record), so mail to that address cannot be
    delivered. The owner will register the domain and mailbox (or pick another
-   address) before launch; the address is single-sourced in the app so the swap is a
-   one-line change. Q4 asks what the channel and response time must be.
+   address) before launch; the legal texts read the address from a placeholder
+   filled by two code constants (`apps/api/src/common/constants.ts`,
+   `apps/player-pwa/src/lib/support-contact.ts`), so the swap is a two-line change. Q4 asks what the channel and response time must be.
 
 ## What to send, and in what order
 

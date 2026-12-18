@@ -80,7 +80,8 @@ questions, rights requests and complaints. **This address does not work yet: the
 domain `koralink.sa` is not registered** (checked 2026-12-18: DNS NXDOMAIN, no whois
 record) — a rights request sent there cannot be delivered. Registering the domain and
 mailbox (or choosing another address) is a pending owner step before launch; the
-address is single-sourced in the app, so the swap is a one-line change. The underlying
+legal texts read the address from a placeholder filled by two code constants (API and
+app), so the swap is a two-line change. The underlying
 rights tooling (access, rectification, erasure, restriction, portability, objection)
 is **built and live-verified**. Tooling facts for this answer (status after the
 D-20261204-03 build): (a) the data export includes the user's OWN match-lobby
