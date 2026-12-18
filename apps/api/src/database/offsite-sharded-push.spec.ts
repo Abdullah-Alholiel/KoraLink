@@ -217,3 +217,61 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     expect(firstUse).toBeGreaterThan(def);
   });
 });
+
+describe('P2-470 offsite month-dir stamp anchoring (run #281)', () => {
+  // The month dir MUST derive from the artifact's OWN stamp (embedded in the
+  // filename), never the run date — a month-boundary retry (archive stamped
+  // 12-31 23:59, push landing 01-01) must land on the SAME path the original
+  // push used, or restore lookups by name miss the parts and the stale-part
+  // prune (scoped to one month dir) leaves the old parts forever.
+  // History: db's fixed-offset extraction was off by two for EVERY real dump
+  // name ('koralink-prod-…' = 14-char prefix, 'koralink-staging-…' = 16), so
+  // the case-guard silently fell back to the run date EVERY run — the
+  // documented guarantee never engaged. Regex extraction is prefix-length
+  // agnostic; offsets silently break when a prefix changes length.
+
+  it('both: no fixed-offset stamp arithmetic — regex extraction only', () => {
+    expect(UPLOADS).not.toContain('${BASE:12:4}');
+    expect(UPLOADS).not.toContain('${ARCHIVE_BASE:12:4}');
+    expect(DB).not.toContain('${BASE:12:4}');
+    expect(DB).not.toContain('BASE:16:2');
+    for (const src of [UPLOADS, DB]) {
+      expect(src).toContain("grep -oE '20[0-9]{6}'");
+      expect(src).toContain('YM_STAMP=');
+    }
+  });
+
+  it('both: the validated run-date fallback guard is retained (defense in depth)', () => {
+    for (const src of [UPLOADS, DB]) {
+      expect(src).toMatch(
+        /case "\$YYYY\$MM" in \[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\) ;; \*\) YYYY="\$\(date -u \+%Y\)"; MM="\$\(date -u \+%m\)" ;; esac/,
+      );
+    }
+  });
+
+  it('db: stamp extraction sits inside the dump-date section (after the P2-452 comment, before push_part_fresh)', () => {
+    const anchor = DB.indexOf('month-boundary retry must land on the same path the original push used');
+    const extraction = DB.indexOf('YM_STAMP=');
+    const pusher = DB.indexOf('push_part_fresh() {');
+    expect(anchor).toBeGreaterThan(-1);
+    expect(extraction).toBeGreaterThan(anchor);
+    expect(pusher).toBeGreaterThan(extraction);
+  });
+
+  it('uploads: stamp extraction sits at the month-dir assignment (after the live skip-push exit, before ARCHIVE_PATH)', () => {
+    const skipExit = UPLOADS.indexOf('if [ "$SKIP_PUSH" = "1" ]; then');
+    const extraction = UPLOADS.indexOf('YM_STAMP=');
+    const archivePath = UPLOADS.indexOf('ARCHIVE_PATH="${REMOTE_DIR}/${YYYY}/${MM}/');
+    expect(skipExit).toBeGreaterThan(-1);
+    expect(extraction).toBeGreaterThan(skipExit);
+    expect(archivePath).toBeGreaterThan(extraction);
+  });
+
+  it('uploads: EXACTLY ONE skip-push exit block (dead duplicate block removed — run #281 Reviewer A)', () => {
+    expect(UPLOADS.split('if [ "$SKIP_PUSH" = "1" ]; then').length - 1).toBe(1);
+  });
+
+  it('uploads: the live skip-push exit carries the part count (operator sees the sharded shape)', () => {
+    expect(UPLOADS).toContain('$N_PARTS part(s), remote push skipped');
+  });
+});

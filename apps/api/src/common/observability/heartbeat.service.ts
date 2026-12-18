@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 // VALUE import, not `import type`: the DI token is emitted from
 // design:paramtypes — a type-only import erases it to `Function` and Nest
 // boot-fails with "can't resolve dependencies of the HeartbeatService"
@@ -45,6 +45,10 @@ const HEARTBEAT_TIMEOUT_MS = 3_000;
 
 @Injectable()
 export class HeartbeatService {
+  // P2-495 (run #281): structured logging — console output bypassed Pino, so
+  // heartbeat failures never landed in journald with the service context.
+  private readonly logger = new Logger(HeartbeatService.name);
+
   constructor(private readonly config: ConfigService) {}
 
   /** Read the push URL for a job (public for tests/diagnostics). */
@@ -73,7 +77,7 @@ export class HeartbeatService {
       if (!res.ok) {
         // Body is never read/logged (monitor URLs are secrets-adjacent;
         // only the status code is diagnostic).
-        console.warn(
+        this.logger.warn(
           `[heartbeat] ${job} monitor answered HTTP ${res.status} — check the monitor's own dashboard`,
         );
         return false;
@@ -82,7 +86,7 @@ export class HeartbeatService {
     } catch {
       // Timeout / DNS / refused: the OUTSIDE monitor being down must never
       // fail the job. Next successful run retries naturally.
-      console.warn(`[heartbeat] ${job} ping failed or timed out (${HEARTBEAT_TIMEOUT_MS}ms cap)`);
+      this.logger.warn(`[heartbeat] ${job} ping failed or timed out (${HEARTBEAT_TIMEOUT_MS}ms cap)`);
       return false;
     }
   }

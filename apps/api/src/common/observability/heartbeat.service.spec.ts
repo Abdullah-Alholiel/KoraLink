@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import { HeartbeatService, HEARTBEAT_JOBS } from './heartbeat.service';
 import type { ConfigService } from '@nestjs/config';
 
@@ -66,7 +69,10 @@ describe('HeartbeatService (t_21195f09)', () => {
   });
 
   it('non-2xx monitor answer → warn, resolves false, never throws', async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // P2-495 (run #281): logging moved console.warn → Nest Logger (Pino/journald).
+    // Nest Logger writes to process.stdout/stderr directly, so the spy rides
+    // Logger.prototype.warn, not console.
+    const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     fetchMock.mockResolvedValue(new Response(null, { status: 500 }));
     const svc = new HeartbeatService(makeConfig({ HEARTBEAT_URL_WALLET_RECONCILE: 'https://hc-ping.com/x' }));
     await expect(svc.fire('WALLET_RECONCILE')).resolves.toBe(false);
@@ -77,13 +83,23 @@ describe('HeartbeatService (t_21195f09)', () => {
   });
 
   it('rejected fetch (dead monitor / timeout) → warn, resolves false, never throws', async () => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     fetchMock.mockRejectedValue(new Error('getaddrinfo ENOTFOUND'));
     const svc = new HeartbeatService(makeConfig({ HEARTBEAT_URL_PUSH_SWEEP: 'https://hc-ping.com/y' }));
     await expect(svc.fire('PUSH_SWEEP')).resolves.toBe(false);
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(warnSpy.mock.calls[0][0]).not.toContain('hc-ping.com');
     warnSpy.mockRestore();
+  });
+
+  // P2-495 (run #281) source tripwire: the service must never regress to
+  // console.* — that bypasses Pino structured logging, so heartbeat failures
+  // vanish from journald error scans (Phase 1.6 discipline).
+  it('P2-495: source has no console.* — logging goes through the Nest Logger', () => {
+    const src = readFileSync(join(__dirname, 'heartbeat.service.ts'), 'utf8');
+    expect(src).not.toMatch(/console\.(log|warn|error|info)/);
+    expect(src).toContain('new Logger(HeartbeatService.name)');
+    expect(src).toContain('this.logger.warn(');
   });
 
   it('urlFor trims and returns undefined on empty (never a truthy blank)', () => {
