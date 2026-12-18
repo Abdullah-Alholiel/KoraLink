@@ -231,10 +231,13 @@ describe('P2-470 offsite month-dir stamp anchoring (run #281)', () => {
   // agnostic; offsets silently break when a prefix changes length.
 
   it('both: no fixed-offset stamp arithmetic — regex extraction only', () => {
-    expect(UPLOADS).not.toContain('${BASE:12:4}');
-    expect(UPLOADS).not.toContain('${ARCHIVE_BASE:12:4}');
-    expect(DB).not.toContain('${BASE:12:4}');
-    expect(DB).not.toContain('BASE:16:2');
+    // Ban the whole class, not just the historical literals (PR-Agent r1 MINOR,
+    // run #281): ANY substring arithmetic on the artifact-name vars recreates
+    // the run-date-fallback bug the next time a name prefix changes length.
+    // (Substring arithmetic on YM_STAMP itself is fine — it operates on the
+    // regex-extracted stamp, not the filename.)
+    expect(UPLOADS).not.toMatch(/\$\{(?:BASE|ARCHIVE_BASE):[0-9]+:[0-9]+\}/);
+    expect(DB).not.toMatch(/\$\{(?:BASE|ARCHIVE_BASE|ENC):[0-9]+:[0-9]+\}/);
     for (const src of [UPLOADS, DB]) {
       expect(src).toContain("grep -oE '20[0-9]{6}'");
       expect(src).toContain('YM_STAMP=');
