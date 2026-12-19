@@ -254,6 +254,16 @@ const stamp = new Date()
     .toISOString()
     .replace(/[-:]/g, '')
     .replace(/\.\d+Z$/, 'Z');
+// The RESOLVED path of the release currently being served (or null). Read
+// BEFORE the id is minted: the --force suffix loop below must know whether
+// the freshly minted id collides with the LIVE release dir (PR-Agent r4 on
+// PR #406 caught the TDZ crash — the loop used to read this AFTER the loop).
+const currentTarget = existsSync(currentLink) ? safeRealpath(currentLink) : null;
+// Idempotency: the served release already carries this sha → nothing to do.
+if (!force && currentTarget && basenameOf(currentTarget).endsWith(`-${sha || 'nosha'}`)) {
+    log(`⏭  The served release already carries ${sha || 'nosha'} — nothing to publish.`);
+    process.exit(0);
+}
 let releaseId = `${stamp}-${sha || 'nosha'}`;
 // --force on the release id CURRENTLY BEING SERVED: without this, the
 // rmSync below would delete the live served tree out from under the running
@@ -266,13 +276,6 @@ while (currentTarget && basenameOf(currentTarget) === releaseId) {
     forceSuffix += 1;
 }
 const releaseDir = join(releasesDir, releaseId);
-
-// Idempotency: the served release already carries this sha → nothing to do.
-const currentTarget = existsSync(currentLink) ? safeRealpath(currentLink) : null;
-if (!force && currentTarget && basenameOf(currentTarget).endsWith(`-${sha || 'nosha'}`)) {
-    log(`⏭  The served release already carries ${sha || 'nosha'} — nothing to publish.`);
-    process.exit(0);
-}
 
 log(`── publishing ${appName} → ${releaseId} ──`);
 
@@ -339,15 +342,21 @@ const liveUnit = (() => {
         return '';
     }
 })();
+/** Rollback context for a failed FIRST publish (see the health-gate rollback). */
+let unitMigrated = false;
+let unitWasSharedCheckout = false;
+let userUnitDir = null;
 if (liveUnit.includes('/home/ubuntu/projects/koralink/apps/api')) {
+    unitWasSharedCheckout = true;
     const repoUnit = join(appDir, 'deploy', APP_CONFIG.unitFile);
     if (!existsSync(repoUnit)) fail(`Unit migration needed but ${repoUnit} is missing.`);
-    const userUnitDir = dirname(
+    userUnitDir = dirname(
         run(systemctlBin, ['--user', 'show', APP_CONFIG.service, '-p', 'FragmentPath', '--value']).trim(),
     );
     const targetUnit = join(userUnitDir, APP_CONFIG.unitFile);
     copyFileSync(repoUnit, targetUnit);
     run(systemctlBin, ['--user', 'daemon-reload']);
+    unitMigrated = true;
     log(`✔ Unit migrated → ${targetUnit} (WorkingDirectory now the deploy dir).`);
 } else if (liveUnit.includes('koralink-deploy/api/current')) {
     log('   unit already serves the deploy dir — no migration needed.');
@@ -462,12 +471,13 @@ if (serving) {
 // ── 9. Roll back if the new release never answered ──────────────────────────
 if (!serving) {
     console.error('⚠ Health gate FAILED — rolling back to the previous release.');
-    if (previousTarget) {
+    if (previousTarget || previousLink) {
         try {
             unlinkSync(tmpLink);
         } catch {
             /* no stale temp link */
         }
+        // Restore the SAME relative form the normal swap writes.
         const restoreTarget = previousLink || previousTarget;
         symlinkSync(restoreTarget, tmpLink);
         run('mv', ['-T', tmpLink, currentLink]);
@@ -477,8 +487,23 @@ if (!serving) {
         } catch {
             /* the old process may still be running */
         }
+    } else if (unitMigrated && unitWasSharedCheckout) {
+        // First-ever publish (no previous release): restore the OLD serving
+        // posture — this publish migrated the unit off the shared checkout,
+        // so without this `current` would stay pointed at the broken release
+        // while the exit text claims "the previous release keeps serving"
+        // (PR-Agent r4 on PR #406).
+        const oldUnit = join(appDir, 'deploy', 'koralink-api.shared-checkout.service');
+        try {
+            copyFileSync(oldUnit, join(userUnitDir, APP_CONFIG.unitFile));
+            run(systemctlBin, ['--user', 'daemon-reload']);
+            run(systemctlBin, ['--user', 'restart', APP_CONFIG.service]);
+            log('✔ Restored the shared-checkout unit (pre-migration posture).');
+        } catch (err) {
+            console.error(`❌ Could not restore the pre-migration unit: ${err.message}`);
+        }
     } else {
-        console.error('❌ No previous release to roll back to.');
+        console.error('❌ No previous release exists to roll back to.');
     }
     try {
         unlinkSync(inProgressMarker);
