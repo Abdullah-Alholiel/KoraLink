@@ -299,14 +299,30 @@ depManifest.update(readFileSync(join(repoRoot, 'package-lock.json')));
 const depsHash = depManifest.digest('hex').slice(0, 16);
 const cacheEntry = join(depsCacheDir, depsHash);
 const worktreeNodeModules = join(appDir, 'node_modules');
+// The workspace install usually HOISTS everything to the root node_modules
+// (npm lifts packages as high as they can go; turbo builds fine with NO
+// apps/api/node_modules at all — verified live on the deploy worktree).
+// Node resolves upward (release/node_modules → …), so any tree that
+// actually contains @nestjs/core works; prefer the app-local install when
+// it exists, fall back to the root install otherwise.
+const rootnodeModules = join(repoRoot, 'node_modules');
+const depsSource = existsSync(join(worktreeNodeModules, '@nestjs', 'core'))
+    ? worktreeNodeModules
+    : existsSync(join(rootnodeModules, '@nestjs', 'core'))
+      ? rootnodeModules
+      : null;
 if (!existsSync(join(cacheEntry, 'node_modules'))) {
-    if (!existsSync(join(worktreeNodeModules, '@nestjs', 'core'))) {
-        fail(`No node_modules at ${worktreeNodeModules} — install deps before publishing.`);
+    if (!depsSource) {
+        fail(
+            `No node_modules with @nestjs/core at ${worktreeNodeModules} or ${rootnodeModules} — install deps before publishing.`,
+        );
     }
     rmSync(cacheEntry, { recursive: true, force: true });
     mkdirSync(cacheEntry, { recursive: true });
-    log(`   seeding deps cache ${depsHash} (first publish of this dependency set)…`);
-    run('rsync', ['-a', '--delete', `${worktreeNodeModules}/`, `${join(cacheEntry, 'node_modules')}/`]);
+    log(
+        `   seeding deps cache ${depsHash} from ${depsSource === rootnodeModules ? 'the ROOT install (hoisted workspace layout)' : 'the app-local install'} (first publish of this dependency set)…`,
+    );
+    run('rsync', ['-a', '--delete', `${depsSource}/`, `${join(cacheEntry, 'node_modules')}/`]);
 } else {
     log(`   deps cache hit ${depsHash} — reusing the proven dependency tree.`);
 }
