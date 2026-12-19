@@ -1,0 +1,28 @@
+[Unit]
+Description=KoraLink API (NestJS — legacy shared-checkout serve path)
+After=network-online.target
+Wants=network-online.target
+
+# The PRE-migration unit, kept verbatim so publish-api.mjs can restore the
+# old serving posture if the FIRST publish after the unit migration fails its
+# health gate with no previous release to roll back to (PR-Agent r4 on
+# PR #406: without this, `current` stays pointed at the broken release while
+# the exit text claims "the previous release keeps serving").
+# publish-api.mjs installs koralink-api.service (release-dir based) on
+# migration; this file is the restore artifact for that one window.
+
+[Service]
+Type=simple
+WorkingDirectory=/home/ubuntu/projects/koralink/apps/api
+EnvironmentFile=/home/ubuntu/projects/koralink/apps/api/.env
+ExecStart=/home/ubuntu/.local/bin/node dist/src/main.js
+Restart=on-failure
+RestartSec=5
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=koralink-api
+
+[Install]
+WantedBy=default.target
