@@ -1,13 +1,13 @@
 # OWNER-QUEUE — Abdullah's one-stop action list (refreshed 2026-12-18 owner-delegated session, after run #280)
 
-## Snapshot (2026-12-19 ~03:10Z, factory run #282)
-- **Factory run #282 merged+deployed:** #406 `ea7802ba` (P2-497 — deploy publishes the API + syncs ops scripts; tier C) + hotfixes `de50e6ae`/`ad7b23af` (deploy-recovery, justified in the run report). Live deploy ALL GREEN; KC-29 opened. **Promote PR #388 (DRAFT, OWNER MERGE ONLY) now needs re-pin: staging is 236 ahead of main at `ad7b23af`, ZERO migrations riding — refresh title/body at the next run or at the sitting.**
+## Snapshot (2026-12-19 ~16:1xZ, factory run #283)
+- **Factory run #283:** P2-498 BUILT — PR #407 `62b8e6fa` (uploads-offsite push ladder: skip/recovery + stale-set prune + dead-helper removal; all 4 ladder branches LIVE-drilled on the real GitHub API; drill artifacts cleaned). KC-23 + KC-26 CLOSED with today's evidence (06:37Z reaper deleted the 1 orphan, buckets chat_prefix=0; 04:47Z uploads fire OK on the month-dir shape). **KC-30 opened: tonight's 04:47Z nightly is the first REAL fire on the ladder script — expect the fresh-PUT path (ladder branches engage only on same-base re-runs).** P2-499 scope corrected 8→12 pages; P2-500 scope extended (rollback is-active proof + loud sync warn).
 - Owner reviews all 12-22/23 items per D-20261218-03 (unchanged). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after 12-22 review.
 - **Owner away; delegated session 2026-12-18 answered the waiting cards with the recommended defaults** (D-20261218-03 in DECISIONS.md). Owner reviews 2026-12-22/23. Report: `kanban/RUNS/2026-12-18T0455Z-owner-delegated.md`.
-- Merged this session (staging): **#402** `634c63af` (prod uploads offsite backup, tier B) · **#403** `c371be0c` (lawyer package final QC, tier C). **Factory run #281 merged:** #405 `8f98057b` (P2-470+P2-495, tier C) · **#399 `36031e51` (consent-banner — was awaiting merge; merged + deployed by the factory per the run directive; owner still reviews 12-22/23)**. Open PRs: #388 (promote DRAFT, OWNER MERGE ONLY, re-pinned 36031e51). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after 12-22 review.
+- Merged this session (staging): **#402** `634c63af` (prod uploads offsite backup, tier B) · **#403** `c371be0c` (lawyer package final QC, tier C). **Factory run #281 merged:** #405 `8f98057b` (P2-470+P2-495, tier C) · **#399 `36031e51` (consent-banner — was awaiting merge; merged + deployed by the factory per the run directive; owner still reviews 12-22/23)**. **Run #282 merged:** #406 `ea7802ba` (P2-497 deploy publishing + scripts sync, tier C) + hotfixes. Open PRs: #388 (promote DRAFT, OWNER MERGE ONLY — re-pin due at merge-prep: staging 239 ahead at the docs tip; #407 rides after its merge), #407 (P2-498, CI at report time).
 - Prod: `release/v4` `f04392b3` — API health 200, PWA 200, admin 200 (→ /dashboard login) · 4 players, 0 admins, 0 venues · Redis (Valkey) connected · top-up OFF · Turnstile ON (real keys)
-- Staging: API/PWA 200, admin 307→login · Turnstile ON (Cloudflare test keys) · top-up ON (sandbox)
-- Promote gap: 236 ahead of main · pending migrations: ZERO
+- Staging: API/PWA 200, admin 307→login · Turnstile ON (Cloudflare test keys) · top-up ON (sandbox) · **API serving from `~/koralink-deploy/api/releases/` (P2-497 path, release 20261219T030236Z-ad7b23afd33a, cwd-verified run #283)**
+- Promote gap: 239 ahead of main · pending migrations: ZERO
 
 ## The sitting list (from readiness/owner-manual/v4-sitting-sheet.md — one sitting clears these)
 | ID | What's needed | Close line | Deadline |
