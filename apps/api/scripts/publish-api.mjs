@@ -254,7 +254,17 @@ const stamp = new Date()
     .toISOString()
     .replace(/[-:]/g, '')
     .replace(/\.\d+Z$/, 'Z');
-const releaseId = `${stamp}-${sha || 'nosha'}`;
+let releaseId = `${stamp}-${sha || 'nosha'}`;
+// --force on the release id CURRENTLY BEING SERVED: without this, the
+// rmSync below would delete the live served tree out from under the running
+// process AND void the rollback target (previousTarget points at the
+// destroyed dir — PR-Agent r3 on PR #406). Suffix the id until it differs,
+// so the live tree stays intact and remains the rollback target.
+let forceSuffix = 2;
+while (currentTarget && basenameOf(currentTarget) === releaseId) {
+    releaseId = `${releaseId}-r${forceSuffix}`;
+    forceSuffix += 1;
+}
 const releaseDir = join(releasesDir, releaseId);
 
 // Idempotency: the served release already carries this sha → nothing to do.
