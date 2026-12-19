@@ -127,8 +127,8 @@ for f in $SYNC_SCRIPTS; do
     echo "    [ok] $f already in sync"
     continue
   fi
-  TMP="$(mktemp "$SHARED_ROOT/scripts/.tmp-$f.XXXXXX")"
-  cp "$SRC" "$TMP"
+  TMP="$(mktemp "$SHARED_ROOT/scripts/.tmp-$f.XXXXXX")" || die "mktemp failed for $f" 1
+  cp "$SRC" "$TMP" || die "cp $f to temp failed" 1
   chmod --reference="$DST" "$TMP" 2>/dev/null || chmod 755 "$TMP"
   # PR-Agent r1+r3 on PR #406: EVERY check runs on the TEMP file BEFORE the
   # rename — bash -n (syntax) and cmp (byte-identity) — so a syntax-broken OR
@@ -136,7 +136,7 @@ for f in $SYNC_SCRIPTS; do
   # timers exec these paths; die-after-swap with no restore is the trap).
   bash -n "$TMP" || die "sync source $f fails bash -n — fix the script in the deploy worktree; nothing was replaced" 1
   cmp -s "$SRC" "$TMP" || die "temp copy of $f differs from the deploy worktree (truncated cp?) — nothing was replaced" 1
-  mv -T "$TMP" "$DST"
+  mv -T "$TMP" "$DST" || die "rename of $f into the shared checkout FAILED — the shared copy is untouched (permissions?)" 1
   echo "    [ok] synced $f → shared checkout (pre-rename bash -n + cmp, atomic rename)"
 done
 

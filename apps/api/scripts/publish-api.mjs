@@ -363,6 +363,26 @@ if (liveUnit.includes('/home/ubuntu/projects/koralink/apps/api')) {
 } else if (liveUnit) {
     fail(`Live unit is unrecognized (neither the shared checkout nor the deploy dir) — refusing to touch it. Inspect the unit file and update apps/api/deploy/${APP_CONFIG.unitFile} to match.`);
 }
+// Post-migration proof (PR-Agent r6 on PR #406): re-read the LOADED unit and
+// require it to actually name the deploy dir before anything is swapped. A
+// first publish whose copyFileSync landed but whose daemon-reload failed
+// (or an unreadable FragmentPath) must fail loud HERE — otherwise every
+// later deploy restarts the stale unit, the /proc proof returns null, gets
+// "skipped", and the deploy is credited while old code serves (the exact
+// run-#281 class). From this point the gate REFUSES to credit a publish
+// when the loaded unit does not name the deploy dir.
+const unitNow = (() => {
+    try {
+        const p = run(systemctlBin, ['--user', 'show', APP_CONFIG.service, '-p', 'FragmentPath', '--value']).trim();
+        return p ? readFileSync(p, 'utf8') : '';
+    } catch {
+        return '';
+    }
+})();
+const unitOnDeployDir = unitNow.includes('koralink-deploy/api/current');
+if (unitMigrated && !unitOnDeployDir) {
+    fail('Unit migration did not take effect (daemon-reload failed?) — systemd still loads the old unit; not swapping.');
+}
 
 // ── 5. Validate the release BEFORE it can be served ─────────────────────────
 const required = [
@@ -470,11 +490,13 @@ if (serving) {
         log(`✔ Served-tree proof: the process runs from releases/${releaseId}.`);
     } else {
         log('   (could not read the process working directory — served-tree proof skipped)');
-        // Double-failure guard (PR-Agent r5 on PR #406): a skipped proof is
-        // acceptable only when the restart itself succeeded. A failed
-        // restart + no proof = nothing says the new tree is being served.
-        if (restartFailed) {
-            log('⚠ The restart command failed AND the served-tree proof is unavailable — not crediting.');
+        // Double-failure guard (PR-Agent r5+r6 on PR #406): a skipped proof is
+        // acceptable only when the restart succeeded AND the loaded unit is
+        // the deploy-dir unit. A failed restart, or a unit that still serves
+        // the shared checkout, means nothing says the new tree is being
+        // served — never credit.
+        if (restartFailed || !unitOnDeployDir) {
+            log('⚠ The restart failed OR the loaded unit does not serve the deploy dir — not crediting.');
             serving = false;
         }
     }
