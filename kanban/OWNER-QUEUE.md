@@ -1,11 +1,13 @@
 # OWNER-QUEUE — Abdullah's one-stop action list (refreshed 2026-12-18 owner-delegated session, after run #280)
 
-## Snapshot (2026-12-18 ~17:00Z, factory run #281)
+## Snapshot (2026-12-19 ~03:10Z, factory run #282)
+- **Factory run #282 merged+deployed:** #406 `ea7802ba` (P2-497 — deploy publishes the API + syncs ops scripts; tier C) + hotfixes `de50e6ae`/`ad7b23af` (deploy-recovery, justified in the run report). Live deploy ALL GREEN; KC-29 opened. **Promote PR #388 (DRAFT, OWNER MERGE ONLY) now needs re-pin: staging is 236 ahead of main at `ad7b23af`, ZERO migrations riding — refresh title/body at the next run or at the sitting.**
+- Owner reviews all 12-22/23 items per D-20261218-03 (unchanged). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after 12-22 review.
 - **Owner away; delegated session 2026-12-18 answered the waiting cards with the recommended defaults** (D-20261218-03 in DECISIONS.md). Owner reviews 2026-12-22/23. Report: `kanban/RUNS/2026-12-18T0455Z-owner-delegated.md`.
 - Merged this session (staging): **#402** `634c63af` (prod uploads offsite backup, tier B) · **#403** `c371be0c` (lawyer package final QC, tier C). **Factory run #281 merged:** #405 `8f98057b` (P2-470+P2-495, tier C) · **#399 `36031e51` (consent-banner — was awaiting merge; merged + deployed by the factory per the run directive; owner still reviews 12-22/23)**. Open PRs: #388 (promote DRAFT, OWNER MERGE ONLY, re-pinned 36031e51). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after 12-22 review.
 - Prod: `release/v4` `f04392b3` — API health 200, PWA 200, admin 200 (→ /dashboard login) · 4 players, 0 admins, 0 venues · Redis (Valkey) connected · top-up OFF · Turnstile ON (real keys)
 - Staging: API/PWA 200, admin 307→login · Turnstile ON (Cloudflare test keys) · top-up ON (sandbox)
-- Promote gap: 226 ahead of main · pending migrations: ZERO
+- Promote gap: 236 ahead of main · pending migrations: ZERO
 
 ## The sitting list (from readiness/owner-manual/v4-sitting-sheet.md — one sitting clears these)
 | ID | What's needed | Close line | Deadline |
