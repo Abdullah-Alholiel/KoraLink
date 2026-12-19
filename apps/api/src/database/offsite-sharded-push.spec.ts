@@ -296,7 +296,13 @@ describe('P2-498 uploads push ladder + stale-set prune (run #283)', () => {
   it('uploads: push_verified walks the ladder — sha-probe → SKIP (return 0) → RECOVERY OVERWRITE → fresh PUT', () => {
     const fnStart = UPLOADS.indexOf('push_verified()');
     expect(fnStart).toBeGreaterThan(-1);
-    const body = UPLOADS.slice(fnStart, UPLOADS.indexOf('IDX=0', fnStart));
+    // PR-Agent r1 on PR #407: a renamed/removed 'IDX=0' anchor would make
+    // indexOf return -1 and slice(fnStart, -1) silently span the whole file,
+    // degenerating this boundary assertion into an unbounded whole-file match
+    // — fail loud on the anchor instead.
+    const bodyEnd = UPLOADS.indexOf('IDX=0', fnStart);
+    expect(bodyEnd).toBeGreaterThan(fnStart);
+    const body = UPLOADS.slice(fnStart, bodyEnd);
     expect(body).toContain('remote_sha_of');
     expect(body).toContain('RECOVERY OVERWRITE');
     // the skip path must NEVER fall through to a PUT — return 0 on byte-identical
