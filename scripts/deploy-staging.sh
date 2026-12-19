@@ -130,10 +130,13 @@ for f in $SYNC_SCRIPTS; do
   TMP="$(mktemp "$SHARED_ROOT/scripts/.tmp-$f.XXXXXX")"
   cp "$SRC" "$TMP"
   chmod --reference="$DST" "$TMP" 2>/dev/null || chmod 755 "$TMP"
+  # PR-Agent r1 on PR #406: validate BEFORE the rename — mv -T is atomic, so
+  # a syntax-broken temp file must never replace the live script even for a
+  # second (the nightly timers exec these paths).
+  bash -n "$TMP" || die "sync source $f fails bash -n — fix the script in the deploy worktree; nothing was replaced" 1
   mv -T "$TMP" "$DST"
   cmp -s "$SRC" "$DST" || die "sync verify FAILED for $f (shared copy differs from the deploy worktree)" 1
-  bash -n "$DST" || die "synced $f fails bash -n — reverting is manual; fix the source script" 1
-  echo "    [ok] synced $f → shared checkout (atomic rename, cmp + bash -n verified)"
+  echo "    [ok] synced $f → shared checkout (atomic rename, cmp verified; bash -n pre-rename)"
 done
 
 say "STEP 6: verify the three services"

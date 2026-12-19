@@ -72,6 +72,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import {
+    chmodSync,
     copyFileSync,
     createHash,
     existsSync,
@@ -81,6 +82,7 @@ import {
     readlinkSync,
     realpathSync,
     rmSync,
+    statSync,
     symlinkSync,
     unlinkSync,
     writeFileSync,
@@ -294,24 +296,22 @@ run('rsync', ['-a', '--delete', `${join(cacheEntry, 'node_modules')}/`, `${join(
 // from staging) → the shared checkout's apps/api/.env (first migration).
 // Without it the unit's EnvironmentFile is empty and the API boots dead.
 const prevEnv = currentTarget ? join(currentTarget, APP_CONFIG.envName) : null;
-const envCandidates = [prevEnv, join(appDir, '.env'), join(defaultRepoRoot, 'apps', 'api', '.env')].filter(
-    (p) => p && existsSync(p),
-);
+const envLooked = [prevEnv, join(appDir, '.env'), join(defaultRepoRoot, 'apps', 'api', '.env')];
+const envCandidates = envLooked.filter((p) => p && existsSync(p));
 if (envCandidates.length === 0) {
-    fail(`No env source found (looked for ${envCandidates.join(', ')} on previous attempts) — not swapping.`);
+    fail(`No env source found (looked for ${envLooked.join(', ')}) — not swapping.`);
 }
-copyFileSync(envCandidates[0], join(releaseDir, APP_CONFIG.envName));
+const releaseEnv = join(releaseDir, APP_CONFIG.envName);
+copyFileSync(envCandidates[0], releaseEnv);
+// PR-Agent r1 on PR #406: the copy lands with the process umask (0644) — the
+// release carries DB/API secrets, so force 0600.
+chmodSync(releaseEnv, 0o600);
 log(`✔ env file: ${envCandidates[0] === prevEnv ? 'carried from the previous release' : envCandidates[0]}`);
 
 // ── 4. One-time unit migration ──────────────────────────────────────────────
 // The repo copy serves ~/koralink-deploy/api/current. If the LIVE unit still
 // names the shared checkout, install the repo copy + daemon-reload BEFORE
 // the swap, so the restart that follows picks the new WorkingDirectory.
-const liveUnitPath = join(
-    run('bash', ['-c', "systemctl --user show -p FragmentPath --value"]).trim() || '',
-    '..',
-    'koralink-api.service',
-);
 const liveUnit = (() => {
     try {
         const p = run(systemctlBin, ['--user', 'show', APP_CONFIG.service, '-p', 'FragmentPath', '--value']).trim();
@@ -474,9 +474,16 @@ try {
     log(`⚠ Prune step failed (non-fatal): ${err.message}`);
 }
 // Keep the deps cache to the 2 most recent entries (each ~250MB for the API).
+// Order by mtime (hash names are not ordered by recency) and ALWAYS keep the
+// entry this publish just used (PR-Agent r1 on PR #406: a lexicographic sort
+// could prune the active hash and force a full reseed next publish).
 try {
-    const entries = readdirSync(depsCacheDir).sort().reverse();
-    for (const stale of entries.slice(2)) {
+    const entries = readdirSync(depsCacheDir)
+        .map((name) => ({ name, mtime: statSync(join(depsCacheDir, name)).mtimeMs }))
+        .sort((a, b) => b.mtime - a.mtime)
+        .map((e) => e.name)
+        .filter((name) => name !== depsHash);
+    for (const stale of entries.slice(1)) {
         rmSync(join(depsCacheDir, stale), { recursive: true, force: true });
     }
 } catch {

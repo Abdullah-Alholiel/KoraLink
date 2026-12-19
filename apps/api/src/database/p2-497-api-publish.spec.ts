@@ -56,12 +56,14 @@ describe('P2-497 deploy publishes the API + syncs ops scripts', () => {
     }
   });
 
-  it('the scripts sync lands each file via atomic rename and verifies it (cmp + bash -n)', () => {
+  it('the scripts sync lands each file via atomic rename and verifies it (cmp + pre-rename bash -n)', () => {
     // mv -T over the destination = rename(2): a timer firing mid-write can
-    // never exec a half-written script.
+    // never exec a half-written script. bash -n runs on the TEMP file BEFORE
+    // the rename (PR-Agent r1 on PR #406) so a syntax-broken source never
+    // replaces the live script at all.
     expect(DEPLOY).toMatch(/mv -T "\$TMP" "\$DST"/);
+    expect(DEPLOY).toMatch(/bash -n "\$TMP" \|{2} die/);
     expect(DEPLOY).toMatch(/cmp -s "\$SRC" "\$DST" \|{2} die/);
-    expect(DEPLOY).toMatch(/bash -n "\$DST" \|{2} die/);
   });
 
   it('publish-api.mjs swaps the served tree with one atomic rename(2)', () => {
