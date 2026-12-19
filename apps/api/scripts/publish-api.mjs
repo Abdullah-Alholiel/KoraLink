@@ -417,10 +417,15 @@ writeFileSync(inProgressMarker, `${releaseId} ${new Date().toISOString()}\n`);
 
 // ── 8. Restart + health gate (real poll loop — NOT a fixed sleep) ───────────
 let serving = false;
+let restartFailed = false;
 try {
     run(systemctlBin, ['--user', 'restart', APP_CONFIG.service]);
     log(`✔ Restarted ${APP_CONFIG.service}`);
 } catch (err) {
+    // PR-Agent r5 on PR #406: a failed restart must not be silently credited
+    // — if the /proc proof is ALSO unavailable (double failure), the gate
+    // refuses to credit the release and rolls back.
+    restartFailed = true;
     log(`⚠ Could not restart ${APP_CONFIG.service}: ${err.message}`);
 }
 // Stabilization (PR-Agent r2 on PR #406): the FIRST ok is NOT the verdict —
@@ -465,45 +470,55 @@ if (serving) {
         log(`✔ Served-tree proof: the process runs from releases/${releaseId}.`);
     } else {
         log('   (could not read the process working directory — served-tree proof skipped)');
+        // Double-failure guard (PR-Agent r5 on PR #406): a skipped proof is
+        // acceptable only when the restart itself succeeded. A failed
+        // restart + no proof = nothing says the new tree is being served.
+        if (restartFailed) {
+            log('⚠ The restart command failed AND the served-tree proof is unavailable — not crediting.');
+            serving = false;
+        }
     }
 }
 
 // ── 9. Roll back if the new release never answered ──────────────────────────
 if (!serving) {
     console.error('⚠ Health gate FAILED — rolling back to the previous release.');
-    if (previousTarget || previousLink) {
-        try {
-            unlinkSync(tmpLink);
-        } catch {
-            /* no stale temp link */
-        }
-        // Restore the SAME relative form the normal swap writes.
-        const restoreTarget = previousLink || previousTarget;
-        symlinkSync(restoreTarget, tmpLink);
-        run('mv', ['-T', tmpLink, currentLink]);
-        log(`✔ Rolled back current → ${restoreTarget}`);
-        try {
-            run(systemctlBin, ['--user', 'restart', APP_CONFIG.service]);
-        } catch {
-            /* the old process may still be running */
-        }
-    } else if (unitMigrated && unitWasSharedCheckout) {
-        // First-ever publish (no previous release): restore the OLD serving
-        // posture — this publish migrated the unit off the shared checkout,
-        // so without this `current` would stay pointed at the broken release
-        // while the exit text claims "the previous release keeps serving"
-        // (PR-Agent r4 on PR #406).
-        const oldUnit = join(appDir, 'deploy', 'koralink-api.shared-checkout.service');
-        try {
+    try {
+        if (previousTarget || previousLink) {
+            try {
+                unlinkSync(tmpLink);
+            } catch {
+                /* no stale temp link */
+            }
+            // Restore the SAME relative form the normal swap writes.
+            const restoreTarget = previousLink || previousTarget;
+            symlinkSync(restoreTarget, tmpLink);
+            run('mv', ['-T', tmpLink, currentLink]);
+            log(`✔ Rolled back current → ${restoreTarget}`);
+            try {
+                run(systemctlBin, ['--user', 'restart', APP_CONFIG.service]);
+            } catch {
+                /* the old process may still be running */
+            }
+        } else if (unitMigrated && unitWasSharedCheckout) {
+            // First-ever publish (no previous release): restore the OLD serving
+            // posture — this publish migrated the unit off the shared checkout,
+            // so without this `current` would stay pointed at the broken release
+            // while the exit text claims "the previous release keeps serving"
+            // (PR-Agent r4 on PR #406).
+            const oldUnit = join(appDir, 'deploy', 'koralink-api.shared-checkout.service');
             copyFileSync(oldUnit, join(userUnitDir, APP_CONFIG.unitFile));
             run(systemctlBin, ['--user', 'daemon-reload']);
             run(systemctlBin, ['--user', 'restart', APP_CONFIG.service]);
             log('✔ Restored the shared-checkout unit (pre-migration posture).');
-        } catch (err) {
-            console.error(`❌ Could not restore the pre-migration unit: ${err.message}`);
+        } else {
+            console.error('❌ No previous release exists to roll back to.');
         }
-    } else {
-        console.error('❌ No previous release exists to roll back to.');
+    } catch (rollbackErr) {
+        // PR-Agent r5 on PR #406: a crash inside the rollback must never skip
+        // the marker cleanup — the watchdog's served-content check stays
+        // suppressed for as long as the marker exists.
+        console.error(`❌ Rollback itself failed: ${rollbackErr.message}`);
     }
     try {
         unlinkSync(inProgressMarker);
