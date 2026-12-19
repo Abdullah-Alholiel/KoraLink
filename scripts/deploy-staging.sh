@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # deploy-staging.sh — canonical VPS staging deploy (KoraLink).
 # Contract: docs/plans/environment-segregation/03-program-design.md (Contract 1)
-# Order is FIXED: preflight → sync(ff-only) → deps → build → migrate → assets → restart → verify.
+# Order is FIXED: preflight → sync(ff-only) → deps → build → migrate → publish(all 3 apps + scripts sync) → verify.
 # Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail
 # H7 note: the real-browser top-up form check (scripts/verify-topup-form.mjs) runs AFTER the
 # health gate as an ADVISORY probe (P0-2, 2026-11-13): the jsdom suite stubs Moyasar.init, so
@@ -86,24 +86,66 @@ say "STEP 5: publish the finished builds to the stable deploy dir (atomic swap)"
 # ~/koralink-deploy/<app>/releases/<id> and served through the `current`
 # symlink, which is moved with ONE atomic rename(2).
 #
-# The publish script owns the restart + health gate per app, so the restart
-# step below only has to cover the API.
+# The PWA/Admin publish scripts own their restart + health gate per app; the
+# API publish below owns the API's. No bare restart step remains anywhere in
+# this script (the run-#281 trap: STEP 6 restarted an API whose SERVED TREE
+# was never updated by this deploy).
 for app in player-pwa admin; do
   if ! node "apps/$app/scripts/publish-standalone.mjs"; then
     die "publish of $app failed — the previous release keeps serving (check the output above)" 1
   fi
 done
 
-say "STEP 6: restart the API + verify the three services"
-# The PWA/Admin restarts already happened inside their publish (each publish
-# restarts its own unit and health-gates the new release). The API is
-# restarted here — it serves from apps/api/dist, which is NOT part of the
-# deploy-dir swap. The PWA/Admin need no second restart: their new builds
-# are already live and the API URL they call is unchanged by this deploy.
-systemctl --user restart koralink-api.service
-sleep 4
+# P2-497 (run #282): the API joins the same release-dir pattern. publish-api.mjs
+# copies dist + the prod dependency subset into ~/koralink-deploy/api/releases/<id>,
+# swaps `current` with one rename(2), restarts the unit, health-gates /api/v1/health
+# with a poll loop (the old fixed `sleep 4` here could not catch a crash at t=6s —
+# Reviewer A run #282), proves the served tree via the process's /proc cwd, and
+# rolls the symlink back if the release never came up. First publish also migrates
+# the unit off the shared checkout.
+if ! node apps/api/scripts/publish-api.mjs; then
+  die "publish of api failed — the previous release keeps serving (check the output above)" 1
+fi
+
+# P2-497 scripts twin (run #282): the backup/offsite timer units ExecStart the
+# SHARED CHECKOUT's scripts/*.sh, so merged script fixes (P2-470 month-dir) only
+# went live when the shared tree synced by hand. Sync the timer-exec'd scripts
+# from this deploy worktree into the shared checkout — each file lands via a
+# temp file + atomic rename(2), so a timer firing mid-write can never exec a
+# half-written script. Every write is cmp-verified afterwards (claim-vs-fact)
+# and bash -n checked (a syntax-broken sync must die loud, not ship).
+SYNC_SCRIPTS="db-backup.sh db-backup-prod.sh db-offsite-push.sh uploads-offsite-push.sh"
+SHARED_ROOT=/home/ubuntu/projects/koralink
+for f in $SYNC_SCRIPTS; do
+  SRC="scripts/$f"
+  DST="$SHARED_ROOT/scripts/$f"
+  if [ ! -f "$SRC" ]; then
+    echo "    [warn] $SRC missing in the deploy worktree — skipped (shared checkout keeps its copy)"
+    continue
+  fi
+  if cmp -s "$SRC" "$DST" 2>/dev/null; then
+    echo "    [ok] $f already in sync"
+    continue
+  fi
+  TMP="$(mktemp "$SHARED_ROOT/scripts/.tmp-$f.XXXXXX")" || die "mktemp failed for $f" 1
+  cp "$SRC" "$TMP" || die "cp $f to temp failed" 1
+  chmod --reference="$DST" "$TMP" 2>/dev/null || chmod 755 "$TMP"
+  # PR-Agent r1+r3 on PR #406: EVERY check runs on the TEMP file BEFORE the
+  # rename — bash -n (syntax) and cmp (byte-identity) — so a syntax-broken OR
+  # truncated source never replaces the live timer script at all (the nightly
+  # timers exec these paths; die-after-swap with no restore is the trap).
+  bash -n "$TMP" || die "sync source $f fails bash -n — fix the script in the deploy worktree; nothing was replaced" 1
+  cmp -s "$SRC" "$TMP" || die "temp copy of $f differs from the deploy worktree (truncated cp?) — nothing was replaced" 1
+  mv -T "$TMP" "$DST" || die "rename of $f into the shared checkout FAILED — the shared copy is untouched (permissions?)" 1
+  echo "    [ok] synced $f → shared checkout (pre-rename bash -n + cmp, atomic rename)"
+done
+
+say "STEP 6: verify the three services"
+# All three restarts already happened inside their publish steps (each publish
+# restarts its own unit and health-gates the new release). This step only
+# proves the units are active.
 for svc in koralink-api koralink-pwa koralink-admin; do
-  systemctl --user is-active --quiet "$svc.service" || die "$svc not active after restart" 1
+  systemctl --user is-active --quiet "$svc.service" || die "$svc not active after its publish" 1
   echo "    [ok] $svc active"
 done
 

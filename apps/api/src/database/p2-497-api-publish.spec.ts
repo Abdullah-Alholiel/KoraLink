@@ -1,0 +1,147 @@
+/**
+ * P2-497 (run #282) — the API publish + ops-scripts sync tripwire.
+ *
+ * These pins are STATIC (readFileSync source assertions) following the
+ * offsite-sharded-push.spec.ts convention: they fail the gate if a future
+ * edit re-opens the gap this item closed. The live behaviors themselves were
+ * proven on the VPS (see kanban/RUNS/ run #282): the deploy published a real
+ * API release through the new path with the served-tree /proc proof green,
+ * and the scripts sync landed cmp+bash-n verified copies in the shared
+ * checkout.
+ *
+ * The regression class being pinned shut:
+ *  - deploy-staging.sh STEP 6 used to `systemctl --user restart koralink-api`
+ *    while the deploy NEVER updated the tree that unit serves (the shared
+ *    checkout's apps/api/dist) — a deploy shipped API code only via manual
+ *    rsync (run #281 live catch), and a `sleep 4` could not catch a crash at
+ *    t=6s (Reviewer A run #282).
+ *  - The backup/offsite timer units ExecStart the SHARED checkout's scripts,
+ *    so merged script fixes only went live when the shared tree synced by
+ *    hand (the P2-470 month-dir fix sat un-synced for 3 days).
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const ROOT = join(__dirname, '..', '..', '..', '..');
+const DEPLOY = readFileSync(join(ROOT, 'scripts', 'deploy-staging.sh'), 'utf8');
+const PUBLISH = readFileSync(join(ROOT, 'apps', 'api', 'scripts', 'publish-api.mjs'), 'utf8');
+const UNIT = readFileSync(join(ROOT, 'apps', 'api', 'deploy', 'koralink-api.service'), 'utf8');
+
+describe('P2-497 deploy publishes the API + syncs ops scripts', () => {
+  it('deploy-staging.sh publishes the API through publish-api.mjs', () => {
+    expect(DEPLOY).toContain('node apps/api/scripts/publish-api.mjs');
+  });
+
+  it('the API publish runs AFTER the DB migration and BEFORE the service verification', () => {
+    // Order contract: migrate (STEP 4) < publish (STEP 5) < verify (STEP 6).
+    const migrateAt = DEPLOY.indexOf('node scripts/migrate-vps.mjs');
+    const publishAt = DEPLOY.indexOf('publish-api.mjs');
+    const verifyAt = DEPLOY.indexOf('STEP 6: verify the three services');
+    expect(migrateAt).toBeGreaterThan(-1);
+    expect(publishAt).toBeGreaterThan(migrateAt);
+    expect(verifyAt).toBeGreaterThan(publishAt);
+  });
+
+  it('no bare API restart remains in the deploy script (the served tree moves inside publish-api.mjs)', () => {
+    expect(DEPLOY).not.toMatch(/systemctl --user restart koralink-api/);
+  });
+
+  it('no fixed sleep before the service verification (crash-at-t=6s class, Reviewer A run #282)', () => {
+    expect(DEPLOY).not.toMatch(/^sleep 4$/m);
+  });
+
+  it('the deploy worktree syncs the timer-exec scripts into the shared checkout', () => {
+    for (const f of ['db-backup.sh', 'db-backup-prod.sh', 'db-offsite-push.sh', 'uploads-offsite-push.sh']) {
+      expect(DEPLOY).toContain(f);
+    }
+  });
+
+  it('the scripts sync lands each file via atomic rename with ALL checks pre-rename', () => {
+    // mv -T over the destination = rename(2): a timer firing mid-write can
+    // never exec a half-written script. bash -n AND cmp both run on the TEMP
+    // file BEFORE the rename (PR-Agent r1+r3 on PR #406) so a syntax-broken
+    // OR truncated source never replaces the live script at all.
+    expect(DEPLOY).toMatch(/mv -T "\$TMP" "\$DST"/);
+    expect(DEPLOY).toMatch(/bash -n "\$TMP" \|{2} die/);
+    expect(DEPLOY).toMatch(/cmp -s "\$SRC" "\$TMP" \|{2} die/);
+  });
+
+  it('publish-api.mjs swaps the served tree with one atomic rename(2)', () => {
+    expect(PUBLISH).toContain("run('mv', ['-T', tmpLink, currentLink])");
+    expect(PUBLISH).toContain("symlinkSync(join('releases', releaseId), tmpLink)");
+  });
+
+  it('publish-api.mjs health-gates with a poll loop, not a fixed sleep', () => {
+    expect(PUBLISH).toContain('HEALTH_ATTEMPTS');
+    expect(PUBLISH).toContain('healthNeedle');
+    // PR-Agent r2 on PR #406: a single ok probe is not the verdict — the
+    // delayed-crash class answers once, then dies. Three consecutive ok
+    // probes are required before the release is credited.
+    expect(PUBLISH).toContain('okStreak');
+    expect(PUBLISH).toMatch(/okStreak < 3/);
+    expect(PUBLISH).not.toMatch(/sleep 4/);
+  });
+
+  it('publish-api.mjs proves the SERVED tree via the process /proc cwd (claim-vs-fact)', () => {
+    expect(PUBLISH).toContain('/proc/${mainPid}/cwd');
+    expect(PUBLISH).toContain('readServedRelease');
+  });
+
+  it('publish-api.mjs rolls the symlink back when the release never comes up', () => {
+    expect(PUBLISH).toContain('rolling back to the previous release');
+  });
+
+  it('publish-api.mjs skips on KORALINK_NO_RESTART=1 (gate/Docker builds never move the served tree)', () => {
+    expect(PUBLISH).toMatch(/KORALINK_NO_RESTART === '1'/);
+  });
+
+  it('publish-api.mjs refuses non-canonical repos (a lane worktree must never ship to staging)', () => {
+    expect(PUBLISH).toContain('git-common-dir');
+    expect(PUBLISH).toContain('KORALINK_CANONICAL_REPO');
+  });
+
+  it('publish-api.mjs serves the release from ~/koralink-deploy/api (never from any work tree)', () => {
+    expect(PUBLISH).toContain("'/home/ubuntu/koralink-deploy'");
+    expect(PUBLISH).toContain("join(deployRoot, appName)");
+  });
+
+  it('publish-api.mjs keys the deps cache on BOTH the api package.json and the root lockfile', () => {
+    expect(PUBLISH).toContain("readFileSync(join(appDir, 'package.json'))");
+    expect(PUBLISH).toContain("readFileSync(join(repoRoot, 'package-lock.json'))");
+  });
+
+  it('publish-api.mjs carries the env file INTO the release with previous-release precedence', () => {
+    expect(PUBLISH).toContain('.env.release');
+    // Previous release first, then the build tree, then the shared checkout.
+    expect(PUBLISH.indexOf('envCandidates')).toBeGreaterThan(-1);
+    expect(PUBLISH).toMatch(/prevEnv/);
+  });
+
+  it('publish-api.mjs migrates the unit off the shared checkout exactly once (repo copy + daemon-reload)', () => {
+    expect(PUBLISH).toContain('daemon-reload');
+    expect(PUBLISH).toContain('deploy');
+    expect(PUBLISH).toContain('koralink-api.service');
+  });
+});
+
+describe('P2-497 koralink-api unit serves the release dir', () => {
+  it('WorkingDirectory is the deploy-dir current symlink (not any checkout)', () => {
+    expect(UNIT).toMatch(/^WorkingDirectory=\/home\/ubuntu\/koralink-deploy\/api\/current$/m);
+    expect(UNIT).not.toContain('/home/ubuntu/projects/koralink');
+  });
+
+  it('EnvironmentFile lives INSIDE the release so env follows the served tree', () => {
+    expect(UNIT).toMatch(/^EnvironmentFile=\/home\/ubuntu\/koralink-deploy\/api\/current\/\.env\.release$/m);
+  });
+
+  it('ExecStart uses the absolute node path (systemd user units have a stripped PATH)', () => {
+    expect(UNIT).toMatch(/^ExecStart=\/home\/ubuntu\/\.local\/bin\/node dist\/src\/main\.js$/m);
+  });
+
+  it('StartLimit keys live in the [Unit] section (ignored under [Service] on modern systemd)', () => {
+    expect(UNIT).toMatch(/StartLimitIntervalSec=60/);
+    expect(UNIT).toMatch(/StartLimitBurst=3/);
+    // Line-anchored: the [Unit]-section header, not any mention in a comment.
+    expect(UNIT.indexOf('StartLimitIntervalSec')).toBeLessThan(UNIT.search(/^\[Service\]$/m));
+  });
+});
