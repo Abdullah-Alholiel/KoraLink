@@ -71,10 +71,10 @@
  * release is restored and keeps serving).
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
     chmodSync,
     copyFileSync,
-    createHash,
     existsSync,
     mkdirSync,
     readdirSync,
