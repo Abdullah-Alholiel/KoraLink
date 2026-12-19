@@ -2,6 +2,10 @@
 Description=KoraLink API (NestJS — stable deploy dir)
 After=network-online.target
 Wants=network-online.target
+# StartLimit* are [Unit]-section keys in modern systemd (PR-Agent r2 on
+# PR #406: under [Service] they are ignored with an "Unknown key" warning).
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 # ── P2-497 / t_23169400 class: the served tree lives OUTSIDE any work tree ─
 # Before: WorkingDirectory pointed at the shared checkout's apps/api dir with
@@ -32,8 +36,6 @@ EnvironmentFile=/home/ubuntu/koralink-deploy/api/current/.env.release
 ExecStart=/home/ubuntu/.local/bin/node dist/src/main.js
 Restart=on-failure
 RestartSec=5
-StartLimitIntervalSec=60
-StartLimitBurst=3
 
 # Logging
 StandardOutput=journal

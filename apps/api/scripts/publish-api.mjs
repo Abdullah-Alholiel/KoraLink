@@ -187,11 +187,20 @@ if (process.env.KORALINK_NO_RESTART === '1') {
 //     repo shares the object store; an unrelated clone has its own.
 //     The DEPLOY worktree (koralink-deploy-staging) IS a worktree of the
 //     canonical repo, so the deploy passes and lanes skip.
+//     PR-Agent r2 on PR #406: the file IS the authority once seeded, but an
+//     unseeded deploy root must not let whichever tree publishes first
+//     self-record as canonical. While unseeded, fall back to the REAL
+//     /home/ubuntu/projects/koralink checkout when it exists (the operator
+//     clone is canonical by definition on this VPS); a lane can only become
+//     canonical explicitly via KORALINK_CANONICAL_REPO.
 let canonicalRepo = process.env.KORALINK_CANONICAL_REPO || '';
 if (!canonicalRepo && existsSync(canonicalRepoFile)) {
     canonicalRepo = readFileSync(canonicalRepoFile, 'utf8').trim();
 }
-if (!canonicalRepo) canonicalRepo = repoRoot;
+if (!canonicalRepo) {
+    const operatorClone = '/home/ubuntu/projects/koralink';
+    canonicalRepo = existsSync(operatorClone) ? operatorClone : repoRoot;
+}
 const canonicalReal = safeRealpath(canonicalRepo) || canonicalRepo;
 const repoReal = safeRealpath(repoRoot) || repoRoot;
 const gitCommonDir = (p) => {
@@ -395,7 +404,13 @@ try {
 } catch (err) {
     log(`⚠ Could not restart ${APP_CONFIG.service}: ${err.message}`);
 }
-for (let i = 0; i < HEALTH_ATTEMPTS; i++) {
+// Stabilization (PR-Agent r2 on PR #406): the FIRST ok is NOT the verdict —
+// the exact crash class this gate exists for (Reviewer A's crash-at-t=6s)
+// answers once, then dies. Require three consecutive ok probes (3s apart)
+// before the release is credited; any miss resets the streak, re-enters the
+// wait loop, and ultimately triggers the rollback below.
+let okStreak = 0;
+for (let i = 0; i < HEALTH_ATTEMPTS && okStreak < 3; i++) {
     let body = '';
     try {
         body = run(curlBin, ['-s', '--max-time', '3', healthUrl]).trim();
@@ -403,10 +418,18 @@ for (let i = 0; i < HEALTH_ATTEMPTS; i++) {
         body = '';
     }
     if (body.includes(APP_CONFIG.healthNeedle)) {
-        log(`✔ Health gate: ${healthUrl} answered ok — the new release is serving.`);
+        okStreak += 1;
+        if (okStreak < 3) {
+            log(`   [ok] health probe ${okStreak}/3 — stabilizing…`);
+            await new Promise((r) => setTimeout(r, 3000));
+            continue;
+        }
+        log(`✔ Health gate: ${healthUrl} answered ok ×3 — the new release is serving.`);
         serving = true;
         break;
     }
+    if (okStreak > 0) log('   [..] health probe failed mid-streak — restarting the stabilization count');
+    okStreak = 0;
     log(`   [..] health gate try ${i + 1}/${HEALTH_ATTEMPTS}: ${body ? body.slice(0, 80) : 'nothing'} — waiting 2s`);
     await new Promise((r) => setTimeout(r, HEALTH_WAIT_MS));
 }

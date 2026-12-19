@@ -74,6 +74,11 @@ describe('P2-497 deploy publishes the API + syncs ops scripts', () => {
   it('publish-api.mjs health-gates with a poll loop, not a fixed sleep', () => {
     expect(PUBLISH).toContain('HEALTH_ATTEMPTS');
     expect(PUBLISH).toContain('healthNeedle');
+    // PR-Agent r2 on PR #406: a single ok probe is not the verdict — the
+    // delayed-crash class answers once, then dies. Three consecutive ok
+    // probes are required before the release is credited.
+    expect(PUBLISH).toContain('okStreak');
+    expect(PUBLISH).toMatch(/okStreak < 3/);
     expect(PUBLISH).not.toMatch(/sleep 4/);
   });
 
@@ -131,5 +136,12 @@ describe('P2-497 koralink-api unit serves the release dir', () => {
 
   it('ExecStart uses the absolute node path (systemd user units have a stripped PATH)', () => {
     expect(UNIT).toMatch(/^ExecStart=\/home\/ubuntu\/\.local\/bin\/node dist\/src\/main\.js$/m);
+  });
+
+  it('StartLimit keys live in the [Unit] section (ignored under [Service] on modern systemd)', () => {
+    expect(UNIT).toMatch(/StartLimitIntervalSec=60/);
+    expect(UNIT).toMatch(/StartLimitBurst=3/);
+    // Line-anchored: the [Unit]-section header, not any mention in a comment.
+    expect(UNIT.indexOf('StartLimitIntervalSec')).toBeLessThan(UNIT.search(/^\[Service\]$/m));
   });
 });
