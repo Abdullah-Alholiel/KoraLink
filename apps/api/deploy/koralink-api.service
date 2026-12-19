@@ -1,0 +1,44 @@
+[Unit]
+Description=KoraLink API (NestJS — stable deploy dir)
+After=network-online.target
+Wants=network-online.target
+
+# ── P2-497 / t_23169400 class: the served tree lives OUTSIDE any work tree ─
+# Before: WorkingDirectory pointed at the shared checkout's apps/api dir with
+# ExecStart=… dist/src/main.js. The deploy builds in the DEPLOY WORKTREE and
+# dist was never copied, so a deploy shipped API code only when someone
+# rsynced dist into the shared checkout by hand (run #281 live catch) — and
+# with the shared checkout parked on a sibling fork, the restart would have
+# served OLD code while the merge was credited as deployed.
+#
+# Now the unit serves ~/koralink-deploy/api/current, which apps/api/scripts/
+# publish-api.mjs moves with ONE atomic rename(2) and health-gates with a
+# poll loop + rollback (the same pattern the PWA/admin got in PR #395/#396).
+# A build never writes to this tree.
+#
+# Rollback (≤60s, no rebuild):
+#   ln -sfn ~/koralink-deploy/api/releases/<old-id> \
+#          ~/koralink-deploy/api/current
+#   systemctl --user restart koralink-api
+[Service]
+Type=simple
+WorkingDirectory=/home/ubuntu/koralink-deploy/api/current
+# The env file lives INSIDE the release (publish-api.mjs copies it in with
+# previous-release → worktree precedence) so operator-edited env survives
+# deploys and the shared checkout's .env is no longer a serving dependency.
+EnvironmentFile=/home/ubuntu/koralink-deploy/api/current/.env.release
+# Absolute path REQUIRED: systemd user units run with a stripped PATH, so a
+# bare `node` dies with status=203/EXEC (the PWA unit lesson).
+ExecStart=/home/ubuntu/.local/bin/node dist/src/main.js
+Restart=on-failure
+RestartSec=5
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=koralink-api
+
+[Install]
+WantedBy=default.target
