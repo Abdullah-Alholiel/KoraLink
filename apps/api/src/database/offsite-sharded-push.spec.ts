@@ -278,3 +278,78 @@ describe('P2-470 offsite month-dir stamp anchoring (run #281)', () => {
     expect(UPLOADS).toContain('$N_PARTS part(s), remote push skipped');
   });
 });
+
+describe('P2-498 uploads push ladder + stale-set prune (run #283)', () => {
+  // The db script's push ladder (remote_sha_of → byte-identical SKIP →
+  // RECOVERY OVERWRITE with the current remote sha → sha-less fresh PUT) was
+  // never ported when uploads went sharded in PR #373: push_blob() did a blind
+  // Contents PUT with no `sha`, so ANY retry of an already-pushed blob
+  // (network blip mid-run, timer retry, operator re-run) 422'd with
+  // "sha wasn't supplied" and the nightly failed hard. Reviewer A run #282
+  // CRITICAL, parent-verified, ported run #283 — same pins as the db block.
+
+  it('uploads: push_blob carries the recovery-overwrite sha (idempotent PUT body)', () => {
+    expect(UPLOADS).toContain('EXISTING_SHA="${3:-}"');
+    expect(UPLOADS).toContain("'{message: $msg, sha: $sha, content: $content}'");
+  });
+
+  it('uploads: push_verified walks the ladder — sha-probe → SKIP (return 0) → RECOVERY OVERWRITE → fresh PUT', () => {
+    const fnStart = UPLOADS.indexOf('push_verified()');
+    expect(fnStart).toBeGreaterThan(-1);
+    const body = UPLOADS.slice(fnStart, UPLOADS.indexOf('IDX=0', fnStart));
+    expect(body).toContain('remote_sha_of');
+    expect(body).toContain('RECOVERY OVERWRITE');
+    // the skip path must NEVER fall through to a PUT — return 0 on byte-identical
+    expect(body).toMatch(
+      /if \[ -n "\$EXISTING_SHA" \] && verify_remote_raw "\$EXISTING_SHA" "\$LOCAL_ENC"; then\n    log "SKIP[^\n]*"\n    return 0\n  fi/,
+    );
+  });
+
+  it('uploads: remote_sha_of is fail-safe — transient API failure never reads as absent (r6 port)', () => {
+    expect(UPLOADS).toContain('remote sha lookup FAILED twice');
+    expect(UPLOADS).toContain("printf ''   # file genuinely absent");
+    // no bare `|| true` on the probe capture
+    expect(UPLOADS).not.toMatch(/--jq \.sha 2>\/dev\/null \|\| true/);
+  });
+
+  it('uploads: the skip probe fetches through the git/blobs endpoint (charset-safe, D-20261207-03)', () => {
+    expect(UPLOADS).toContain('git/blobs/$1');
+  });
+
+  it('uploads: stale-set prune sits BEFORE the push loop with a fail-safe listing (r2+r4 port)', () => {
+    const guard = UPLOADS.indexOf('stale-set prune, ported from the db script');
+    const loop = UPLOADS.indexOf('for PART in "${PARTS[@]}"');
+    expect(guard).toBeGreaterThan(-1);
+    expect(loop).toBeGreaterThan(guard);
+    // lists the month dir, matches only THIS archive's part names, keeps the current -of-N set
+    expect(UPLOADS).toContain('.name + " " + .sha');
+    expect(UPLOADS).toContain('"${ARCHIVE_BASE}.tar.gz.age.part-"*');
+    expect(UPLOADS).toContain('*"-of-${N_PARTS}") ;;');
+    // a failed prune must fail LOUD (mixed set = corrupt restore glob)
+    expect(UPLOADS).toContain('stale-part prune FAILED');
+    // 404 (month dir not created yet) = legitimately nothing to prune;
+    // anything else retries once, then fails loud
+    expect(UPLOADS).toContain('HTTP 404');
+    expect(UPLOADS).toContain('remote listing FAILED twice');
+  });
+
+  it('uploads: EVERY ciphertext PUT lives inside push_blob (parts + manifest all ride the ladder)', () => {
+    const fnStart = UPLOADS.indexOf('push_blob() {');
+    const fnEnd = UPLOADS.indexOf('remote_sha_of()');
+    expect(fnStart).toBeGreaterThan(-1);
+    expect(fnEnd).toBeGreaterThan(fnStart);
+    for (const m of UPLOADS.matchAll(/gh api --method PUT/g)) {
+      expect(m.index).toBeGreaterThan(fnStart);
+      expect(m.index).toBeLessThan(fnEnd);
+    }
+    // and the manifest push goes through push_verified like the parts
+    const partsPush = UPLOADS.indexOf('for PART in "${PARTS[@]}"');
+    const manifestPush = UPLOADS.indexOf('push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age"');
+    expect(manifestPush).toBeGreaterThan(partsPush);
+  });
+
+  it('uploads: the dead contents-endpoint verify helper is GONE (charset-transcode class, Reviewer A #283)', () => {
+    expect(UPLOADS).not.toContain('verify_remote_blob');
+    expect(UPLOADS).not.toContain('remote.plain');
+  });
+});
