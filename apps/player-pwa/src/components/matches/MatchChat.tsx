@@ -847,7 +847,7 @@ export default function MatchChat({
           // chat sheet variant; enforced by no-unportaled-overlays.test.
           <Portal>
             <div
-              className="fixed inset-0 z-[80] bg-black/90 flex items-center justify-center p-4"
+              className="fixed inset-0 z-[80] bg-black/90 flex items-center justify-center overscroll-contain touch-none p-4"
               onClick={closeLightbox}
               role="dialog"
               aria-modal="true"
