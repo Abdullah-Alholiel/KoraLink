@@ -234,9 +234,16 @@ export default function MatchChat({
   const lightboxTriggerRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (lightboxId === null) {
-      if (lightboxTriggerRef.current) {
-        lightboxTriggerRef.current.focus();
-        lightboxTriggerRef.current = null;
+      const trigger = lightboxTriggerRef.current;
+      lightboxTriggerRef.current = null;
+      if (trigger?.isConnected) {
+        trigger.focus();
+      } else {
+        // PR-Agent #411 r5 (edge): the trigger bubble can be UNMOUNTED by the
+        // same list update that auto-closed the viewer (message deleted) —
+        // focusing a detached node is a silent no-op. Fall back to the chat
+        // input, the surface's primary focus target.
+        inputRef.current?.focus();
       }
       return;
     }
