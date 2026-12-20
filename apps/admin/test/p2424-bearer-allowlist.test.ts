@@ -64,8 +64,12 @@ describe('P2-424(a) admin bearer path-allowlist', () => {
 
     it('api.ts gates the bearer attach behind the allowlist + cookie-first credentials', () => {
       expect(src).toContain(
-        "const attachBearer = token != null && token !== '' && MANAGED_API_PATH_RE.test(path);",
+        "token != null &&\n    token !== '' &&\n    MANAGED_API_PATH_RE.test(path) &&",
       );
+      // PR-Agent r2 MINOR: dot-segment paths are rejected — the browser
+      // normalizes /admin/../users/me before sending, so a prefix match
+      // alone would still ride the JWT onto a player-scoped route.
+      expect(src).toContain('!/(?:^|\\/)\\.\\.(?:\\/|$)/.test(path.split(\'?\')[0]);');
       // credentials stays 'include' FIRST (cookie is the console's session
       // proof; the header is additive, never a replacement).
       expect(src).toContain("credentials: 'include'");
