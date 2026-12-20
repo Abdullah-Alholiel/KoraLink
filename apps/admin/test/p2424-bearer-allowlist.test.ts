@@ -66,13 +66,14 @@ describe('P2-424(a) admin bearer path-allowlist', () => {
       expect(src).toContain(
         "token != null &&\n    token !== '' &&\n    MANAGED_API_PATH_RE.test(path) &&",
       );
-      // PR-Agent r2+r3 MINORs: dot-segment paths are rejected in BOTH the
-      // literal and the DECODED form (the browser normalizes /admin/../x
-      // AND /admin/%2e%2e/x to a player-scoped path before sending);
-      // malformed encoding rejects fail-closed.
-      expect(src).toContain('!/(?:^|\\/)\\.\\.(?:\\/|$)/.test((() => {');
-      expect(src).toContain('decodeURIComponent(p);');
-      expect(src).toContain('__malformed_encoding__');
+      // PR-Agent r2–r4 MINORs: dot-segment paths are rejected via the named
+      // helper on the DECODED path (the browser normalizes /admin/../x AND
+      // /admin/%2e%2e/x to a player-scoped path before sending); malformed
+      // encoding rejects FAIL-CLOSED (the helper returns true on throw —
+      // the r4 dead-branch finding).
+      expect(src).toContain('function pathHasDotSegment(path: string): boolean {');
+      expect(src).toContain('decodeURIComponent(p)');
+      expect(src).toContain('!pathHasDotSegment(path);');
       // credentials stays 'include' FIRST (cookie is the console's session
       // proof; the header is additive, never a replacement).
       expect(src).toContain("credentials: 'include'");
