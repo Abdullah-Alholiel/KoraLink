@@ -4,6 +4,10 @@
     "description": "The leading football platform"
   },
   "errors": {
+    "crashTitle": "Something went wrong",
+    "crashBody": "An unexpected error occurred, and our team has been notified.",
+    "crashWhatNext": "Send this code to {email} — it helps us find your report and fix what broke.",
+    "crashRetry": "Try again",
     "network": "Connection problem — check your internet and try again.",
     "insufficientFunds": "Your balance is not enough for this. Top up your wallet and try again.",
     "unauthorized": "Your session expired. Sign in again to continue.",
