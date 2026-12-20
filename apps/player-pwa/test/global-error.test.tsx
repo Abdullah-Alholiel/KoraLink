@@ -97,17 +97,19 @@ describe('resolveCrashCopy', () => {
     it('static map stays string-identical to the errors.crash* i18n keys (both locales)', () => {
         // The component renders from the static map (no next-intl in this
         // boundary); this pin makes the parity walk govern crash copy too.
+        // whatNext compares the FULL string after substituting the email
+        // (PR-Agent r2 on PR #408: a prefix-only pin lets the tail drift).
         setUrl('/en');
         expect(resolveCrashCopy().body).toBe(enMessages.errors.crashBody);
         expect(resolveCrashCopy().retry).toBe(enMessages.errors.crashRetry);
-        expect(resolveCrashCopy().whatNext.split(SUPPORT_EMAIL)[0].trimEnd()).toBe(
-            enMessages.errors.crashWhatNext.split('{email}')[0].trimEnd(),
+        expect(resolveCrashCopy().whatNext).toBe(
+            enMessages.errors.crashWhatNext.replaceAll('{email}', SUPPORT_EMAIL),
         );
         setUrl('/ar');
         expect(resolveCrashCopy().body).toBe(arMessages.errors.crashBody);
         expect(resolveCrashCopy().retry).toBe(arMessages.errors.crashRetry);
-        expect(resolveCrashCopy().whatNext.split(SUPPORT_EMAIL)[0].trimEnd()).toBe(
-            arMessages.errors.crashWhatNext.split('{email}')[0].trimEnd(),
+        expect(resolveCrashCopy().whatNext).toBe(
+            arMessages.errors.crashWhatNext.replaceAll('{email}', SUPPORT_EMAIL),
         );
     });
 });

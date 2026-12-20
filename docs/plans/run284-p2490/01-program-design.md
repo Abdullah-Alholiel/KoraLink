@@ -54,11 +54,11 @@ displayed in a code element (no interaction → no clipboard write).
 
 **i18n keys (messages en.json + ar.json, `errors` namespace):**
 - `errors.crashTitle`: EN "Something went wrong" / AR "حدث خطأ ما"
-- `errors.crashBody`: EN "An unexpected error occurred. Our team has been notified."
-  / AR "حدث خطأ غير متوقع، وقد تم إبلاغ فريقنا."
-- `errors.crashWhatNext`: EN "Copy or screenshot this code and send it to
-  {email} so we can find your report." / AR "انسخ هذه الرموز أو التقط صورة لها
-  وأرسلها إلى {email} حتى نتمكن من الوصول إلى تقريرك."
+- `errors.crashBody`: EN "An unexpected error occurred, and our team has been
+  notified." / AR "حدث خطأ غير متوقع، وقد تم إبلاغ فريقنا."
+- `errors.crashWhatNext`: EN "Send this code to {email} — it helps us find your
+  report and fix what broke." / AR "أرسل هذه الرموز إلى {email} — تساعدنا على
+  الوصول إلى تقريرك وإصلاح سبب المشكلة."
 - `errors.crashRetry`: EN "Try again" / AR "حاول مجدداً"
 
 **Component contract (typed):**
