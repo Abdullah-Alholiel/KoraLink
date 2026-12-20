@@ -558,6 +558,20 @@ if (!serving) {
         // suppressed for as long as the marker exists.
         console.error(`❌ Rollback itself failed: ${rollbackErr.message}`);
     }
+    // P2-501 (Reviewer A run #283): PROVE the rollback actually left a live
+    // unit — a failed rollback must not exit claiming "the previous release
+    // keeps serving". is-active exits non-zero on inactive (run() throws);
+    // either way the proof result is printed loudly before fail() exits.
+    try {
+        const unitState = run(systemctlBin, ['--user', 'is-active', APP_CONFIG.service]).trim();
+        if (unitState === 'active') {
+            log(`✔ Rollback proof: ${APP_CONFIG.service} is active on the previous release.`);
+        } else {
+            console.error(`❌ Rollback proof FAILED: ${APP_CONFIG.service} reports "${unitState}" — the previous release is NOT serving.`);
+        }
+    } catch (proofErr) {
+        console.error(`❌ Rollback proof could not confirm the unit: ${proofErr.message}`);
+    }
     try {
         unlinkSync(inProgressMarker);
     } catch {
