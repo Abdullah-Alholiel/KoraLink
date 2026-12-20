@@ -120,8 +120,19 @@ for f in $SYNC_SCRIPTS; do
   SRC="scripts/$f"
   DST="$SHARED_ROOT/scripts/$f"
   if [ ! -f "$SRC" ]; then
-    echo "    [warn] $SRC missing in the deploy worktree — skipped (shared checkout keeps its copy)"
+    echo "    [FAIL] $SRC missing in the deploy worktree — NOT synced (shared checkout keeps its copy). The deploy log now carries this loudly (run #283 Reviewer A): investigate before trusting the sync step."
     continue
+  fi
+  # P2-501 (runs #282+#283 incident class): the sync ships WORKING-TREE bytes.
+  # A worktree that sat on an older tree keeps OLD bytes even after HEAD moves,
+  # so cmp against another stale copy reads "already in sync" while shipping
+  # the pre-merge script. Refuse a dirty OR untracked sync source BEFORE
+  # comparing (untracked files escape `git diff HEAD` — drill-proven hole).
+  if ! git ls-files --error-unmatch "$SRC" >/dev/null 2>&1; then
+    die "sync source $SRC is NOT tracked in the deploy worktree (bytes-over-HEAD trap, hit runs #282+#283) — commit it first; nothing was replaced" 1
+  fi
+  if ! git diff HEAD --quiet -- "$SRC"; then
+    die "sync source $SRC is dirty in the deploy worktree (bytes-over-HEAD trap, hit runs #282+#283) — commit or reset it first; nothing was replaced" 1
   fi
   if cmp -s "$SRC" "$DST" 2>/dev/null; then
     echo "    [ok] $f already in sync"

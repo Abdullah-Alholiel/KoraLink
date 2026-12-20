@@ -26,6 +26,14 @@ const ROOT = join(__dirname, '..', '..', '..', '..');
 const DEPLOY = readFileSync(join(ROOT, 'scripts', 'deploy-staging.sh'), 'utf8');
 const PUBLISH = readFileSync(join(ROOT, 'apps', 'api', 'scripts', 'publish-api.mjs'), 'utf8');
 const UNIT = readFileSync(join(ROOT, 'apps', 'api', 'deploy', 'koralink-api.service'), 'utf8');
+const PWA_PUBLISH = readFileSync(
+    join(ROOT, 'apps', 'player-pwa', 'scripts', 'publish-standalone.mjs'),
+    'utf8',
+);
+const ADMIN_PUBLISH = readFileSync(
+    join(ROOT, 'apps', 'admin', 'scripts', 'publish-standalone.mjs'),
+    'utf8',
+);
 
 describe('P2-497 deploy publishes the API + syncs ops scripts', () => {
   it('deploy-staging.sh publishes the API through publish-api.mjs', () => {
@@ -62,8 +70,47 @@ describe('P2-497 deploy publishes the API + syncs ops scripts', () => {
     // file BEFORE the rename (PR-Agent r1+r3 on PR #406) so a syntax-broken
     // OR truncated source never replaces the live script at all.
     expect(DEPLOY).toMatch(/mv -T "\$TMP" "\$DST"/);
-    expect(DEPLOY).toMatch(/bash -n "\$TMP" \|{2} die/);
-    expect(DEPLOY).toMatch(/cmp -s "\$SRC" "\$TMP" \|{2} die/);
+    expect(DEPLOY).toMatch(/bash -n "\$TMP" \|\| die/);
+    expect(DEPLOY).toMatch(/cmp -s "\$SRC" "\$TMP" \|\| die/);
+  });
+
+  it('P2-501: the sync REFUSES a dirty sync source before comparing bytes', () => {
+    // Runs #282+#283 incident class: a worktree that sat on an older tree
+    // keeps OLD bytes in its dirty working tree even after HEAD moves — the
+    // cmp then reads "already in sync" while shipping the pre-merge script.
+    // Drill-proven hole (run #284): untracked strays escape `git diff HEAD`,
+    // so a tracked-ness guard runs first (either layer refuses the sync).
+    expect(DEPLOY).toMatch(/git ls-files --error-unmatch "\$SRC"/);
+    expect(DEPLOY).toMatch(/if ! git diff HEAD --quiet -- "\$SRC"; then/);
+    expect(DEPLOY).toMatch(/bytes-over-HEAD trap/);
+  });
+
+  it('P2-501: a missing sync source logs [FAIL], not a quiet [warn]', () => {
+    expect(DEPLOY).not.toMatch(/\[warn\] \$SRC missing in the deploy worktree/);
+    expect(DEPLOY).toMatch(/\[FAIL\] \$SRC missing in the deploy worktree/);
+  });
+
+  it('P2-501: publish-api.mjs PROVES the unit after a failed-publish rollback', () => {
+    // Reviewer A run #283: a failed rollback must not exit claiming "the
+    // previous release keeps serving" — the post-rollback is-active proof
+    // parses the TRUE unit state even when is-active exits non-zero
+    // (PR-Agent r1 on PR #409: run() throws → stdout comes off the error).
+    expect(PUBLISH).toMatch(/Rollback proof/);
+    expect(PUBLISH).toMatch(/is-active', APP_CONFIG\.service/);
+    expect(PUBLISH).toMatch(/proofErr\.stdout/);
+  });
+
+  it('P2-501: publish-standalone writes the .in-progress marker BEFORE the swap', () => {
+    // Both twins: marker write must precede the mv -T rename, with cleanup on
+    // rename failure (suppression never outlives the swap it excuses).
+    for (const twin of [PWA_PUBLISH, ADMIN_PUBLISH]) {
+      const markerIdx = twin.indexOf('writeFileSync(inProgressMarker');
+      const swapIdx = twin.indexOf("run('mv', ['-T', tmpLink, currentLink]");
+      expect(markerIdx).toBeGreaterThan(-1);
+      expect(swapIdx).toBeGreaterThan(-1);
+      expect(markerIdx).toBeLessThan(swapIdx);
+      expect(twin).toMatch(/catch \(swapErr\)/);
+    }
   });
 
   it('publish-api.mjs swaps the served tree with one atomic rename(2)', () => {

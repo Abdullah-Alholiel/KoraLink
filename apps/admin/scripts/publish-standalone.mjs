@@ -378,7 +378,23 @@ try {
 // -T is REQUIRED: without it mv would follow `current` (a symlink to a dir)
 // and move the link INTO the release dir instead of replacing it.
 symlinkSync(join('releases', releaseId), tmpLink);
-run('mv', ['-T', tmpLink, currentLink]);
+// P2-501 (Reviewer A run #282): write the marker BEFORE the rename — the old
+// order left a sub-second window where the swap had happened but the watchdog
+// was not yet suppressed (false-alarm window). If the rename itself fails we
+// clean the marker up below, so the watchdog suppression never outlives the
+// swap it exists to excuse.
+mkdirSync(inProgressDir, { recursive: true });
+writeFileSync(inProgressMarker, `${releaseId} ${new Date().toISOString()}\n`);
+try {
+    run('mv', ['-T', tmpLink, currentLink]);
+} catch (swapErr) {
+    try {
+        unlinkSync(inProgressMarker);
+    } catch {
+        /* marker may not exist */
+    }
+    throw swapErr;
+}
 log(`✔ Swapped current → releases/${releaseId} (atomic rename).`);
 
 // Record the canonical repo (the ONE repo allowed to publish here).
@@ -388,10 +404,7 @@ try {
     /* non-fatal */
 }
 
-// Mark the swap window so the watchdog does not alarm on the sub-second
-// restart blip (the served chunks are fine; only the socket is briefly gone).
-mkdirSync(inProgressDir, { recursive: true });
-writeFileSync(inProgressMarker, `${releaseId} ${new Date().toISOString()}\n`);
+// The marker was written BEFORE the swap above (P2-501) — nothing to do here.
 
 // ── 6. Restart + health gate ────────────────────────────────────────────────
 let serving = false;
