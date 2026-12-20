@@ -81,6 +81,9 @@ describe('P2-424(a) admin bearer path-allowlist', () => {
       // credentials stays 'include' FIRST (cookie is the console's session
       // proof; the header is additive, never a replacement).
       expect(src).toContain("credentials: 'include'");
+      // PR-Agent r6 MINOR: a caller-supplied Authorization in options.headers
+      // must NEVER ride an unmanaged path — the strip guard is pinned.
+      expect(src).toContain('if (!MANAGED_API_PATH_RE.test(path)) delete headers.Authorization;');
       // A future refactor restoring the old universal attach must fail here.
       expect(src).not.toContain('...(token ? { Authorization: `Bearer ${token}` } : {})');
     });

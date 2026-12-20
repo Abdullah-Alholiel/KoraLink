@@ -113,6 +113,12 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     ...(attachBearer ? { Authorization: `Bearer ${token}` } : {}),
     ...((options.headers as Record<string, string>) ?? {}),
   };
+  // PR-Agent r6 MINOR (run #285): a caller-supplied Authorization header in
+  // options.headers would ride ANY path past the allowlist (the spread above
+  // runs after the guard). The console's invariant is absolute — the JWT
+  // never leaves for an unmanaged path — so strip the header there
+  // regardless of caller intent. Managed paths keep caller override (rare).
+  if (!MANAGED_API_PATH_RE.test(path)) delete headers.Authorization;
 
   const writes = options.method != null && options.method !== 'GET';
   // P2-412: offline guard for WRITE submits — an offline POST/PATCH/PUT/DELETE
