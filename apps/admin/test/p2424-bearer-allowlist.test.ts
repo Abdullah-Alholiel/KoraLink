@@ -63,9 +63,13 @@ describe('P2-424(a) admin bearer path-allowlist', () => {
     const src = readFileSync(resolve(__dirname, '../src/lib/api.ts'), 'utf-8');
 
     it('api.ts gates the bearer attach behind the allowlist + cookie-first credentials', () => {
-      expect(src).toContain(
-        "token != null &&\n    token !== '' &&\n    MANAGED_API_PATH_RE.test(path) &&",
-      );
+      // PR-Agent r5 MINOR: pin SEMANTIC FRAGMENTS, not an exact multiline
+      // string — a cosmetic prettier reformat must not fail CI while the
+      // guard semantics are unchanged.
+      expect(src).toContain('token != null &&');
+      expect(src).toContain("token !== '' &&");
+      expect(src).toContain('MANAGED_API_PATH_RE.test(path) &&');
+      expect(src).toContain('!pathHasDotSegment(path);');
       // PR-Agent r2–r4 MINORs: dot-segment paths are rejected via the named
       // helper on the DECODED path (the browser normalizes /admin/../x AND
       // /admin/%2e%2e/x to a player-scoped path before sending); malformed
