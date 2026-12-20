@@ -66,10 +66,13 @@ describe('P2-424(a) admin bearer path-allowlist', () => {
       expect(src).toContain(
         "token != null &&\n    token !== '' &&\n    MANAGED_API_PATH_RE.test(path) &&",
       );
-      // PR-Agent r2 MINOR: dot-segment paths are rejected — the browser
-      // normalizes /admin/../users/me before sending, so a prefix match
-      // alone would still ride the JWT onto a player-scoped route.
-      expect(src).toContain('!/(?:^|\\/)\\.\\.(?:\\/|$)/.test(path.split(\'?\')[0]);');
+      // PR-Agent r2+r3 MINORs: dot-segment paths are rejected in BOTH the
+      // literal and the DECODED form (the browser normalizes /admin/../x
+      // AND /admin/%2e%2e/x to a player-scoped path before sending);
+      // malformed encoding rejects fail-closed.
+      expect(src).toContain('!/(?:^|\\/)\\.\\.(?:\\/|$)/.test((() => {');
+      expect(src).toContain('decodeURIComponent(p);');
+      expect(src).toContain('__malformed_encoding__');
       // credentials stays 'include' FIRST (cookie is the console's session
       // proof; the header is additive, never a replacement).
       expect(src).toContain("credentials: 'include'");

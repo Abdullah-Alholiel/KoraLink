@@ -86,10 +86,19 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     token != null &&
     token !== '' &&
     MANAGED_API_PATH_RE.test(path) &&
-    // PR-Agent r2 MINOR (run #285): reject dot-segment paths — the browser
-    // normalizes `/admin/../users/me` to the player-scoped /users/me before
-    // sending, so the prefix match alone would still ride the JWT onto it.
-    !/(?:^|\/)\.\.(?:\/|$)/.test(path.split('?')[0]);
+    // PR-Agent r2+r3 MINORs (run #285): reject dot-segment paths — the
+    // browser normalizes `/admin/../users/me` AND encoded variants
+    // (`%2e%2e`, `.%2e`, `%2e.`) to a player-scoped path before sending,
+    // so both the literal and the DECODED form must pass the check.
+    // Malformed encoding → reject (fail-closed).
+    !/(?:^|\/)\.\.(?:\/|$)/.test((() => {
+      const p = path.split('?')[0];
+      try {
+        return decodeURIComponent(p);
+      } catch {
+        return '/__malformed_encoding__';
+      }
+    })());
   const headers: Record<string, string> = {
     // FormData bodies must NOT get a JSON Content-Type — the browser supplies
     // the multipart boundary header itself (P1-38 venue-photo uploads).
