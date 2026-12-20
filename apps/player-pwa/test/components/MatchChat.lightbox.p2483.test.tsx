@@ -177,4 +177,15 @@ describe('P2-483 chat photo lightbox', () => {
     fireEvent.click(closeBtn);
     await waitFor(() => expect(document.activeElement).toBe(img));
   });
+
+  it('(i) PR-Agent r2 a11y: Tab is trapped on the overlay (single focusable = close button)', () => {
+    const { container } = renderChatWith([photoMsg()]);
+    fireEvent.click(container.querySelector('img.cursor-zoom-in') as HTMLElement);
+    const dialog = screen.getByRole('dialog');
+    const closeBtn = screen.getByRole('button', { name: enMessages.common.close });
+    closeBtn.focus();
+    // Tab inside the overlay must NOT move focus into the occluded chat.
+    fireEvent.keyDown(dialog, { key: 'Tab' });
+    expect(document.activeElement).toBe(closeBtn);
+  });
 });

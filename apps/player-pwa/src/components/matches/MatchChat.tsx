@@ -842,6 +842,12 @@ export default function MatchChat({
               role="dialog"
               aria-modal="true"
               aria-label={t('chatSheet.lightboxAria')}
+              // PR-Agent #411 r2 (a11y): the overlay has exactly ONE tabbable
+              // element (the close button) — Tab must stay on it instead of
+              // leaking into the occluded chat behind the modal.
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') e.preventDefault();
+              }}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- auth-gated cross-origin API media path (cookie auth; same class as the bubble img) */}
               <img
