@@ -232,8 +232,16 @@ export default function MatchChat({
   // on open, restored to the trigger on close; Escape stays wired.
   const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
   const lightboxTriggerRef = useRef<HTMLElement | null>(null);
+  // PR-Agent #411 r6 (IMPORTANT): only a REAL open→close cycle may restore
+  // focus — on initial mount the id is null and the trigger ref empty, so
+  // restoring unconditionally stole focus (mobile keyboard pop) on every
+  // chat mount. The previous id gates the restore branch.
+  const lightboxPrevIdRef = useRef<string | null>(null);
   useEffect(() => {
+    const prevId = lightboxPrevIdRef.current;
+    lightboxPrevIdRef.current = lightboxId;
     if (lightboxId === null) {
+      if (prevId === null) return;
       const trigger = lightboxTriggerRef.current;
       lightboxTriggerRef.current = null;
       if (trigger?.isConnected) {
