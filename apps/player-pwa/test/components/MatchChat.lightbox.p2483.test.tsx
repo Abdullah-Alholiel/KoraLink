@@ -10,7 +10,7 @@
  *  - carries EN+AR a11y labels.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import { NextIntlClientProvider } from 'next-intl';
@@ -152,5 +152,29 @@ describe('P2-483 chat photo lightbox', () => {
     );
     expect(src).toContain('z-[80]');
     expect(src).toContain('setLightboxId(msg.id)');
+  });
+
+  it('(g) PR-Agent a11y: the zoom trigger is a keyboard-reachable button (Enter/Space open)', () => {
+    const { container } = renderChatWith([photoMsg()]);
+    const img = container.querySelector('img.cursor-zoom-in') as HTMLElement;
+    expect(img.getAttribute('role')).toBe('button');
+    expect(img.getAttribute('tabindex')).toBe('0');
+    fireEvent.keyDown(img, { key: 'Enter' });
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('(h) PR-Agent a11y: focus moves into the overlay on open and returns to the trigger on close', async () => {
+    const { container } = renderChatWith([photoMsg()]);
+    const img = container.querySelector('img.cursor-zoom-in') as HTMLElement;
+    img.focus();
+    expect(document.activeElement).toBe(img);
+    fireEvent.click(img);
+    const closeBtn = await waitFor(() => {
+      const btn = screen.getByRole('button', { name: enMessages.common.close });
+      expect(document.activeElement).toBe(btn);
+      return btn;
+    });
+    fireEvent.click(closeBtn);
+    await waitFor(() => expect(document.activeElement).toBe(img));
   });
 });

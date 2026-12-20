@@ -228,6 +228,23 @@ export default function MatchChat({
         : null
       : chatUrl(lightboxMsg.attachment_path)
     : null;
+  // PR-Agent #411 r1 (a11y): the modal must OWN focus while open — moved in
+  // on open, restored to the trigger on close; Escape stays wired.
+  const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
+  const lightboxTriggerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (lightboxId === null) {
+      if (lightboxTriggerRef.current) {
+        lightboxTriggerRef.current.focus();
+        lightboxTriggerRef.current = null;
+      }
+      return;
+    }
+    const el = document.activeElement as HTMLElement | null;
+    lightboxTriggerRef.current = el;
+    const timer = setTimeout(() => lightboxCloseRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [lightboxId]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -586,10 +603,22 @@ export default function MatchChat({
                         <img
                           src={photoUrl}
                           alt={msg.content?.trim() || t('chatSheet.photoAlt')}
-                          className="mb-1.5 max-h-64 w-auto max-w-full rounded-xl cursor-zoom-in"
+                          className="mb-1.5 max-h-64 w-auto max-w-full rounded-xl cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-green"
                           loading="lazy"
                           decoding="async"
                           onClick={() => setLightboxId(msg.id)}
+                          // PR-Agent #411 r1 (a11y): the zoom affordance must
+                          // be keyboard-reachable — the img acts as a button
+                          // (Enter/Space open the viewer, focus ring above).
+                          tabIndex={0}
+                          role="button"
+                          aria-label={t('chatSheet.photoAlt')}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setLightboxId(msg.id);
+                            }
+                          }}
                         />
                       )}
                       <p className={`text-sm leading-relaxed ${isMine ? 'text-white' : 'text-gray-700'}`}>
@@ -824,6 +853,7 @@ export default function MatchChat({
               />
               <button
                 type="button"
+                ref={lightboxCloseRef}
                 onClick={(e) => {
                   e.stopPropagation();
                   closeLightbox();
