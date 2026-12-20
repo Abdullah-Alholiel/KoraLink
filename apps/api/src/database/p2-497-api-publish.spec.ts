@@ -92,9 +92,12 @@ describe('P2-497 deploy publishes the API + syncs ops scripts', () => {
 
   it('P2-501: publish-api.mjs PROVES the unit after a failed-publish rollback', () => {
     // Reviewer A run #283: a failed rollback must not exit claiming "the
-    // previous release keeps serving" — the post-rollback is-active proof.
+    // previous release keeps serving" — the post-rollback is-active proof
+    // parses the TRUE unit state even when is-active exits non-zero
+    // (PR-Agent r1 on PR #409: run() throws → stdout comes off the error).
     expect(PUBLISH).toMatch(/Rollback proof/);
     expect(PUBLISH).toMatch(/is-active', APP_CONFIG\.service/);
+    expect(PUBLISH).toMatch(/proofErr\.stdout/);
   });
 
   it('P2-501: publish-standalone writes the .in-progress marker BEFORE the swap', () => {
