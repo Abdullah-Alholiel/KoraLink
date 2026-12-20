@@ -260,6 +260,18 @@ export default function MatchChat({
     const timer = setTimeout(() => lightboxCloseRef.current?.focus(), 0);
     return () => clearTimeout(timer);
   }, [lightboxId]);
+  // PR-Agent #411 r7 (MINOR): lock the document scroll while the viewer is
+  // open — touch-none stops touch gestures, but a desktop wheel/keyboard
+  // scroll still chains to the document scroller behind the opaque overlay.
+  // Registered ONLY while open (early return = no mount-time side effect).
+  useEffect(() => {
+    if (lightboxId === null) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [lightboxId]);
   // PR-Agent #411 r3 (edge): if the tapped message leaves the live list
   // while the viewer is open (refetch/socket deletion — or its path stops
   // resolving), reset the id so the CLOSE path actually runs (focus
