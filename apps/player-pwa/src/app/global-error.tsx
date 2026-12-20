@@ -24,6 +24,10 @@ export default function GlobalError({
         } catch {
             // Never break the error UI if the reporter itself fails.
         }
+        // A re-crash after retry means the retry FINISHED (it failed again) —
+        // clear the pending flag so the button is re-enabled truthfully
+        // (PR-Agent r1 on PR #408: stuck aria-busy on deterministic crashes).
+        setRetryPending(false);
     }, [error]);
 
     return (

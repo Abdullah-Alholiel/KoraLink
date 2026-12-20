@@ -106,6 +106,9 @@ describe('resolveCrashCopy', () => {
         setUrl('/ar');
         expect(resolveCrashCopy().body).toBe(arMessages.errors.crashBody);
         expect(resolveCrashCopy().retry).toBe(arMessages.errors.crashRetry);
+        expect(resolveCrashCopy().whatNext.split(SUPPORT_EMAIL)[0].trimEnd()).toBe(
+            arMessages.errors.crashWhatNext.split('{email}')[0].trimEnd(),
+        );
     });
 });
 
@@ -159,12 +162,25 @@ describe('GlobalError render', () => {
     it('retry is a real button (type=button) and flips aria-busy after click', async () => {
         const user = userEvent.setup();
         setUrl('/en');
-        render(<GlobalError error={boom()} reset={() => {}} />);
+        const { rerender } = render(<GlobalError error={boom()} reset={() => {}} />);
         const retry = screen.getByRole('button', { name: enMessages.errors.crashRetry });
         expect(retry).toHaveAttribute('type', 'button');
         expect(retry).toHaveAttribute('aria-busy', 'false');
         await user.click(retry);
         expect(retry).toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('a re-crash after retry re-enables the button (no stuck aria-busy)', async () => {
+        const user = userEvent.setup();
+        setUrl('/en');
+        const first = boom('d-first');
+        const { rerender } = render(<GlobalError error={first} reset={() => {}} />);
+        const retry = screen.getByRole('button', { name: enMessages.errors.crashRetry });
+        await user.click(retry);
+        expect(retry).toHaveAttribute('aria-busy', 'true');
+        // The retried render throws again with a NEW error object.
+        rerender(<GlobalError error={boom('d-second')} reset={() => {}} />);
+        expect(retry).toHaveAttribute('aria-busy', 'false');
     });
 
     it('reports the error through captureError exactly once per error', () => {
