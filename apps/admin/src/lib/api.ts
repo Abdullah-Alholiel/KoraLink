@@ -62,15 +62,34 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * P2-424(a) (Strix MEDIUM `koralink-src_a28e`, parent-verified run #285):
+ * paths the admin console is ALLOWED to attach its Bearer credential to —
+ * the /admin, /auth and /partner route families this console consumes
+ * (Reviewer A run #285 verified every apiFetch call-site prefix across the
+ * console is exactly one of these three). Anything outside the list keeps
+ * working via the host-wide auth cookie but never receives the long-lived
+ * admin JWT — narrowing the blast radius of an XSS'd bundle or a leaked
+ * token to the routes the console actually uses.
+ */
+export const MANAGED_API_PATH_RE = /^\/(admin|auth|partner)(\/|\?|#|$)/;
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
+  // P2-424(a) (Strix MEDIUM, parent-verified run #285): the admin credential
+  // rides ONLY managed API paths (the /admin, /auth and /partner route
+  // families this console consumes). Everything else gets cookie-only
+  // credentials — a stale allowlist list can never leak the long-lived JWT to
+  // a player-scoped endpoint, and an unmanaged path keeps working via the
+  // host-wide cookie (no silent breakage: the API's strategy still authenticates).
+  const attachBearer = token != null && MANAGED_API_PATH_RE.test(path);
   const headers: Record<string, string> = {
     // FormData bodies must NOT get a JSON Content-Type — the browser supplies
     // the multipart boundary header itself (P1-38 venue-photo uploads).
     ...(options.body && !(options.body instanceof FormData)
       ? { 'Content-Type': 'application/json' }
       : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(attachBearer ? { Authorization: `Bearer ${token}` } : {}),
     ...((options.headers as Record<string, string>) ?? {}),
   };
 
