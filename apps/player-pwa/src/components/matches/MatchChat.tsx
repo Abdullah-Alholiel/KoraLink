@@ -245,6 +245,16 @@ export default function MatchChat({
     const timer = setTimeout(() => lightboxCloseRef.current?.focus(), 0);
     return () => clearTimeout(timer);
   }, [lightboxId]);
+  // PR-Agent #411 r3 (edge): if the tapped message leaves the live list
+  // while the viewer is open (refetch/socket deletion — or its path stops
+  // resolving), reset the id so the CLOSE path actually runs (focus
+  // restored, Escape listener torn down) instead of a silent unmount with
+  // a stuck id.
+  useEffect(() => {
+    if (lightboxId !== null && (lightboxMsg === null || lightboxUrl === null)) {
+      setLightboxId(null);
+    }
+  }, [lightboxId, lightboxMsg, lightboxUrl]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
