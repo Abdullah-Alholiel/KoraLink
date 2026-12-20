@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, Fragment } from 'react';
+import { useState, useRef, useEffect, useCallback, Fragment } from 'react';
 import { Loader2, MessageSquare, AlertTriangle, AlertCircle, X, Send, Wifi, WifiOff, MoreVertical, Clock, ArrowLeft, Maximize2, Image as ImageIcon } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useMatchChat } from '@/hooks/useMessages';
@@ -13,6 +13,7 @@ import { useNow } from '@/hooks/useNow';
 import { classifyError, errorKey, type ErrorKind } from '@/lib/error-classify';
 import { chatUrl } from '@/lib/media-url';
 import { fetcher, FetchError } from '@/lib/fetcher';
+import Portal from '@/components/layout/Portal';
 import ReportSheet from '@/components/matches/ReportSheet';
 
 /** Client-side mirror of the API's MAX_CHAT_BYTES (storage.service.ts). */
@@ -189,6 +190,98 @@ export default function MatchChat({
   // P2-172: fires once per offline send ("will send when back online").
   const queuedToastShownRef = useRef(false);
   const [queuedToast, setQueuedToast] = useState(false);
+  // P2-483 (Reviewer B #276): full-screen viewer for a chat photo — the
+  // message id (stable, survives re-renders) of the tapped bubble; null =
+  // closed. The URL re-resolves at render time from the SAME message row,
+  // so an optimistic preview that reconciles to its final served URL
+  // updates the overlay too.
+  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  // P2-483: dismissal plumbing for the overlay — close button, backdrop tap
+  // and Escape all resolve to the same state flip. Declared with the other
+  // handlers (before the early return).
+  const closeLightbox = useCallback(() => setLightboxId(null), []);
+  // P2-483: Escape closes the viewer (a11y). Registered only while open and
+  // removed on close/unmount — no cross-mount listener leak (the vitest
+  // module-singleton listener lesson from run #150 applies to global
+  // window listeners registered per component mount).
+  useEffect(() => {
+    if (lightboxId === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeLightbox();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [lightboxId, closeLightbox]);
+  // P2-483: resolve the overlay's message + URL from the LIVE list (the
+  // state is id-keyed, not a URL snapshot) — an optimistic blob preview
+  // reconciles to its served URL while the viewer is open, exactly like
+  // the bubble's own photoUrl derivation below.
+  const lightboxMsg =
+    lightboxId !== null
+      ? messages.find((m) => m.id === lightboxId) ?? null
+      : null;
+  const lightboxUrl = lightboxMsg
+    ? lightboxMsg.id.startsWith('local-') || lightboxMsg.id.startsWith('queued-')
+      ? localPreview !== null &&
+        localPreview.clientMessageId === lightboxMsg.client_message_id
+        ? localPreview.url
+        : null
+      : chatUrl(lightboxMsg.attachment_path)
+    : null;
+  // PR-Agent #411 r1 (a11y): the modal must OWN focus while open — moved in
+  // on open, restored to the trigger on close; Escape stays wired.
+  const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
+  const lightboxTriggerRef = useRef<HTMLElement | null>(null);
+  // PR-Agent #411 r6 (IMPORTANT): only a REAL open→close cycle may restore
+  // focus — on initial mount the id is null and the trigger ref empty, so
+  // restoring unconditionally stole focus (mobile keyboard pop) on every
+  // chat mount. The previous id gates the restore branch.
+  const lightboxPrevIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prevId = lightboxPrevIdRef.current;
+    lightboxPrevIdRef.current = lightboxId;
+    if (lightboxId === null) {
+      if (prevId === null) return;
+      const trigger = lightboxTriggerRef.current;
+      lightboxTriggerRef.current = null;
+      if (trigger?.isConnected) {
+        trigger.focus();
+      } else {
+        // PR-Agent #411 r5 (edge): the trigger bubble can be UNMOUNTED by the
+        // same list update that auto-closed the viewer (message deleted) —
+        // focusing a detached node is a silent no-op. Fall back to the chat
+        // input, the surface's primary focus target.
+        inputRef.current?.focus();
+      }
+      return;
+    }
+    const el = document.activeElement as HTMLElement | null;
+    lightboxTriggerRef.current = el;
+    const timer = setTimeout(() => lightboxCloseRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [lightboxId]);
+  // PR-Agent #411 r7 (MINOR): lock the document scroll while the viewer is
+  // open — touch-none stops touch gestures, but a desktop wheel/keyboard
+  // scroll still chains to the document scroller behind the opaque overlay.
+  // Registered ONLY while open (early return = no mount-time side effect).
+  useEffect(() => {
+    if (lightboxId === null) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [lightboxId]);
+  // PR-Agent #411 r3 (edge): if the tapped message leaves the live list
+  // while the viewer is open (refetch/socket deletion — or its path stops
+  // resolving), reset the id so the CLOSE path actually runs (focus
+  // restored, Escape listener torn down) instead of a silent unmount with
+  // a stuck id.
+  useEffect(() => {
+    if (lightboxId !== null && (lightboxMsg === null || lightboxUrl === null)) {
+      setLightboxId(null);
+    }
+  }, [lightboxId, lightboxMsg, lightboxUrl]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -547,9 +640,22 @@ export default function MatchChat({
                         <img
                           src={photoUrl}
                           alt={msg.content?.trim() || t('chatSheet.photoAlt')}
-                          className="mb-1.5 max-h-64 w-auto max-w-full rounded-xl"
+                          className="mb-1.5 max-h-64 w-auto max-w-full rounded-xl cursor-zoom-in focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-green"
                           loading="lazy"
                           decoding="async"
+                          onClick={() => setLightboxId(msg.id)}
+                          // PR-Agent #411 r1 (a11y): the zoom affordance must
+                          // be keyboard-reachable — the img acts as a button
+                          // (Enter/Space open the viewer, focus ring above).
+                          tabIndex={0}
+                          role="button"
+                          aria-label={t('chatSheet.photoAlt')}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setLightboxId(msg.id);
+                            }
+                          }}
                         />
                       )}
                       <p className={`text-sm leading-relaxed ${isMine ? 'text-white' : 'text-gray-700'}`}>
@@ -757,6 +863,52 @@ export default function MatchChat({
           subjectLabel={t('report.chatMessage')}
           title={t('report.messageSheetTitle')}
         />
+
+        {/* P2-483: full-screen photo viewer. id-based state (not a url
+            snapshot) so the image re-resolves from the live message row —
+            an optimistic blob preview reconciles to the served URL while
+            open without the overlay going stale. */}
+        {lightboxId !== null && lightboxMsg !== null && lightboxUrl && (
+          // P2-483: portaled to document.body — the iOS fixed-overlay
+          // stacking trap (Portal.tsx docblock) applies double inside the
+          // chat sheet variant; enforced by no-unportaled-overlays.test.
+          <Portal>
+            <div
+              className="fixed inset-0 z-[80] bg-black/90 flex items-center justify-center overscroll-contain touch-none p-4"
+              onClick={closeLightbox}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('chatSheet.lightboxAria')}
+              // PR-Agent #411 r2 (a11y): the overlay has exactly ONE tabbable
+              // element (the close button) — Tab must stay on it instead of
+              // leaking into the occluded chat behind the modal.
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') e.preventDefault();
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- auth-gated cross-origin API media path (cookie auth; same class as the bubble img) */}
+              <img
+                src={lightboxUrl}
+                alt={lightboxMsg.content?.trim() || t('chatSheet.photoAlt')}
+                className="max-h-full max-w-full object-contain select-none"
+                draggable={false}
+                onClick={(e) => e.stopPropagation()}
+              />
+              <button
+                type="button"
+                ref={lightboxCloseRef}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeLightbox();
+                }}
+                className="absolute top-[calc(var(--top-safe-inset,0px)+0.75rem)] right-4 w-10 h-10 min-h-hit min-w-hit rounded-full bg-white/15 hover:bg-white/25 active:scale-95 transition-all flex items-center justify-center text-white"
+                aria-label={t('common.close')}
+              >
+                <X className="w-5 h-5" strokeWidth={2} />
+              </button>
+            </div>
+          </Portal>
+        )}
     </>
   );
 }
