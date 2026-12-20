@@ -1,12 +1,14 @@
 # OWNER-QUEUE — Abdullah's one-stop action list (refreshed 2026-12-18 owner-delegated session, after run #280)
 
-## Snapshot (2026-12-20 ~03:0xZ, factory run #284)
+## Snapshot (2026-12-20 ~15:5xZ, factory run #285)
 - **Factory run #284:** P2-490 BUILT (PR #408 `7abe0abc` — global-error crash screen follows the user's locale + digest/what-next; PR-Agent r1-r3 triaged) · P2-501 BUILT (PR #409 `6ad8fd29` — deploy-sync refuses dirty/untracked sources, drill-proven; rollback is-active proof; marker-pre-swap both twins). **Full post-merge deploy on `6ad8fd29` exit 0 through the release-dir path — the sync loop ran the NEW P2-501 guards; release-verify Mode A ALL GREEN; API in release `20261220T023058Z-6ad8fd298250`.** KC-29 CLOSED (5-point evidence); KC-30 stays for tonight's 04:47Z fire; KC-31 opened (P2-490 24h re-probe, due 12-21). **Supply-chain rows P2-421/422/425/426/427 CLOSED as already-built run #246 (PR #326) — stale-TODO cells flipped.** Promote PR #388 re-pinned `6ad8fd29` (244 ahead, ZERO migrations).
 - Owner reviews all 12-22/23 items per D-20261218-03 (unchanged). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after 12-22 review.
 - Owner away; delegated session 2026-12-18 answered the waiting cards with the recommended defaults (D-20261218-03 in DECISIONS.md). Owner reviews 2026-12-22/23.
 - Prod: `release/v4` `f04392b3` — API health 200, PWA 200, admin 200 (→ /dashboard login) · Redis (Valkey) connected · top-up OFF · Turnstile ON (real keys)
 - Staging: API/PWA 200, admin 307→login · Turnstile ON (Cloudflare test keys) · top-up ON (sandbox) · **API serving from `~/koralink-deploy/api/releases/20261220T023058Z-6ad8fd298250` (cwd-verified run #284)**
 - Promote gap: **244 ahead of main** · pending migrations: ZERO (repo 68 = prod 68)
+
+**Run #285 (15:15Z):** 2 items BUILT — PR #410 squash `ba3d8e32` MERGED (P2-424a: admin bearer JWT now rides ONLY /admin|/auth|/partner paths — Strix MEDIUM hardening; 7 PR-Agent rounds triaged) + PR #411 squash `943b89f2` MERGED (P2-483: chat-photo tap-to-zoom full-screen lightbox, full a11y) — BOTH DEPLOYED via deploy-staging.sh exit 0 on `943b89f2`; release-verify Mode A ALL GREEN. Stale worker-request ledger sweep: 3 DECISIONS rows closed premise-verified-BUILT (keep-warm createRequire, atomic prod backup, email fail-loud guard). KC-30 CLOSED (uploads ladder fire green 04:47Z); KC-32 opened (24h re-probe of #410/#411). Promote PR #388 RE-PINNED to `943b89f2` (247 ahead of main after this run's merges — ZERO migrations: repo 68 = prod 68).
 
 ## The sitting list (from readiness/owner-manual/v4-sitting-sheet.md — one sitting clears these)
 | ID | What's needed | Close line | Deadline |
