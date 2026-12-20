@@ -64,7 +64,7 @@ describe('P2-424(a) admin bearer path-allowlist', () => {
 
     it('api.ts gates the bearer attach behind the allowlist + cookie-first credentials', () => {
       expect(src).toContain(
-        'const attachBearer = token != null && MANAGED_API_PATH_RE.test(path);',
+        "const attachBearer = token != null && token !== '' && MANAGED_API_PATH_RE.test(path);",
       );
       // credentials stays 'include' FIRST (cookie is the console's session
       // proof; the header is additive, never a replacement).

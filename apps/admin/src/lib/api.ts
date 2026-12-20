@@ -82,7 +82,7 @@ async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
   // credentials — a stale allowlist list can never leak the long-lived JWT to
   // a player-scoped endpoint, and an unmanaged path keeps working via the
   // host-wide cookie (no silent breakage: the API's strategy still authenticates).
-  const attachBearer = token != null && MANAGED_API_PATH_RE.test(path);
+  const attachBearer = token != null && token !== '' && MANAGED_API_PATH_RE.test(path);
   const headers: Record<string, string> = {
     // FormData bodies must NOT get a JSON Content-Type — the browser supplies
     // the multipart boundary header itself (P1-38 venue-photo uploads).
