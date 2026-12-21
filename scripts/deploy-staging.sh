@@ -2,7 +2,7 @@
 # deploy-staging.sh — canonical VPS staging deploy (KoraLink).
 # Contract: docs/plans/environment-segregation/03-program-design.md (Contract 1)
 # Order is FIXED: preflight → sync(ff-only) → deps → build → migrate → publish(all 3 apps + scripts sync) → verify.
-# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail · 6 factory lock held · 7 tracked drift from HEAD
+# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail · 6 factory lock held · 7 tracked drift from HEAD · 8 unreadable worktree (git fatal: index.lock / corrupt index)
 # H7 note: the real-browser top-up form check (scripts/verify-topup-form.mjs) runs AFTER the
 # health gate as an ADVISORY probe (P0-2, 2026-11-13): the jsdom suite stubs Moyasar.init, so
 # only a real browser can prove the card form renders styled with a visible pay button.
@@ -58,7 +58,7 @@ git diff-index --quiet HEAD -- || DRIFT_RC=$?
 if [ "$DRIFT_RC" -eq 1 ]; then
   die "deploy worktree tracked files diverge from HEAD (staged OR unstaged — run-#286/#287 skew class) — inspect with 'git status' + 'git diff --cached', tombstone + 'git restore --staged --worktree' first; nothing was built/restarted" 7
 elif [ "$DRIFT_RC" -ne 0 ]; then
-  die "git diff-index failed with rc=$DRIFT_RC (index.lock held by a concurrent git process, or a corrupt index?) — refusing to deploy on an unreadable worktree; nothing was built/restarted" 3
+  die "git diff-index failed with rc=$DRIFT_RC (index.lock held by a concurrent git process, or a corrupt index?) — refusing to deploy on an unreadable worktree; nothing was built/restarted" 8
 fi
 DIRTY="$(git status --porcelain || true)"
 if [ -n "$DIRTY" ]; then

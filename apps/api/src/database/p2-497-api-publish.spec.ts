@@ -246,4 +246,13 @@ describe('P2-500 restart truthfulness + deploy index-divergence guard (run #287)
     // undocumented — the line now pins BOTH 6 and 7.
     expect(DEPLOY).toMatch(/5 migrate fail · 6 factory lock held · 7 tracked drift from HEAD/);
   });
+
+  it('the fatal-git branch uses the DEDICATED exit 8, documented (PR-Agent r7 on #413)', () => {
+    // rc 128 (index.lock / corrupt index) must NOT reuse exit 3 — that code's
+    // documented meaning is "unsafe tree/diverged" and would misdiagnose an
+    // unreadable index as divergence.
+    expect(DEPLOY).toMatch(/nothing was built\/restarted" 8/);
+    expect(DEPLOY).toMatch(/8 unreadable worktree/);
+    expect(DEPLOY).not.toMatch(/corrupt index\?\) — refusing to deploy on an unreadable worktree; nothing was built\/restarted" 3/);
+  });
 });
