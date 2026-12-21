@@ -51,7 +51,7 @@ command -v npm  >/dev/null || die "npm not found" 2
 # PR-Agent r5 on #413: diff-index reads the index stat cache WITHOUT refreshing
 # it, so an mtime-only touch (content identical to HEAD) reads as drift —
 # refresh the stat cache first (a no-op when nothing changed; swallowed if the
-# index is locked, in which case diff-index itself hits rc 128 → exit 3).
+# index is locked, in which case diff-index itself hits rc 128 → exit 8).
 git update-index -q --refresh >/dev/null 2>&1 || true
 DRIFT_RC=0
 git diff-index --quiet HEAD -- || DRIFT_RC=$?
