@@ -124,14 +124,17 @@ covers tracked files only; untracked stays allowed (STEP 0 already logs untracke
    rc 128 (index.lock / corrupt index) branches separately → exit 3 with its own truthful
    message (PR-Agent r3 on #413).
 4. **Spec pins (static source assertions, the p2-497 pattern):**
-   - both twins match `/\[FAIL\] restart of .* failed/` (twin files via the existing
-     PWA_PUBLISH/ADMIN_PUBLISH consts);
-   - no twin retains the old `/⚠ Could not restart/` line;
-   - both twins carry the SKIP_RESTART caller-obligation wording
-     (`caller owns the restart order AND the` + `NOT proven serving`);
-   - DEPLOY matches `/git diff-index --quiet HEAD/` and the die message contains
-     `INDEX diverges from HEAD`;
-   - the guard sits BEFORE the STEP 1 marker (`indexOf` ordering pin).
+   - all THREE publish scripts match `/\[FAIL\] restart of .* failed/` (twins + publish-api;
+     run-#287 tree-sweep extension) and no log call emits the old `⚠ Could not restart`;
+   - all THREE carry the SKIP_RESTART caller-obligation wording
+     (`caller owns the restart order AND the` + `NOT proven`);
+   - DEPLOY matches `/git diff-index --quiet HEAD --/` and the drift die message contains
+     `tracked files diverge from HEAD` (revised from the original `INDEX diverges from HEAD`
+     after the run-#287 empirical verification — diff-index covers staged AND unstaged);
+   - DEPLOY carries the rc-branch (`DRIFT_RC=0` + `|| DRIFT_RC=$?` + a separate
+     `git diff-index failed with rc` fatal-git message, exit 3);
+   - the guard sits BEFORE the ff-merge (ordering pinned on the structural
+     `git merge --ff-only origin/staging` line).
 **Contract checklist:** mutation returns N/A (no API method); frontend types N/A; adapters
 N/A; no field silently undefined N/A; i18n keys N/A (operator logs, EN-only by house rule).
 ✓ All applicable items pass (no API/UI surface in this item).

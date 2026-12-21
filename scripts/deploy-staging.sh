@@ -62,8 +62,9 @@ if [ -n "$DIRTY" ]; then
   # the old text also mislabeled this worktree as the "shared factory tree").
   echo "    untracked files in the deploy worktree (logged, never stashed/discarded):"
   echo "$DIRTY" | sed 's/^/      /'
-  echo "    safety: tracked drift was already refused above (exit 7); untracked files"
-  echo "    can never be clobbered by --ff-only or by a build. WIP deploys to staging by design."
+  echo "    safety: tracked drift was already refused above (exit 7); --ff-only can"
+  echo "    never overwrite untracked files. NOTE: the build WIPES build-output dirs"
+  echo "    (.next/, dist/) in this worktree — never park WIP there (PR-Agent r4 on #413)."
 fi
 
 say "STEP 1: sync with origin/staging (fast-forward only — never clobbers dirty files)"
