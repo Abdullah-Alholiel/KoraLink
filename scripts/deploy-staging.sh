@@ -50,10 +50,13 @@ if ! git diff-index --quiet HEAD --; then
 fi
 DIRTY="$(git status --porcelain || true)"
 if [ -n "$DIRTY" ]; then
-  echo "    dirty shared factory tree (logged, never stashed/discarded — builds the tree as-is):"
+  # P2-500 (run #287): tracked drift already exited 7 above, so everything that
+  # reaches this line is UNTRACKED — reworded accordingly (PR-Agent r2 on #413;
+  # the old text also mislabeled this worktree as the "shared factory tree").
+  echo "    untracked files in the deploy worktree (logged, never stashed/discarded):"
   echo "$DIRTY" | sed 's/^/      /'
-  echo "    safety: merge --ff-only refuses to touch any dirty file git would overwrite;"
-  echo "    untracked files can never be clobbered by a merge. WIP deploys to staging by design."
+  echo "    safety: tracked drift was already refused above (exit 7); untracked files"
+  echo "    can never be clobbered by --ff-only or by a build. WIP deploys to staging by design."
 fi
 
 say "STEP 1: sync with origin/staging (fast-forward only — never clobbers dirty files)"
