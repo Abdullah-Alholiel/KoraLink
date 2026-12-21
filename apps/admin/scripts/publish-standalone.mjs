@@ -74,7 +74,9 @@
  *   KORALINK_CURL_BIN        curl binary           (default curl)
  *   KORALINK_HEALTH_URL      health probe URL      (default per app)
  *   KORALINK_PUBLISH_SKIP_RESTART=1  swap the symlink but do NOT restart the
- *                             service (the caller owns the restart order)
+ *                             service (the caller owns the restart order AND the
+ *                             health gate — a SKIP_RESTART publish is NOT proven
+ *                             serving until the caller health-gates it)
  *
  * Exit: 0 published (or deliberately skipped) · 1 publish failed (the previous
  * release is restored and keeps serving).
@@ -416,7 +418,12 @@ if (skipRestart) {
         run(systemctlBin, ['--user', 'restart', appConfig.service]);
         log(`✔ Restarted ${appConfig.service}`);
     } catch (err) {
-        log(`⚠ Could not restart ${appConfig.service}: ${err.message}`);
+        // P2-500 (Reviewer A run #282): the old `⚠ Could not restart` line read
+        // as success. The catch stays NON-FATAL (the health gate + served-tree
+        // proof below own the verdict and roll back if the new release never
+        // comes up) but the line must carry the greppable [FAIL] marker.
+        log(`[FAIL] restart of ${appConfig.service} failed: ${err.message}`);
+        log(`       → the health gate + served-tree proof now decide whether the swap sticks (they roll back if the new release never comes up).`);
     }
     for (let i = 0; i < HEALTH_ATTEMPTS; i++) {
         let code = '';

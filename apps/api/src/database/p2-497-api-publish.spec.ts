@@ -192,3 +192,67 @@ describe('P2-497 koralink-api unit serves the release dir', () => {
     expect(UNIT.indexOf('StartLimitIntervalSec')).toBeLessThan(UNIT.search(/^\[Service\]$/m));
   });
 });
+
+describe('P2-500 restart truthfulness + deploy index-divergence guard (run #287)', () => {
+  it('ALL THREE publish scripts log a [FAIL]-class restart failure — never the success-reading warn', () => {
+    // Reviewer A run #282 (P2-500): `⚠ Could not restart` logged and proceeded
+    // into the health loop — correct outcome, misleading line. The line must
+    // carry the greppable [FAIL] marker and name who owns the verdict.
+    // Run #287 PR-Agent sweep extension: publish-api.mjs carried the SAME
+    // misleading line — all three scripts are pinned now.
+    for (const twin of [PWA_PUBLISH, ADMIN_PUBLISH, PUBLISH]) {
+      expect(twin).toMatch(/\[FAIL\] restart of \$\{(appConfig|APP_CONFIG)\.service\} failed/);
+      // Pin the LOG CALL (not the whole file): the explanatory comment may
+      // mention the old wording in prose, but no log line may ever emit it.
+      expect(twin).not.toMatch(/log\(`⚠ Could not restart/);
+      expect(twin).toMatch(/health gate \+ served-tree proof now decide/);
+    }
+  });
+
+  it('the SKIP_RESTART doc carries the caller-obligation wording (skipped restart = NOT proven serving)', () => {
+    for (const twin of [PWA_PUBLISH, ADMIN_PUBLISH]) {
+      expect(twin).toContain('the caller owns the restart order AND the');
+      expect(twin).toContain('NOT proven');
+    }
+  });
+
+  it('deploy-staging.sh refuses tracked drift from HEAD, BEFORE the ff-merge sync', () => {
+    // Runs #286+#287 skew class: the deploy worktree held STAGED BLOBS OF AN
+    // OLDER TREE while HEAD sat ahead. Empirically verified run #287:
+    // diff-index flags staged-only AND unstaged-only tracked drift; untracked
+    // artifacts stay allowed (diff-index never sees them). PR-Agent r3 on
+    // #413: rc 128 (index.lock / corrupt index) branches SEPARATELY so the
+    // failure message names the real cause (exit 3) instead of drift (exit 7).
+    expect(DEPLOY).toMatch(/git diff-index --quiet HEAD --/);
+    expect(DEPLOY).toContain('tracked files diverge from HEAD');
+    // rc-branching: real drift (rc 1) exits 7; a fatal git error (rc 128 —
+    // index.lock / corrupt index) exits 3 with its own truthful message.
+    // PR-Agent r5 on #413: the stat cache is refreshed first so an mtime-only
+    // touch (content identical) cannot yield a spurious rc 1.
+    expect(DEPLOY).toMatch(/git update-index -q --refresh/);
+    expect(DEPLOY).toMatch(/DRIFT_RC=0/);
+    expect(DEPLOY).toMatch(/git diff-index --quiet HEAD -- \|\| DRIFT_RC=\$\?/);
+    expect(DEPLOY).toContain('git diff-index failed with rc');
+    const guardAt = DEPLOY.indexOf('git diff-index --quiet HEAD');
+    // Reviewer A run #287: pin the ordering against the STRUCTURAL marker (the
+    // merge command), not the STEP 1 banner text a future reword could move.
+    const syncAt = DEPLOY.indexOf('git merge --ff-only origin/staging');
+    expect(guardAt).toBeGreaterThan(-1);
+    expect(syncAt).toBeGreaterThan(guardAt);
+  });
+
+  it('the tracked-drift guard exit code (7) is documented in the exit-codes line (incl. the pre-existing exit 6)', () => {
+    // Run #287 PR-Agent MINOR: exit 6 (factory LOCK die) was already used but
+    // undocumented — the line now pins BOTH 6 and 7.
+    expect(DEPLOY).toMatch(/5 migrate fail · 6 factory lock held · 7 tracked drift from HEAD/);
+  });
+
+  it('the fatal-git branch uses the DEDICATED exit 8, documented (PR-Agent r7 on #413)', () => {
+    // rc 128 (index.lock / corrupt index) must NOT reuse exit 3 — that code's
+    // documented meaning is "unsafe tree/diverged" and would misdiagnose an
+    // unreadable index as divergence.
+    expect(DEPLOY).toMatch(/nothing was built\/restarted" 8/);
+    expect(DEPLOY).toMatch(/8 unreadable worktree/);
+    expect(DEPLOY).not.toMatch(/corrupt index\?\) — refusing to deploy on an unreadable worktree; nothing was built\/restarted" 3/);
+  });
+});

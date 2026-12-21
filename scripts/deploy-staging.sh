@@ -2,7 +2,7 @@
 # deploy-staging.sh — canonical VPS staging deploy (KoraLink).
 # Contract: docs/plans/environment-segregation/03-program-design.md (Contract 1)
 # Order is FIXED: preflight → sync(ff-only) → deps → build → migrate → publish(all 3 apps + scripts sync) → verify.
-# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail
+# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail · 6 factory lock held · 7 tracked drift from HEAD · 8 unreadable worktree (git fatal on the drift probe)
 # H7 note: the real-browser top-up form check (scripts/verify-topup-form.mjs) runs AFTER the
 # health gate as an ADVISORY probe (P0-2, 2026-11-13): the jsdom suite stubs Moyasar.init, so
 # only a real browser can prove the card form renders styled with a visible pay button.
@@ -37,12 +37,42 @@ if [ -f kanban/LOCK.json ]; then
 fi
 command -v node >/dev/null || die "node not found" 2
 command -v npm  >/dev/null || die "npm not found" 2
+# P2-500 (runs #286+#287): the deploy worktree's tracked files must agree with
+# HEAD before anything runs. The run-#286/#287 skew class left STAGED BLOBS OF
+# AN OLDER TREE in this worktree while HEAD sat ahead; unstaged tracked edits
+# are the same bytes-over-HEAD trap (runs #282+#283). Empirically verified
+# (run #287): `git diff-index HEAD` flags BOTH staged-only and unstaged-only
+# drift — so any tracked divergence refuses here. Untracked files are NOT
+# covered by diff-index (STEP 0 already logs them as safe). This is a
+# PRE-BUILD refusal: nothing was built, migrated, restarted, or synced.
+# PR-Agent r3 on #413: diff-index also exits 128 on a fatal git error (index
+# lock held, corrupt index) — branch on the exit code so the message names the
+# REAL failure instead of telling the operator to restore a healthy index.
+# PR-Agent r5 on #413: diff-index reads the index stat cache WITHOUT refreshing
+# it, so an mtime-only touch (content identical to HEAD) reads as drift —
+# refresh the stat cache first. Verified live (run #287 r9 probe): a stale
+# cache refreshes rc 0; a HELD index.lock fails this refresh (swallowed) but
+# does NOT block diff-index itself (it reads without the write lock, rc 0 —
+# and STEP 1's ff-merge takes the lock and fails loud if a writer is still
+# active); only a genuinely corrupt/unreadable index reaches rc 128 → exit 8.
+git update-index -q --refresh >/dev/null 2>&1 || true
+DRIFT_RC=0
+git diff-index --quiet HEAD -- || DRIFT_RC=$?
+if [ "$DRIFT_RC" -eq 1 ]; then
+  die "deploy worktree tracked files diverge from HEAD (staged OR unstaged — run-#286/#287 skew class) — inspect with 'git status' + 'git diff --cached', tombstone + 'git restore --staged --worktree' first; nothing was built/restarted" 7
+elif [ "$DRIFT_RC" -ne 0 ]; then
+  die "git diff-index failed with rc=$DRIFT_RC (unreadable/corrupt index — a held index.lock does NOT block this read probe, and the ff-merge below fails loud on one) — refusing to deploy on an unreadable worktree; nothing was built/restarted" 8
+fi
 DIRTY="$(git status --porcelain || true)"
 if [ -n "$DIRTY" ]; then
-  echo "    dirty shared factory tree (logged, never stashed/discarded — builds the tree as-is):"
+  # P2-500 (run #287): tracked drift already exited 7 above, so everything that
+  # reaches this line is UNTRACKED — reworded accordingly (PR-Agent r2 on #413;
+  # the old text also mislabeled this worktree as the "shared factory tree").
+  echo "    untracked files in the deploy worktree (logged, never stashed/discarded):"
   echo "$DIRTY" | sed 's/^/      /'
-  echo "    safety: merge --ff-only refuses to touch any dirty file git would overwrite;"
-  echo "    untracked files can never be clobbered by a merge. WIP deploys to staging by design."
+  echo "    safety: tracked drift was already refused above (exit 7); --ff-only can"
+  echo "    never overwrite untracked files. NOTE: the build WIPES build-output dirs"
+  echo "    (.next/, dist/) in this worktree — never park WIP there (PR-Agent r4 on #413)."
 fi
 
 say "STEP 1: sync with origin/staging (fast-forward only — never clobbers dirty files)"
