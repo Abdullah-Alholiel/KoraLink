@@ -48,6 +48,11 @@ command -v npm  >/dev/null || die "npm not found" 2
 # PR-Agent r3 on #413: diff-index also exits 128 on a fatal git error (index
 # lock held, corrupt index) — branch on the exit code so the message names the
 # REAL failure instead of telling the operator to restore a healthy index.
+# PR-Agent r5 on #413: diff-index reads the index stat cache WITHOUT refreshing
+# it, so an mtime-only touch (content identical to HEAD) reads as drift —
+# refresh the stat cache first (a no-op when nothing changed; swallowed if the
+# index is locked, in which case diff-index itself hits rc 128 → exit 3).
+git update-index -q --refresh >/dev/null 2>&1 || true
 DRIFT_RC=0
 git diff-index --quiet HEAD -- || DRIFT_RC=$?
 if [ "$DRIFT_RC" -eq 1 ]; then

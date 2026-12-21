@@ -227,6 +227,9 @@ describe('P2-500 restart truthfulness + deploy index-divergence guard (run #287)
     expect(DEPLOY).toContain('tracked files diverge from HEAD');
     // rc-branching: real drift (rc 1) exits 7; a fatal git error (rc 128 —
     // index.lock / corrupt index) exits 3 with its own truthful message.
+    // PR-Agent r5 on #413: the stat cache is refreshed first so an mtime-only
+    // touch (content identical) cannot yield a spurious rc 1.
+    expect(DEPLOY).toMatch(/git update-index -q --refresh/);
     expect(DEPLOY).toMatch(/DRIFT_RC=0/);
     expect(DEPLOY).toMatch(/git diff-index --quiet HEAD -- \|\| DRIFT_RC=\$\?/);
     expect(DEPLOY).toContain('git diff-index failed with rc');
