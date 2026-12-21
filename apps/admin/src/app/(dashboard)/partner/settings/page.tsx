@@ -12,9 +12,12 @@ import type { PartnerVerificationRow } from '@/lib/types';
 import PageHeader from '@/components/PageHeader';
 import StatusBadge from '@/components/StatusBadge';
 import LoadingState from '@/components/LoadingState';
+import { useOnline } from '@/lib/use-online';
 
 export default function PartnerSettingsPage() {
   const t = useTranslations('partner.settings');
+  const tc = useTranslations('common');
+  const online = useOnline();
   // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
   // storage). null = not permitted, so write buttons never flash.
   const [role, setRole] = useState<Role | null>(null);
@@ -164,7 +167,9 @@ export default function PartnerSettingsPage() {
               {canSubmit && (
               <button
                 onClick={submit}
-                disabled={saving || !form.legal_entity_name}
+                disabled={saving || !form.legal_entity_name || !online}
+                title={!online ? tc('offlineActionTitle') : undefined}
+                aria-disabled={!online}
                 className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
               >
                 {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

@@ -11,6 +11,7 @@ import { api, apiErrorToMessage, type Role } from '@/lib/api';
 import { can, getRole } from '@/lib/rbac';
 import PageHeader from '@/components/PageHeader';
 import LoadingState from '@/components/LoadingState';
+import { useOnline } from '@/lib/use-online';
 
 interface SettingsResponse {
   settings: Record<string, unknown>;
@@ -26,7 +27,9 @@ const KNOWN_SETTINGS: { key: string; labelKey: string; type: 'number' | 'text' }
 export default function SettingsPage() {
   const t = useTranslations('hq');
   const ts = useTranslations('status');
+  const tc = useTranslations('common');
   const tr = useTranslations();
+  const online = useOnline();
   const { data, loading, error, reload, live, stale } = useLiveAdminData<SettingsResponse>('/admin/settings', ['settings']);
   const [values, setValues] = useState<Record<string, string>>({});
   // P2-322: save state is PER-SETTING — saving one key must not flash
@@ -124,7 +127,9 @@ export default function SettingsPage() {
                     {canEdit && (
                       <button
                         onClick={() => save(s.key, current)}
-                        disabled={stale || savingKey !== null}
+                        disabled={stale || savingKey !== null || !online}
+                        title={!online ? tc('offlineActionTitle') : undefined}
+                        aria-disabled={!online}
                         className="flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
                       >
                         {savingKey === s.key ? (

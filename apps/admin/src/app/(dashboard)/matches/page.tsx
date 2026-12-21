@@ -19,6 +19,7 @@ import DataTable, { type ColumnDef } from '@/components/DataTable';
 import RecordDrawer from '@/components/RecordDrawer';
 import SortSelect from '@/components/SortSelect';
 import MatchEditDrawer from '@/components/MatchEditDrawer';
+import { useOnline } from '@/lib/use-online';
 import { csvDate } from '@/lib/csv-export';
 import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
 import { trackEvent } from '@/providers/ObservabilityProvider';
@@ -33,6 +34,7 @@ export default function MatchesPage() {
   const ts = useTranslations('status');
   const tl = useTranslations('list');
   const tc = useTranslations('common');
+  const online = useOnline();
   // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
   // storage). null = not permitted, so write buttons never flash.
   const [role, setRole] = useState<Role | null>(null);
@@ -257,7 +259,10 @@ export default function MatchesPage() {
                 {canEditMatch && (
                 <button
                   onClick={() => setEditing(selected)}
-                  className="inline-flex items-center gap-1 rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-white hover:bg-gray-700"
+                  disabled={!online}
+                  title={!online ? tc('offlineActionTitle') : undefined}
+                  aria-disabled={!online}
+                  className="inline-flex items-center gap-1 rounded-md bg-gray-900 px-2 py-1 text-xs font-medium text-white hover:bg-gray-700 disabled:opacity-50"
                 >
                   <Pencil className="h-3.5 w-3.5" /> {t('editAction')}
                 </button>
@@ -265,7 +270,10 @@ export default function MatchesPage() {
                 {canCancelMatch && (
                 <button
                   onClick={() => cancel(selected.id)}
-                  className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100"
+                  disabled={!online}
+                  title={!online ? tc('offlineActionTitle') : undefined}
+                  aria-disabled={!online}
+                  className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-700 hover:bg-amber-100 disabled:opacity-50"
                 >
                   <Ban className="h-3.5 w-3.5" /> {t('cancelAction')}
                 </button>
