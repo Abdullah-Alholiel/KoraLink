@@ -112,19 +112,23 @@ covers tracked files only; untracked stays allowed (STEP 0 already logs untracke
 3. deploy-staging.sh new guard (between STEP 0 and STEP 1, after the LOCK check):
    ```bash
    DRIFT_RC=0
+   git update-index -q --refresh >/dev/null 2>&1 || true   # stat-cache refresh (r5)
    git diff-index --quiet HEAD -- || DRIFT_RC=$?
    if [ "$DRIFT_RC" -eq 1 ]; then
      die "deploy worktree tracked files diverge from HEAD (staged OR unstaged — run-#286/#287 skew class) — inspect with 'git status' + 'git diff --cached', tombstone + 'git restore --staged --worktree' first; nothing was built/restarted" 7
    elif [ "$DRIFT_RC" -ne 0 ]; then
-     die "git diff-index failed with rc=$DRIFT_RC (index.lock held by a concurrent git process, or a corrupt index?) — refusing to deploy on an unreadable worktree; nothing was built/restarted" 3
+     die "git diff-index failed with rc=$DRIFT_RC (unreadable/corrupt index — a held index.lock does NOT block this read probe, and the ff-merge below fails loud on one) — refusing to deploy on an unreadable worktree; nothing was built/restarted" 8
    fi
    ```
    Position contract: BEFORE STEP 1's ff-merge (a merge over a stale index can resurrect the
    reversal illusion); untracked files unaffected (STEP 0's untracked log stays informative).
    Empirically verified (run #287, scratch-file probe): `git diff-index HEAD` flags BOTH
-   staged-only and unstaged-only tracked drift (baseline 0 → unstaged 1 → staged 1 → clean 0);
-   rc 128 (index.lock / corrupt index) branches separately → exit 3 with its own truthful
-   message (PR-Agent r3 on #413).
+   staged-only and unstaged-only tracked drift (baseline 0 → unstaged 1 → staged 1 → clean 0).
+   rc semantics verified live (r9 probe): a HELD index.lock does NOT make diff-index fail
+   (it reads without the write lock, rc 0 — the ff-merge below fails loud on a real lock);
+   only a genuinely corrupt/unreadable index reaches rc 128 → the DEDICATED exit 8
+   (PR-Agent r7: exit 3 stays "unsafe tree/diverged"; r5: the stat-cache refresh kills the
+   mtime-only false positive; exit-codes header documents 6/7/8).
 4. **Spec pins (static source assertions, the p2-497 pattern):**
    - all THREE publish scripts match `/\[FAIL\] restart of .* failed/` (twins + publish-api;
      run-#287 tree-sweep extension) and no log call emits the old `⚠ Could not restart`;
