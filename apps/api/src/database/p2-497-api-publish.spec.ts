@@ -220,9 +220,16 @@ describe('P2-500 restart truthfulness + deploy index-divergence guard (run #287)
     // Runs #286+#287 skew class: the deploy worktree held STAGED BLOBS OF AN
     // OLDER TREE while HEAD sat ahead. Empirically verified run #287:
     // diff-index flags staged-only AND unstaged-only tracked drift; untracked
-    // artifacts stay allowed (diff-index never sees them).
+    // artifacts stay allowed (diff-index never sees them). PR-Agent r3 on
+    // #413: rc 128 (index.lock / corrupt index) branches SEPARATELY so the
+    // failure message names the real cause (exit 3) instead of drift (exit 7).
     expect(DEPLOY).toMatch(/git diff-index --quiet HEAD --/);
     expect(DEPLOY).toContain('tracked files diverge from HEAD');
+    // rc-branching: real drift (rc 1) exits 7; a fatal git error (rc 128 —
+    // index.lock / corrupt index) exits 3 with its own truthful message.
+    expect(DEPLOY).toMatch(/DRIFT_RC=0/);
+    expect(DEPLOY).toMatch(/git diff-index --quiet HEAD -- \|\| DRIFT_RC=\$\?/);
+    expect(DEPLOY).toContain('git diff-index failed with rc');
     const guardAt = DEPLOY.indexOf('git diff-index --quiet HEAD');
     // Reviewer A run #287: pin the ordering against the STRUCTURAL marker (the
     // merge command), not the STEP 1 banner text a future reword could move.

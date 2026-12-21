@@ -109,17 +109,20 @@ covers tracked files only; untracked stays allowed (STEP 0 already logs untracke
    ```
 3. deploy-staging.sh new guard (between STEP 0 and STEP 1, after the LOCK check):
    ```bash
-   if ! git diff-index --quiet HEAD --; then
-     die "deploy worktree INDEX diverges from HEAD (staged blobs of an older tree — run-#286/#287 index-skew class) — inspect with 'git diff --cached', tombstone + 'git restore --staged' first; nothing was built/restarted" 7
+   DRIFT_RC=0
+   git diff-index --quiet HEAD -- || DRIFT_RC=$?
+   if [ "$DRIFT_RC" -eq 1 ]; then
+     die "deploy worktree tracked files diverge from HEAD (staged OR unstaged — run-#286/#287 skew class) — inspect with 'git status' + 'git diff --cached', tombstone + 'git restore --staged --worktree' first; nothing was built/restarted" 7
+   elif [ "$DRIFT_RC" -ne 0 ]; then
+     die "git diff-index failed with rc=$DRIFT_RC (index.lock held by a concurrent git process, or a corrupt index?) — refusing to deploy on an unreadable worktree; nothing was built/restarted" 3
    fi
    ```
    Position contract: BEFORE STEP 1's ff-merge (a merge over a stale index can resurrect the
-   reversal illusion); untracked files unaffected (STEP 0's DIRTY log stays informative).
-   Note: `git diff-index --quiet HEAD` compares INDEX+worktree vs HEAD... precisely:
-   diff-index compares INDEX vs HEAD by default (--cached semantics without --cached? no —
-   `git diff-index HEAD` = worktree+index vs HEAD for file-status purposes; --quiet exit code
-   reflects any difference including staged-only. This is the correct probe for "index or
-   worktree differs from HEAD on tracked files").
+   reversal illusion); untracked files unaffected (STEP 0's untracked log stays informative).
+   Empirically verified (run #287, scratch-file probe): `git diff-index HEAD` flags BOTH
+   staged-only and unstaged-only tracked drift (baseline 0 → unstaged 1 → staged 1 → clean 0);
+   rc 128 (index.lock / corrupt index) branches separately → exit 3 with its own truthful
+   message (PR-Agent r3 on #413).
 4. **Spec pins (static source assertions, the p2-497 pattern):**
    - both twins match `/\[FAIL\] restart of .* failed/` (twin files via the existing
      PWA_PUBLISH/ADMIN_PUBLISH consts);

@@ -45,8 +45,15 @@ command -v npm  >/dev/null || die "npm not found" 2
 # drift — so any tracked divergence refuses here. Untracked files are NOT
 # covered by diff-index (STEP 0 already logs them as safe). This is a
 # PRE-BUILD refusal: nothing was built, migrated, restarted, or synced.
-if ! git diff-index --quiet HEAD --; then
+# PR-Agent r3 on #413: diff-index also exits 128 on a fatal git error (index
+# lock held, corrupt index) — branch on the exit code so the message names the
+# REAL failure instead of telling the operator to restore a healthy index.
+DRIFT_RC=0
+git diff-index --quiet HEAD -- || DRIFT_RC=$?
+if [ "$DRIFT_RC" -eq 1 ]; then
   die "deploy worktree tracked files diverge from HEAD (staged OR unstaged — run-#286/#287 skew class) — inspect with 'git status' + 'git diff --cached', tombstone + 'git restore --staged --worktree' first; nothing was built/restarted" 7
+elif [ "$DRIFT_RC" -ne 0 ]; then
+  die "git diff-index failed with rc=$DRIFT_RC (index.lock held by a concurrent git process, or a corrupt index?) — refusing to deploy on an unreadable worktree; nothing was built/restarted" 3
 fi
 DIRTY="$(git status --porcelain || true)"
 if [ -n "$DIRTY" ]; then
