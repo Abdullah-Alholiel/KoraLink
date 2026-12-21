@@ -58,9 +58,10 @@ confusion twice.
 
 **Scope:** IN — twins' restart line + failure path, SKIP_RESTART doc-note (script headers +
 comments), deploy-staging.sh index-vs-HEAD divergence guard on the whole worktree (pre-STEP-1,
-die loud before any build/migrate). OUT — any change to publish-api.mjs (its restart-failure
-path already flips serving=false via the health gate + served-tree proof), watchdog changes,
-new env vars.
+die loud before any build/migrate), **AND apps/api/scripts/publish-api.mjs's restart line
+(scope added MID-RUN: the house sweep-the-whole-tree rule found the SAME misleading `⚠ Could
+not restart` line there; the PR-Agent r1 human-verification ask confirmed — all three publish
+scripts are pinned together now)**. OUT — watchdog changes, new env vars.
 
 **Success criteria:**
 1. A restart failure in either twin logs an explicit `[FAIL]`-class line (still non-fatal —
@@ -79,8 +80,9 @@ new env vars.
 |---|---|
 | apps/player-pwa/scripts/publish-standalone.mjs | restart-catch line → explicit failure wording; SKIP_RESTART doc |
 | apps/admin/scripts/publish-standalone.mjs | same (twin) |
-| scripts/deploy-staging.sh | new STEP 0.5 index-divergence guard |
-| apps/api/src/database/p2-497-api-publish.spec.ts | extend with P2-500 + guard pins |
+| apps/api/scripts/publish-api.mjs | same [FAIL] line (scope added mid-run — same misleading line found by the tree sweep; keeps its restartFailed double-failure guard) |
+| scripts/deploy-staging.sh | new STEP 0.5 tracked-drift guard (rc-branching + stat-cache refresh) |
+| apps/api/src/database/p2-497-api-publish.spec.ts | extend with P2-500 + guard pins (3-script sweep) |
 
 **Data flow:** none (build/deploy tooling only; no API/UI surface). No schema, no i18n (the
 restart line is an operator log, not user copy — deploy logs are EN-only by convention).
