@@ -2,7 +2,7 @@
 # deploy-staging.sh — canonical VPS staging deploy (KoraLink).
 # Contract: docs/plans/environment-segregation/03-program-design.md (Contract 1)
 # Order is FIXED: preflight → sync(ff-only) → deps → build → migrate → publish(all 3 apps + scripts sync) → verify.
-# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail
+# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail · 7 tracked drift from HEAD
 # H7 note: the real-browser top-up form check (scripts/verify-topup-form.mjs) runs AFTER the
 # health gate as an ADVISORY probe (P0-2, 2026-11-13): the jsdom suite stubs Moyasar.init, so
 # only a real browser can prove the card form renders styled with a visible pay button.
@@ -37,6 +37,17 @@ if [ -f kanban/LOCK.json ]; then
 fi
 command -v node >/dev/null || die "node not found" 2
 command -v npm  >/dev/null || die "npm not found" 2
+# P2-500 (runs #286+#287): the deploy worktree's tracked files must agree with
+# HEAD before anything runs. The run-#286/#287 skew class left STAGED BLOBS OF
+# AN OLDER TREE in this worktree while HEAD sat ahead; unstaged tracked edits
+# are the same bytes-over-HEAD trap (runs #282+#283). Empirically verified
+# (run #287): `git diff-index HEAD` flags BOTH staged-only and unstaged-only
+# drift — so any tracked divergence refuses here. Untracked files are NOT
+# covered by diff-index (STEP 0 already logs them as safe). This is a
+# PRE-BUILD refusal: nothing was built, migrated, restarted, or synced.
+if ! git diff-index --quiet HEAD --; then
+  die "deploy worktree tracked files diverge from HEAD (staged OR unstaged — run-#286/#287 skew class) — inspect with 'git status' + 'git diff --cached', tombstone + 'git restore --staged --worktree' first; nothing was built/restarted" 7
+fi
 DIRTY="$(git status --porcelain || true)"
 if [ -n "$DIRTY" ]; then
   echo "    dirty shared factory tree (logged, never stashed/discarded — builds the tree as-is):"

@@ -192,3 +192,44 @@ describe('P2-497 koralink-api unit serves the release dir', () => {
     expect(UNIT.indexOf('StartLimitIntervalSec')).toBeLessThan(UNIT.search(/^\[Service\]$/m));
   });
 });
+
+describe('P2-500 restart truthfulness + deploy index-divergence guard (run #287)', () => {
+  it('the standalone twins log a [FAIL]-class restart failure — never the success-reading warn', () => {
+    // Reviewer A run #282 (P2-500): `⚠ Could not restart` logged and proceeded
+    // into the health loop — correct outcome, misleading line. The line must
+    // carry the greppable [FAIL] marker and name who owns the verdict.
+    for (const twin of [PWA_PUBLISH, ADMIN_PUBLISH]) {
+      expect(twin).toMatch(/\[FAIL\] restart of \$\{appConfig\.service\} failed/);
+      // Pin the LOG CALL (not the whole file): the explanatory comment may
+      // mention the old wording in prose, but no log line may ever emit it.
+      expect(twin).not.toMatch(/log\(`⚠ Could not restart/);
+      expect(twin).toMatch(/health gate \+ served-tree proof now decide/);
+    }
+  });
+
+  it('the SKIP_RESTART doc carries the caller-obligation wording (skipped restart = NOT proven serving)', () => {
+    for (const twin of [PWA_PUBLISH, ADMIN_PUBLISH]) {
+      expect(twin).toContain('the caller owns the restart order AND the');
+      expect(twin).toContain('NOT proven');
+    }
+  });
+
+  it('deploy-staging.sh refuses tracked drift from HEAD, BEFORE the ff-merge sync', () => {
+    // Runs #286+#287 skew class: the deploy worktree held STAGED BLOBS OF AN
+    // OLDER TREE while HEAD sat ahead. Empirically verified run #287:
+    // diff-index flags staged-only AND unstaged-only tracked drift; untracked
+    // artifacts stay allowed (diff-index never sees them).
+    expect(DEPLOY).toMatch(/git diff-index --quiet HEAD --/);
+    expect(DEPLOY).toContain('tracked files diverge from HEAD');
+    const guardAt = DEPLOY.indexOf('git diff-index --quiet HEAD');
+    // Reviewer A run #287: pin the ordering against the STRUCTURAL marker (the
+    // merge command), not the STEP 1 banner text a future reword could move.
+    const syncAt = DEPLOY.indexOf('git merge --ff-only origin/staging');
+    expect(guardAt).toBeGreaterThan(-1);
+    expect(syncAt).toBeGreaterThan(guardAt);
+  });
+
+  it('the tracked-drift guard exit code (7) is documented in the exit-codes line', () => {
+    expect(DEPLOY).toMatch(/5 migrate fail · 7 tracked drift from HEAD/);
+  });
+});
