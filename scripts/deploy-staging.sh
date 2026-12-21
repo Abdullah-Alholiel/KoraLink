@@ -2,7 +2,7 @@
 # deploy-staging.sh — canonical VPS staging deploy (KoraLink).
 # Contract: docs/plans/environment-segregation/03-program-design.md (Contract 1)
 # Order is FIXED: preflight → sync(ff-only) → deps → build → migrate → publish(all 3 apps + scripts sync) → verify.
-# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail · 7 tracked drift from HEAD
+# Exit codes: 0 ok · 1 verify fail · 2 wrong branch · 3 unsafe tree/diverged · 4 build fail · 5 migrate fail · 6 factory lock held · 7 tracked drift from HEAD
 # H7 note: the real-browser top-up form check (scripts/verify-topup-form.mjs) runs AFTER the
 # health gate as an ADVISORY probe (P0-2, 2026-11-13): the jsdom suite stubs Moyasar.init, so
 # only a real browser can prove the card form renders styled with a visible pay button.

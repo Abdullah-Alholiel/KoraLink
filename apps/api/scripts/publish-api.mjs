@@ -462,7 +462,12 @@ try {
     // — if the /proc proof is ALSO unavailable (double failure), the gate
     // refuses to credit the release and rolls back.
     restartFailed = true;
-    log(`⚠ Could not restart ${APP_CONFIG.service}: ${err.message}`);
+    // P2-500 (Reviewer A run #282, extended run #287): the old `⚠ Could not
+    // restart` line read as success. The catch stays NON-FATAL (the health
+    // gate + served-tree proof own the verdict and roll back if the new
+    // release never comes up) but the line must carry the greppable [FAIL].
+    log(`[FAIL] restart of ${APP_CONFIG.service} failed: ${err.message}`);
+    log(`       → the health gate + served-tree proof now decide whether the swap sticks (they roll back if the new release never comes up).`);
 }
 // Stabilization (PR-Agent r2 on PR #406): the FIRST ok is NOT the verdict —
 // the exact crash class this gate exists for (Reviewer A's crash-at-t=6s)

@@ -194,12 +194,14 @@ describe('P2-497 koralink-api unit serves the release dir', () => {
 });
 
 describe('P2-500 restart truthfulness + deploy index-divergence guard (run #287)', () => {
-  it('the standalone twins log a [FAIL]-class restart failure — never the success-reading warn', () => {
+  it('ALL THREE publish scripts log a [FAIL]-class restart failure — never the success-reading warn', () => {
     // Reviewer A run #282 (P2-500): `⚠ Could not restart` logged and proceeded
     // into the health loop — correct outcome, misleading line. The line must
     // carry the greppable [FAIL] marker and name who owns the verdict.
-    for (const twin of [PWA_PUBLISH, ADMIN_PUBLISH]) {
-      expect(twin).toMatch(/\[FAIL\] restart of \$\{appConfig\.service\} failed/);
+    // Run #287 PR-Agent sweep extension: publish-api.mjs carried the SAME
+    // misleading line — all three scripts are pinned now.
+    for (const twin of [PWA_PUBLISH, ADMIN_PUBLISH, PUBLISH]) {
+      expect(twin).toMatch(/\[FAIL\] restart of \$\{(appConfig|APP_CONFIG)\.service\} failed/);
       // Pin the LOG CALL (not the whole file): the explanatory comment may
       // mention the old wording in prose, but no log line may ever emit it.
       expect(twin).not.toMatch(/log\(`⚠ Could not restart/);
@@ -229,7 +231,9 @@ describe('P2-500 restart truthfulness + deploy index-divergence guard (run #287)
     expect(syncAt).toBeGreaterThan(guardAt);
   });
 
-  it('the tracked-drift guard exit code (7) is documented in the exit-codes line', () => {
-    expect(DEPLOY).toMatch(/5 migrate fail · 7 tracked drift from HEAD/);
+  it('the tracked-drift guard exit code (7) is documented in the exit-codes line (incl. the pre-existing exit 6)', () => {
+    // Run #287 PR-Agent MINOR: exit 6 (factory LOCK die) was already used but
+    // undocumented — the line now pins BOTH 6 and 7.
+    expect(DEPLOY).toMatch(/5 migrate fail · 6 factory lock held · 7 tracked drift from HEAD/);
   });
 });
