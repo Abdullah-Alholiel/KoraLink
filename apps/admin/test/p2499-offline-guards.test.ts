@@ -31,7 +31,14 @@ function walk(dir: string, acc: string[] = []): string[] {
 }
 
 const MUTATING_RE = /api\.(post|patch|put|delete)\(/;
-const srcFiles = walk(SRC).filter((f) => /\.(tsx|ts)$/.test(f));
+// Census scope = UI surfaces (.tsx pages/components) — the layer where the
+// proactive affordance lives. Non-UI .ts modules (lib senders, telemetry,
+// module-level posters) are deliberately EXCLUDED (PR-Agent #412 r1): they
+// have no buttons to disable, and demanding useOnline there would be noise.
+// Runtime safety for EVERY write (including wrapper-routed or non-UI) is
+// belt-2, the apiFetch choke-point (P2-412) — this census pins the UI
+// affordance invariant, not a security boundary.
+const srcFiles = walk(SRC).filter((f) => /\.tsx$/.test(f));
 const mutators = srcFiles.filter((f) => MUTATING_RE.test(readFileSync(f, 'utf8')));
 
 describe('P2-499 census: every mutating admin file mounts useOnline', () => {
