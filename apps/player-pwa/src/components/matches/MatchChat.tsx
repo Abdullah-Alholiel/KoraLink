@@ -269,6 +269,10 @@ export default function MatchChat({
     lightboxPrevIdRef.current = lightboxId;
     if (lightboxId === null) {
       if (prevId === null) return;
+      // PR-Agent #414 r1 (MINOR): clear the per-URL load outcome on close —
+      // a transient onError (brief offline moment) must not brick the photo
+      // for the whole session; reopening retries the fetch fresh.
+      setLightboxLoad(null);
       const trigger = lightboxTriggerRef.current;
       lightboxTriggerRef.current = null;
       if (trigger?.isConnected) {
