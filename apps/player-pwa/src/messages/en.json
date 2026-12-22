@@ -1148,7 +1148,10 @@
     "photoSendFail": "Photo couldn't be sent. Check your connection and try again.",
     "photoCapReached": "This match's chat has reached its photo limit (20). Older photos would need to be removed before new ones can be added.",
     "photoAlt": "Shared photo",
-    "lightboxAria": "Full-screen photo viewer"
+    "lightboxAria": "Full-screen photo viewer",
+    "lightboxLoading": "Loading photo…",
+    "lightboxUnavailableTitle": "This photo is no longer available",
+    "lightboxUnavailableBody": "It may have been removed or expired. Close the viewer to go back to the chat."
   },
   "pom": {
     "title": "Player of the Match",
