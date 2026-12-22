@@ -1,8 +1,9 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { AlertTriangle, X } from 'lucide-react';
 import BottomSheet from '@/components/layout/BottomSheet';
+import { resolveDateLocale } from '@/lib/format';
 
 interface DeleteAccountSheetProps {
     isOpen: boolean;
@@ -36,6 +37,7 @@ export default function DeleteAccountSheet({
     errorMessage,
 }: DeleteAccountSheetProps) {
     const t = useTranslations();
+    const locale = useLocale();
 
     if (!isOpen) return null;
 
@@ -46,7 +48,11 @@ export default function DeleteAccountSheet({
     const formattedPurge = purgeDate
         ? (() => {
               try {
-                  return new Intl.DateTimeFormat(undefined, {
+                  // P2-483 residual (run #288): the app locale, not the
+                  // device default (an AR device rendered AR dates on the EN
+                  // sheet); resolveDateLocale keeps AR on the Gregorian
+                  // calendar — RescheduleSheet house pattern.
+                  return new Intl.DateTimeFormat(resolveDateLocale(locale === 'ar' ? 'ar' : 'en'), {
                       year: 'numeric',
                       month: 'long',
                       day: 'numeric',
