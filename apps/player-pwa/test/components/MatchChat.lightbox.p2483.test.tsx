@@ -3,11 +3,15 @@
  *
  * The bubble img capped at max-h-64 with no zoom made pitch/score screenshots
  * unreadable on small devices (Reviewer B #276). Tapping a chat photo opens a
- * full-screen overlay (z-[80] modal band) that:
+ * full-screen overlay (z-[85] modal band — above the z-[80] consent/install
+ * banners) that:
  *  - renders the SAME resolved URL (served path via chatUrl; the optimistic
  *    blob preview while the message is still local);
  *  - closes via the X button, a backdrop tap (NOT an image tap) and Escape;
- *  - carries EN+AR a11y labels.
+ *  - carries EN+AR a11y labels;
+ *  - (run #288 residual) shows a loading affordance until the image loads,
+ *    and a truthful "photo no longer available" card on img error or when
+ *    the message row vanishes while open — never auto-closing.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -58,7 +62,7 @@ function photoMsg(overrides: Partial<MatchMessage> = {}): MatchMessage {
   };
 }
 
-function renderChatWith(messages: MatchMessage[]) {
+function mockChat(messages: MatchMessage[]) {
   mockUseMatchChat.mockReturnValue({
     messages,
     isLoading: false,
@@ -70,16 +74,28 @@ function renderChatWith(messages: MatchMessage[]) {
     typingUserIds: new Set<string>(),
     emitTyping: vi.fn(),
   });
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return render(
+}
+
+function chatTree(queryClient: QueryClient) {
+  return (
     <QueryClientProvider client={queryClient}>
       <NextIntlClientProvider messages={enMessages} locale="en">
         <MatchChat matchId="test-match-id" matchTitle="Friday 5v5" variant="page" onRequestClose={vi.fn()} />
       </NextIntlClientProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderChatWith(messages: MatchMessage[]) {
+  mockChat(messages);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  const utils = render(chatTree(queryClient));
+  return { ...utils, rerenderWith: (next: MatchMessage[]) => {
+    mockChat(next);
+    utils.rerender(chatTree(queryClient));
+  } };
 }
 
 beforeAll(() => {
@@ -150,7 +166,8 @@ describe('P2-483 chat photo lightbox', () => {
       path.resolve(__dirname, '../../src/components/matches/MatchChat.tsx'),
       'utf8',
     );
-    expect(src).toContain('z-[80]');
+    expect(src).toContain('z-[85]');
+    expect(src).not.toContain('z-[80]');
     expect(src).toContain('setLightboxId(msg.id)');
   });
 
@@ -187,5 +204,63 @@ describe('P2-483 chat photo lightbox', () => {
     // Tab inside the overlay must NOT move focus into the occluded chat.
     fireEvent.keyDown(dialog, { key: 'Tab' });
     expect(document.activeElement).toBe(closeBtn);
+  });
+
+  it('(j) run #288: a loading affordance shows until the image load event, then the photo shows', () => {
+    const { container } = renderChatWith([photoMsg()]);
+    fireEvent.click(container.querySelector('img.cursor-zoom-in') as Element);
+    const dialog = screen.getByRole('dialog');
+    const overlayImg = dialog.querySelector('img') as HTMLImageElement;
+    expect(screen.getByRole('status').textContent).toContain(enMessages.chatSheet.lightboxLoading);
+    expect(overlayImg.className).toContain('invisible');
+    fireEvent.load(overlayImg);
+    expect(screen.queryByRole('status')).toBeNull();
+    expect((dialog.querySelector('img') as HTMLImageElement).className).not.toContain('invisible');
+    // Close still works in the loaded state.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('(k) run #288: img error renders the truthful unavailable card and does NOT auto-close', () => {
+    const { container } = renderChatWith([photoMsg()]);
+    fireEvent.click(container.querySelector('img.cursor-zoom-in') as Element);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.error(dialog.querySelector('img') as Element);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain(enMessages.chatSheet.lightboxUnavailableTitle);
+    expect(alert.textContent).toContain(enMessages.chatSheet.lightboxUnavailableBody);
+    expect(dialog.querySelector('img')).toBeNull();
+    // Tapping the card itself does not close; the X does.
+    fireEvent.click(alert);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: enMessages.common.close }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('(l) run #288: the message row disappearing while open renders the same unavailable state', () => {
+    const { container, rerenderWith } = renderChatWith([photoMsg()]);
+    fireEvent.click(container.querySelector('img.cursor-zoom-in') as Element);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    rerenderWith([]);
+    const dialog = screen.getByRole('dialog');
+    expect(screen.getByRole('alert').textContent).toContain(
+      enMessages.chatSheet.lightboxUnavailableTitle,
+    );
+    expect(dialog.querySelector('img')).toBeNull();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('(m) run #288: the overlay paints in the z-[85] band; new keys exist in EN+AR', () => {
+    const { container } = renderChatWith([photoMsg()]);
+    fireEvent.click(container.querySelector('img.cursor-zoom-in') as Element);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('z-[85]');
+    expect(dialog.className).not.toContain('z-[80]');
+    for (const key of ['lightboxLoading', 'lightboxUnavailableTitle', 'lightboxUnavailableBody']) {
+      expect((enMessages.chatSheet as Record<string, string>)[key]).toBeTruthy();
+      expect((arMessages.chatSheet as Record<string, string>)[key]).toBeTruthy();
+    }
   });
 });
