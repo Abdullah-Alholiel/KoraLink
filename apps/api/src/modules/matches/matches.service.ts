@@ -3644,7 +3644,7 @@ export class MatchesService {
             forfeitedSar = refundSar;
             await tx
               .update(matches)
-              .set({ pitch_forfeited_sar: match.pitch_cost_sar })
+              .set(withTimestamp({ pitch_forfeited_sar: match.pitch_cost_sar }))
               .where(eq(matches.id, matchId));
           } else if (refundSar > 0) {
             await creditWalletTx(
@@ -4839,7 +4839,7 @@ export class MatchesService {
 
       const [updated] = await tx
         .update(disputes)
-        .set({ evidence: evidence as never })
+        .set(withTimestamp({ evidence: evidence as never }))
         .where(and(eq(disputes.id, disputeId), inArray(disputes.status, ['opened', 'under_review'])))
         .returning();
 
