@@ -1,6 +1,13 @@
 # OWNER-QUEUE — Abdullah's one-stop action list (refreshed 2026-12-18 owner-delegated session, after run #280)
 
-## Snapshot (2026-12-22 ~03:0xZ, factory run #288)
+## Snapshot (2026-12-22 ~16:1xZ, factory run #289)
+- **Factory run #289 (15:15Z):** **INCIDENT+REPAIR** — run-#288's closeout commit `e03e548b` ("docs") carried working-tree REVERTS of PR #414's code (lightbox UX states, z-[85], DeleteAccountSheet locale, 3 i18n keys, tripwire test); the repo tip regressed while staging kept SERVING cc53c8b4 bytes (users never saw it). Found by Reviewer B's KC-35 verification. **PR #415 squash `87227c68` MERGED+DEPLOYED**: all five files restored byte-identical to `cc53c8b4` + P2-505 withTimestamp trio (3 bare .set() writes on updated_at tables) + source tripwire. All three apps re-published on `87227c689287` releases; release-verify ALL GREEN. CI 15/15; PR-Agent "No major issues". Promote PR #388 RE-PINNED `87227c68` (259 ahead, ZERO migrations).
+- Owner reviews all 12-22/23 items per D-20261218-03 (TODAY). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after the 12-22 review.
+- Prod: `release/v4` `f04392b3` — API health 200, PWA 200, admin 200 · Redis (Valkey) connected · top-up OFF · Turnstile ON (real keys)
+- Staging: API/PWA 200, admin 307→login · serving `87227c68` releases (PWA FU88cPHSexj1j0EW_2q1k-, admin woZajlmFoFC-jOvhosyI4-, api 20261222T160051Z-)
+- Promote gap: **259 ahead of main** · pending migrations: ZERO (repo journal 68 = prod journal 68) · PR #388 pin = 87227c68 (current)
+
+**Run #288 (01:15Z 12-22):** P2-502/503/504 BUILT via zeroshot lane 01a29b5f (Opus 5.5) — **PR #414 squash `cc53c8b4` MERGED+DEPLOYED+LIVE-verified** (chat-photo lightbox loading/error states + z-[85] band + DeleteAccountSheet date locale; PR-Agent r1 session-brick MINOR fixed, r2 'PR Code Verified'; CI 15/15 ×2 heads). Deploy guard's FIRST LIVE refusal (exit 7 on fresh staged stale-KNOWN-CHECKS bytes) → restore → exit 0 → release-verify ALL GREEN; served chunk 6202 carries the new states (disk==HTTP sha). KC-33/34/10 CLOSED with live evidence; KC-35 opened (due 12-23). Staging on `cc53c8b4`.
 - **Factory run #288 (01:15Z):** P2-502/503/504 BUILT via zeroshot lane 01a29b5f (Opus 5.5) — **PR #414 squash `cc53c8b4` MERGED+DEPLOYED+LIVE-verified** (chat-photo lightbox loading/error states + z-[85] band + DeleteAccountSheet date locale; PR-Agent r1 session-brick MINOR fixed, r2 'PR Code Verified'; CI 15/15 ×2 heads). Deploy guard's FIRST LIVE refusal (exit 7 on fresh staged stale-KNOWN-CHECKS bytes) → restore → exit 0 → release-verify ALL GREEN; served chunk 6202 carries the new states (disk==HTTP sha). KC-33/34/10 CLOSED with live evidence; KC-35 opened (due 12-23). Staging on `cc53c8b4`.
 - Owner reviews all 12-22/23 items per D-20261218-03 (TODAY). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after the 12-22 review.
 - Prod: `release/v4` `f04392b3` — API health 200, PWA 200, admin 200 · Redis (Valkey) connected · top-up OFF · Turnstile ON (real keys)
@@ -28,7 +35,7 @@
 | D-20261203-14 | First real admin account — **default recorded 2026-12-18: a NEW address the owner signs up with** (prod has 0 admins) | owner signs up with that address, then it is promoted to admin | pre-launch |
 | D-20261129-06 | Retire old Render/Vercel/Neon stack go/no-go | one chat line | post-promote |
 | Sibling fork | `feat/observability-launch-visibility` is a stale duplicate (content merged via #384/#385; its tip reverts 2 shipped fixes) — abandon it; PR #399 is the live consent-banner lane | "abandon the fork" → factory closes it next run | any time |
-| Promote | PR #388 merge (ZERO migrations) — also carries the DRAFT free-beta terms clause to prod (prod copy lacks it today) | "go" → owner merges; Coolify deploys follow per runbook | the v4 sitting |
+| Promote | PR #388 merge (ZERO migrations, pin 87227c68) — also carries the DRAFT free-beta terms clause to prod (prod copy lacks it today) | "go" → owner merges; Coolify deploys follow per runbook | the v4 sitting |
 
 ## Resolved 2026-12-18 — owner-delegated session (authorization: D-20261218-03)
 | Card | Outcome | Evidence |
