@@ -66,12 +66,24 @@ export default function PushSettingsRow() {
         inFlightRef.current = true;
         try {
             if (isSubscribed) {
-                trackEvent('push_settings_toggled', { surface: 'settings', to: 'off' });
-                const ok = await unsubscribe();
+                // PR-Agent r1 M1: fire AFTER the outcome — a failed toggle is
+                // not an opt-out; metrics must count attempts by result.
+                let ok: boolean;
+                try {
+                    // r1 M2 belt: the hook resolves false by contract, but the
+                    // failure toast must fire even if it ever rejects.
+                    ok = await unsubscribe();
+                } catch {
+                    ok = false;
+                }
+                trackEvent('push_settings_toggled', {
+                    surface: 'settings',
+                    to: 'off',
+                    result: ok ? 'ok' : 'failed',
+                });
                 if (!ok) showToast(t('common.pushUnsubscribeFailed'), 'error');
                 return;
             }
-            trackEvent('push_settings_toggled', { surface: 'settings', to: 'on' });
             let outcome: PushSubscribeOutcome;
             try {
                 outcome = await subscribe();
@@ -79,6 +91,11 @@ export default function PushSettingsRow() {
                 // Defensive: the hook maps failures to 'error' by contract.
                 outcome = 'error';
             }
+            trackEvent('push_settings_toggled', {
+                surface: 'settings',
+                to: 'on',
+                result: outcome === 'ok' ? 'ok' : outcome,
+            });
             if (outcome === 'ok') {
                 showToast(t('common.pushNudgeSuccess'), 'success');
                 return;
