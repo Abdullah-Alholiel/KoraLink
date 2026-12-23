@@ -76,7 +76,12 @@ describe('settings hub (P2-133)', () => {
         const label = screen.getByText('Push notification settings');
         expect(label.closest('a')).toBeNull();
         expect(screen.getByTestId('push-settings-toggle')).toHaveAttribute('aria-pressed', 'false');
-        expect(document.querySelector('a[href="/en/profile#notifications"]')).toBeNull();
+        // PR-Agent r2 (run #291): the granular-prefs path STAYS alongside the
+        // master toggle — only the master row stopped being a link.
+        expect(screen.getByText('Notification preferences').closest('a')).toHaveAttribute(
+            'href',
+            '/en/profile#notifications',
+        );
     });
 
     it('links data actions to the profile anchors (LINK, never duplicate)', () => {
