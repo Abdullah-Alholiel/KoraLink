@@ -7,7 +7,8 @@
  * privacy/terms, and sign-out.
  *
  * Design rules (Reviewer A/B run #104 + koralink-ui-standards):
- * - The hub LINKS, never duplicates state: push toggles/quiet hours, the PDPL
+ * - The hub LINKS, never duplicates state (exception P2-507: the master push
+ *   on/off is inline via PushSettingsRow + the shared hook): quiet hours, the PDPL
  *   sheets and the sign-out confirm sheet stay owned by the profile page
  *   (deep-link anchors `#notifications` / `#account` land on the right block).
  * - No own chrome: the (main) layout provides MobileFrame/BottomNav.
@@ -21,7 +22,6 @@ import { useTranslations, useLocale } from 'next-intl';
 import {
     AlertTriangle,
     ArrowLeft,
-    BellRing,
     BookOpen,
     Download,
     FileText,
@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import MenuItem from '@/components/profile/MenuItem';
 import FlatSectionLabel from '@/components/profile/FlatSectionLabel';
+import PushSettingsRow from '@/components/settings/PushSettingsRow';
 import EmailSection from '@/components/profile/EmailSection';
 import LanguageToggle from '@/components/common/LanguageToggle';
 import OfflineBanner from '@/components/layout/OfflineBanner';
@@ -70,11 +71,11 @@ export default function SettingsPage() {
             {/* ── NOTIFICATIONS ─────────────────────────────────────────── */}
             <FlatSectionLabel label={t('settings.sectionNotifications')} />
             <div>
-                <MenuItem
-                    icon={<BellRing className="h-5 w-5" strokeWidth={1.5} />}
-                    label={t('settings.notifications')}
-                    href={`${profilePath}#notifications`}
-                />
+                {/* P2-507 (run #291): inline push surface — subscribe /
+                    unsubscribe right here (was a link-only row to
+                    profile#notifications; Settings-only users had no push
+                    entry point). Per-category prefs stay on the profile. */}
+                <PushSettingsRow />
                 <div className="h-px bg-gray-100 ms-[60px]" />
                 <MenuItem
                     icon={<BookOpen className="h-5 w-5" strokeWidth={1.5} />}
