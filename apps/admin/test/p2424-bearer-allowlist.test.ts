@@ -93,15 +93,34 @@ describe('P2-424(a) admin bearer path-allowlist', () => {
   });
 
   describe('build-time path pins', () => {
-    it('the health-signals hook remains the documented raw-fetch exception (no api() wrapper)', () => {
-      const src = readFileSync(
+    it('the health probe rides api.ts fetchHealthSignals (no raw fetch in the hook, no auth header)', () => {
+      const hookSrc = readFileSync(
         resolve(__dirname, '../src/lib/use-health-signals.ts'),
         'utf-8',
       );
-      // Raw fetch on purpose (P2-436 class; Reviewer A #251 documented it):
-      // /health needs NO auth header at all, so it must never gain one.
-      expect(src).toContain('fetch(');
-      expect(src).not.toContain('Authorization');
+      // P2-436: the hook no longer calls fetch directly — it goes through
+      // api.ts's documented apiFetch-bypass helper. /health needs NO auth
+      // header at all, so neither side may ever gain one.
+      expect(hookSrc).toContain('fetchHealthSignals(controller.signal)');
+      expect(hookSrc).not.toMatch(/(^|[^\w])fetch\(/);
+      expect(hookSrc).not.toContain('Authorization');
+
+      const apiSrc = readFileSync(resolve(__dirname, '../src/lib/api.ts'), 'utf-8');
+      const start = apiSrc.indexOf('export async function fetchHealthSignals(');
+      expect(start).toBeGreaterThan(-1);
+      // PR-Agent r1 MINOR (run #290): a bare indexOf('\n}\n') anchor degrades
+      // the slice to whole-rest-of-file when the blank line after the helper
+      // disappears — the no-Authorization/no-apiFetch assertions would then
+      // read apiFetch's OWN legitimate tokens and fail confusingly. Fail-safe:
+      // fall back to a bounded window, never the whole file remainder.
+      const endIdx = apiSrc.indexOf('\n}\n', start);
+      const body =
+        endIdx === -1
+          ? apiSrc.slice(start, start + 2000)
+          : apiSrc.slice(start, endIdx);
+      expect(body).toContain('fetch(`${base}/health`, { signal })');
+      expect(body).not.toContain('Authorization');
+      expect(body).not.toContain('apiFetch');
     });
   });
 });

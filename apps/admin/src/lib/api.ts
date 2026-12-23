@@ -250,6 +250,47 @@ export const api = {
     apiFetch<T>(path, { method: 'POST', body: form }),
 };
 
+/** GET /health body — only the login-enablement signals the console reads. */
+export interface HealthSignalsBody {
+  turnstile?: { enabled: boolean; siteKey: string | null };
+  sms?: { enabled?: boolean };
+}
+
+/**
+ * P2-436: the console's ONE unauthenticated probe (GET /health), consumed by
+ * `useHealthSignals`. It lives here so every admin network call goes through
+ * this module, but it deliberately does NOT go through `apiFetch`:
+ *
+ *  (a) no Authorization header, ever — /health is unauthenticated, and the
+ *      P2-424(a) bearer-allowlist invariant (the admin JWT rides ONLY
+ *      /admin|/auth|/partner paths) must stay absolute;
+ *  (b) no 401 self-heal — a health probe must NEVER trigger the
+ *      clearToken → /login redirect;
+ *  (c) no 30s timeout wrapper — the hook owns its own 3.5s AbortController
+ *      budget with per-probe supersession (pass its `signal` here);
+ *  (d) no Sentry breadcrumbs — deliberate, mirrors the PWA's documented
+ *      use-health-signals exception class.
+ *
+ * The base URL is resolved at CALL time (env, else the current host on :3001)
+ * exactly as the hook always did. Returns the parsed body on 2xx, null on a
+ * non-2xx response; network errors / aborts THROW so the hook's catch path
+ * (timeout/abort/offline → unknown-signal settle) keeps receiving them.
+ *
+ * CLIENT-ONLY (PR-Agent r2, run #290): the env-less fallback reads
+ * `window.location` — a server-runtime caller (RSC / route handler) without
+ * NEXT_PUBLIC_API_URL throws by design (loud failure, never a wrong base).
+ */
+export async function fetchHealthSignals(
+  signal?: AbortSignal,
+): Promise<HealthSignalsBody | null> {
+  const base =
+    process.env.NEXT_PUBLIC_API_URL ??
+    `http://${window.location.hostname}:3001/api/v1`;
+  const res = await fetch(`${base}/health`, { signal });
+  if (!res.ok) return null;
+  return (await res.json()) as HealthSignalsBody;
+}
+
 function decodeJwt(token: string): Record<string, unknown> | null {
   try {
     const payload = token.split('.')[1];
