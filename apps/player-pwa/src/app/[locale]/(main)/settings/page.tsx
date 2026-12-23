@@ -28,6 +28,7 @@ import {
     Globe,
     LogOut,
     Shield,
+    SlidersHorizontal,
 } from 'lucide-react';
 import MenuItem from '@/components/profile/MenuItem';
 import FlatSectionLabel from '@/components/profile/FlatSectionLabel';
@@ -76,6 +77,15 @@ export default function SettingsPage() {
                     profile#notifications; Settings-only users had no push
                     entry point). Per-category prefs stay on the profile. */}
                 <PushSettingsRow />
+                {/* PR-Agent r2 (run #291): the master toggle replaced the hub's
+                    ONLY path to granular prefs — keep BOTH: inline master
+                    toggle + link to profile#notifications (quiet hours,
+                    per-category switches). */}
+                <MenuItem
+                    icon={<SlidersHorizontal className="h-5 w-5" strokeWidth={1.5} />}
+                    label={t('settings.notificationPrefs')}
+                    href={`${profilePath}#notifications`}
+                />
                 <div className="h-px bg-gray-100 ms-[60px]" />
                 <MenuItem
                     icon={<BookOpen className="h-5 w-5" strokeWidth={1.5} />}
