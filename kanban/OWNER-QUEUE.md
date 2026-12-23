@@ -1,6 +1,9 @@
 # OWNER-QUEUE — Abdullah's one-stop action list (refreshed 2026-12-18 owner-delegated session, after run #280)
 
-## Snapshot (2026-12-22 ~16:1xZ, factory run #289)
+## Snapshot (2026-12-23 ~17:1xZ, factory run #291)
+- **Run #291 (15:15Z):** P2-507 BUILT via zeroshot lane 01a2a38a (Opus 5.5) — **PR #417 squash `ebd77167` + PR #418 squash `2b85f67e` MERGED+DEPLOYED** (settings hub now carries an inline push toggle + the granular-prefs path; PR-Agent r1 analytics/timing MINORs fixed same-PR, r2 discoverability regression fixed in #418; CI 15/15 both). Deploy rc 0 on `3180ac2f`, release-verify + real-browser checks green; served settings chunk byte-verified. Board: P2-48 closed premise-stale; P2-508 added (wallet cards stub). KC-36 closes 12-24; KC-37 opened (24h re-probe).
+- Promote gap: **265 ahead of main** · pending migrations: ZERO (repo 68 = prod 68) · PR #388 pin `87227c68` now 6 behind — refresh rides the next promote touch; merge owner-only.
+- Staging serving `3180ac2f` releases (player-pwa `K53Ww4wIlw8mfdqq6k7m7-3180ac2f`).
 - **Factory run #289 (15:15Z):** **INCIDENT+REPAIR** — run-#288's closeout commit `e03e548b` ("docs") carried working-tree REVERTS of PR #414's code (lightbox UX states, z-[85], DeleteAccountSheet locale, 3 i18n keys, tripwire test); the repo tip regressed while staging kept SERVING cc53c8b4 bytes (users never saw it). Found by Reviewer B's KC-35 verification. **PR #415 squash `87227c68` MERGED+DEPLOYED**: all five files restored byte-identical to `cc53c8b4` + P2-505 withTimestamp trio (3 bare .set() writes on updated_at tables) + source tripwire. All three apps re-published on `87227c689287` releases; release-verify ALL GREEN. CI 15/15; PR-Agent "No major issues". Promote PR #388 RE-PINNED `87227c68` (259 ahead, ZERO migrations).
 - Owner reviews all 12-22/23 items per D-20261218-03 (TODAY). Sibling branch feat/observability-launch-visibility = stale duplicate, recommend delete after the 12-22 review.
 - Prod: `release/v4` `f04392b3` — API health 200, PWA 200, admin 200 · Redis (Valkey) connected · top-up OFF · Turnstile ON (real keys)
