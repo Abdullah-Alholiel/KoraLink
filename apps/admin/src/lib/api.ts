@@ -275,6 +275,10 @@ export interface HealthSignalsBody {
  * exactly as the hook always did. Returns the parsed body on 2xx, null on a
  * non-2xx response; network errors / aborts THROW so the hook's catch path
  * (timeout/abort/offline → unknown-signal settle) keeps receiving them.
+ *
+ * CLIENT-ONLY (PR-Agent r2, run #290): the env-less fallback reads
+ * `window.location` — a server-runtime caller (RSC / route handler) without
+ * NEXT_PUBLIC_API_URL throws by design (loud failure, never a wrong base).
  */
 export async function fetchHealthSignals(
   signal?: AbortSignal,
