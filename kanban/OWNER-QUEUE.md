@@ -1,5 +1,12 @@
 # OWNER-QUEUE — Abdullah's one-stop action list (refreshed 2026-12-18 owner-delegated session, after run #280)
 
+## Snapshot (2026-12-24 ~16:3xZ, factory run #293)
+- **Run #293 (15:15Z):** P2-505b BUILT via zeroshot lane 01a2a8b3 (Opus 5.5) — **PR #420 squash `503c7837` MERGED+DEPLOYED** (admin dispute evidence-append withTimestamp — the PR-#415 twin; tripwire pins the admin twin; CI 15/15; deploy H1-H9 + release-verify ALL GREEN, dist proven). KC-38 CLOSED green (run-#292 chunks byte-identical); KC-39 opened (24h re-probe due 12-25). Promote PR #388 RE-PINNED `503c7837` (271 ahead, ZERO migrations).
+- **NEW OWNER ASK — Claude sign-in EXPIRES 2026-12-31..2027-01-03**: without renewal the zeroshot lane (Opus 5.5) and `claude -p` tier-2 die next week. Close line: run `claude auth login` (or `claude setup-token` for unattended) with `CLAUDE_CONFIG_DIR=/home/ubuntu/.claude`.
+- Old-stack retirement (D-20261129-06) would also silence the ×120 legacy-Render-pod Sentry quota noise (hibernated pod `srv-…hibernate…`, lastSeen 11-30).
+- Staging serving `503c7837` releases (api `20261224T161657Z-`).
+- Promote gap: **271 ahead of main** · pending migrations: ZERO (repo journal 68 = prod journal 68) · PR #388 pin = `503c7837` (current) · merge owner-only.
+
 ## Snapshot (2026-12-23 ~17:1xZ, factory run #291)
 - **Run #291 (15:15Z):** P2-507 BUILT via zeroshot lane 01a2a38a (Opus 5.5) — **PR #417 squash `ebd77167` + PR #418 squash `2b85f67e` MERGED+DEPLOYED** (settings hub now carries an inline push toggle + the granular-prefs path; PR-Agent r1 analytics/timing MINORs fixed same-PR, r2 discoverability regression fixed in #418; CI 15/15 both). Deploy rc 0 on `3180ac2f`, release-verify + real-browser checks green; served settings chunk byte-verified. Board: P2-48 closed premise-stale; P2-508 added (wallet cards stub). KC-36 closes 12-24; KC-37 opened (24h re-probe).
 - Promote gap: **265 ahead of main** · pending migrations: ZERO (repo 68 = prod 68) · PR #388 pin `87227c68` now 6 behind — refresh rides the next promote touch; merge owner-only.
