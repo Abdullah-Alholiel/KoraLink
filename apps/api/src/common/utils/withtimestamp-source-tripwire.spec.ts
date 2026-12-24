@@ -20,6 +20,7 @@ const REPO_ROOT = join(__dirname, '..', '..', '..', '..', '..');
 const PATHS = {
   matches: 'apps/api/src/modules/matches/matches.service.ts',
   venues: 'apps/api/src/modules/venues/venues.service.ts',
+  adminDisputes: 'apps/api/src/modules/admin/disputes.service.ts',
 };
 
 const REGRESSION_LINES: Record<string, RegExp[]> = {
@@ -32,6 +33,11 @@ const REGRESSION_LINES: Record<string, RegExp[]> = {
   [PATHS.venues]: [
     // venue rating recompute (venues.service.ts ~:563)
     /\.set\(\{ rating_avg: Number\(agg\.average\), rating_count: agg\.count \}\)/,
+  ],
+  [PATHS.adminDisputes]: [
+    // P2-505b: admin dispute evidence append (admin/disputes.service.ts
+    // appendDisputeEvidenceAtomically) — twin of the matches.service site.
+    /\.set\(\{ evidence: evidence as never \}\)/,
   ],
 };
 
@@ -50,6 +56,14 @@ describe('withTimestamp source tripwire (P2-505)', () => {
       }
     },
   );
+
+  it('P2-505b: admin appendDisputeEvidenceAtomically wraps its .set() in withTimestamp(', () => {
+    const src = readFileSync(join(REPO_ROOT, PATHS.adminDisputes), 'utf8');
+    const start = src.indexOf('private async appendDisputeEvidenceAtomically(');
+    expect(start).toBeGreaterThan(-1);
+    const body = src.slice(start);
+    expect(body).toMatch(/\.set\(withTimestamp\(\{ evidence: evidence as never \}\)/);
+  });
 
   it('tripwire is honest — the guarded files exist at the pinned paths', () => {
     for (const relPath of Object.values(PATHS)) {
