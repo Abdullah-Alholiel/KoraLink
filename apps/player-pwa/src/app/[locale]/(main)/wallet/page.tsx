@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { classifyError, errorKey } from '@/lib/error-classify';
-import { formatMoney } from '@/lib/format';
+import { formatMoney, formatShortDate, riyadhDateFromYMD } from '@/lib/format';
 import {
     ArrowLeft,
     Plus,
@@ -19,6 +19,7 @@ import {
     X,
     Download,
     Loader2,
+    Calendar,
 } from 'lucide-react';
 import {
     useWalletBalance,
@@ -29,6 +30,7 @@ import {
 import { useAppStore } from '@/store/useAppStore';
 import { useNow } from '@/hooks/useNow';
 import BottomSheet from '@/components/layout/BottomSheet';
+import DateTimeOverlayInput from '@/components/host/DateTimeOverlayInput';
 import ErrorState from '@/components/ui/ErrorState';
 import EmptyState from '@/components/ui/EmptyState';
 import ReceiptSheet from '@/components/wallet/ReceiptSheet';
@@ -522,28 +524,40 @@ export default function WalletPage() {
                     </div>
 
                     <div className="grid grid-cols-2 gap-3 mb-4">
-                        <label className="flex flex-col gap-1">
-                            <span className="text-xs text-gray-400">{t('wallet.exportFrom')}</span>
-                            <input
-                                type="date"
-                                value={exportFrom}
-                                max={exportTo || undefined}
-                                onChange={(e) => { setExportFrom(e.target.value); setExportError(''); }}
-                                className="bg-gray-50 rounded-xl border border-gray-100 px-3 py-3 text-sm text-brand-black outline-none focus:border-brand-green transition-colors"
-                                dir="ltr"
-                            />
-                        </label>
-                        <label className="flex flex-col gap-1">
-                            <span className="text-xs text-gray-400">{t('wallet.exportTo')}</span>
-                            <input
-                                type="date"
-                                value={exportTo}
-                                min={exportFrom || undefined}
-                                onChange={(e) => { setExportTo(e.target.value); setExportError(''); }}
-                                className="bg-gray-50 rounded-xl border border-gray-100 px-3 py-3 text-sm text-brand-black outline-none focus:border-brand-green transition-colors"
-                                dir="ltr"
-                            />
-                        </label>
+                        <DateTimeOverlayInput
+                            type="date"
+                            value={exportFrom}
+                            max={exportTo || undefined}
+                            onChange={(v) => { setExportFrom(v); setExportError(''); }}
+                            label={t('wallet.exportFrom')}
+                            display={
+                                <div className="flex items-center gap-2">
+                                    <Calendar className="w-4 h-4 text-gray-400" strokeWidth={1.5} />
+                                    <span className="text-sm font-bold text-brand-black">
+                                        {exportFrom
+                                            ? formatShortDate(riyadhDateFromYMD(exportFrom), intlLocale)
+                                            : t('wallet.exportPickDate')}
+                                    </span>
+                                </div>
+                            }
+                        />
+                        <DateTimeOverlayInput
+                            type="date"
+                            value={exportTo}
+                            min={exportFrom || undefined}
+                            onChange={(v) => { setExportTo(v); setExportError(''); }}
+                            label={t('wallet.exportTo')}
+                            display={
+                                <div className="flex items-center gap-2">
+                                    <Calendar className="w-4 h-4 text-gray-400" strokeWidth={1.5} />
+                                    <span className="text-sm font-bold text-brand-black">
+                                        {exportTo
+                                            ? formatShortDate(riyadhDateFromYMD(exportTo), intlLocale)
+                                            : t('wallet.exportPickDate')}
+                                    </span>
+                                </div>
+                            }
+                        />
                     </div>
 
                     {exportError && (
