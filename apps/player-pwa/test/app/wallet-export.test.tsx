@@ -152,6 +152,29 @@ describe('WalletPage — export sheet (P2-119)', () => {
     expect(screen.getByText(enMessages.wallet.exportCsv)).toBeTruthy();
   });
 
+  it('date fields use the overlay component with placeholder copy and locale-formatted values (P2-509)', async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole('button', { name: enMessages.wallet.export }));
+    await screen.findByText(enMessages.wallet.exportTitle);
+    // both fields show the placeholder until a date is picked
+    expect(screen.getAllByText(enMessages.wallet.exportPickDate)).toHaveLength(2);
+    const from = screen.getByLabelText(enMessages.wallet.exportFrom) as HTMLInputElement;
+    const to = screen.getByLabelText(enMessages.wallet.exportTo) as HTMLInputElement;
+    // no bare native input: each date input is the invisible full-size overlay
+    for (const input of [from, to]) {
+      expect(input.type).toBe('date');
+      expect(input.className).toContain('opacity-0');
+      expect(input.className).toContain('absolute inset-0');
+      expect(input.closest('label')?.className).toContain('bg-gray-50');
+    }
+    fireEvent.change(from, { target: { value: '2026-09-01' } });
+    fireEvent.change(to, { target: { value: '2026-09-10' } });
+    // min/max cross-bounds preserved
+    expect(from.max).toBe('2026-09-10');
+    expect(to.min).toBe('2026-09-01');
+    expect(screen.queryAllByText(enMessages.wallet.exportPickDate)).toHaveLength(0);
+  });
+
   it('an inverted date range shows a validation error and fetches nothing', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: enMessages.wallet.export }));

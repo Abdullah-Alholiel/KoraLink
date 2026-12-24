@@ -845,6 +845,7 @@
     "exportFrom": "From",
     "exportTo": "To",
     "exportCsv": "Export CSV",
+    "exportPickDate": "Pick a date",
     "exportEmpty": "No transactions in this date range — nothing to export.",
     "exportSuccess": "Your transactions file has been downloaded.",
     "exportTooMany": "Your history has more than 2,000 transactions in this range — pick a shorter date range and export again.",
