@@ -45,7 +45,7 @@ export default function MyGamesPage() {
   // Official stats for the "after Active" strip — the SAME numbers as the
   // profile hero (server-truth: completed played / POTM wins / hosted count),
   // NOT counts derived from the client list.
-  const { data: stats, isLoading: statsLoading, error: statsError } = useUserStats();
+  const { data: stats, isLoading: statsLoading, error: statsError, refetch: statsRefetch } = useUserStats();
   const storeUser = useAppStore(selectUser);
   const now = useNow();
   const matches = matchesApi
@@ -142,8 +142,8 @@ export default function MyGamesPage() {
 
             {/* ── Stats strip (after Active) — same server-truth numbers as the
                 profile hero GlassStats: completed games played / POTM wins /
-                matches hosted. Hidden if the stats read fails (secondary
-                surface — never blocks the games list). */}
+                matches hosted. A failed stats read renders an inline ErrorState with
+                retry (P2-510) — it never blocks the games list. */}
             <div className="px-4 pt-5" data-testid="my-games-stats">
               {statsLoading ? (
                 <div className="bg-white rounded-2xl shadow-card px-2 py-4 flex animate-pulse">
@@ -169,6 +169,14 @@ export default function MyGamesPage() {
                       {t('myGames.statsHosted')}
                     </p>
                   </div>
+                </div>
+              ) : statsError ? (
+                <div className="-mt-4 pt-0">
+                  <ErrorState
+                    title={t(errorKey(classifyError(statsError)))}
+                    onRetry={() => statsRefetch()}
+                    retryLabel={t('common.retry')}
+                  />
                 </div>
               ) : null}
             </div>
