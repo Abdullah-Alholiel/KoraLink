@@ -38,7 +38,8 @@
 | D-20261203-14 | First real admin account — **default recorded 2026-12-18: a NEW address the owner signs up with** (prod has 0 admins) | owner signs up with that address, then it is promoted to admin | pre-launch |
 | D-20261129-06 | Retire old Render/Vercel/Neon stack go/no-go | one chat line | post-promote |
 | Sibling fork | `feat/observability-launch-visibility` is a stale duplicate (content merged via #384/#385; its tip reverts 2 shipped fixes) — abandon it; PR #399 is the live consent-banner lane | "abandon the fork" → factory closes it next run | any time |
-| Promote | PR #388 merge (ZERO migrations, pin 87227c68) — also carries the DRAFT free-beta terms clause to prod (prod copy lacks it today) | "go" → owner merges; Coolify deploys follow per runbook | the v4 sitting |
+| Promote | PR #388 merge (ZERO migrations, pin `d43b661b` re-pinned 2026-12-24 run #292, 269 ahead) — also carries the DRAFT free-beta terms clause to prod (prod copy lacks it today) | "go" → owner merges; Coolify deploys follow per runbook | the v4 sitting |
+| P2-511 | Complete-profile funnel has no explicit "skip" exit (only the hidden avatar→personal-info route). Owner decides the funnel policy. | (a) add a "Skip for now" text button → play feed, or (b) keep completion strict | next onboarding touch |
 
 ## Resolved 2026-12-18 — owner-delegated session (authorization: D-20261218-03)
 | Card | Outcome | Evidence |
