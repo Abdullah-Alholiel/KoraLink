@@ -295,7 +295,15 @@ export default function ConversationPage({
   // message is optimistic, managed path once authoritative. A vanished row /
   // foreign path renders the unavailable card (5-UX-state contract).
   const lightboxMsg =
-    lightboxKey !== null ? messages.find((m) => m.clientMessageId === lightboxKey) ?? null : null;
+    lightboxKey !== null
+      ? messages.find(
+          // Match BOTH keys (PR-Agent r6): the viewer opens with the message's
+          // clientMessageId when present but falls back to its id — a message
+          // whose clientMessageId is null (peer client omitted it) must still
+          // resolve by id, never to the "unavailable" card.
+          (m) => m.clientMessageId === lightboxKey || m.id === lightboxKey,
+        ) ?? null
+      : null;
   const lightboxUrl = lightboxMsg
     ? (lightboxMsg.id.startsWith('local-') || lightboxMsg.id.startsWith('queued-')) &&
       lightboxMsg.clientMessageId &&
