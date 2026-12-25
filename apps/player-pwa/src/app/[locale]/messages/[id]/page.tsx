@@ -744,6 +744,29 @@ export default function ConversationPage({
           title={t('report.messageSheetTitle')}
         />
 
+        {/* P2-514 (run #295): confirm-before-delete for the sender's own
+            message. Authored failure copy renders inside the sheet (the
+            optimistic tombstone was reverted by the hook on error). */}
+        <DeleteMessageSheet
+          isOpen={deleteTarget !== null}
+          onClose={() => {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }}
+          onConfirm={confirmDelete}
+          isPending={deleteMessage.isPending}
+        />
+        {deleteError && (
+          <div
+            role="alert"
+            className="fixed bottom-[calc(var(--bottom-safe-inset,0px)+5.5rem)] left-0 right-0 z-[60] flex justify-center px-4 pointer-events-none"
+          >
+            <p className="rounded-full bg-brand-red/95 px-4 py-2 text-xs font-bold text-white shadow-lg max-w-[85%] text-center">
+              {deleteError}
+            </p>
+          </div>
+        )}
+
         {/* Profile sheet — avatar / header taps (same sheet as match rosters). */}
         <PlayerProfileSheet
           player={profilePlayer}
