@@ -39,6 +39,8 @@ export interface PersonalMessage {
   conversationId: string;
   sender: { id: string; fullName: string | null; handle: string | null; avatarUrl: string | null };
   content: string;
+  /** P2-482 (run #294): managed /media/dm/… path; null/undefined = text-only. */
+  attachmentPath?: string | null;
   createdAt: string;
   /** Client-generated idempotency key (present on optimistic + echoed messages). */
   clientMessageId?: string | null;
@@ -65,6 +67,8 @@ interface MessageApi {
   conversation_id: string;
   sender: OtherParticipantApi;
   content: string;
+  /** P2-482 (run #294): managed /media/dm/… path; null = text-only message. */
+  attachment_path?: string | null;
   created_at: string;
   client_message_id?: string | null;
 }
@@ -97,6 +101,7 @@ function mapMessage(r: MessageApi): PersonalMessage {
       avatarUrl: r.sender.avatar_url,
     },
     content: r.content,
+    attachmentPath: r.attachment_path ?? null,
     createdAt: r.created_at,
     clientMessageId: r.client_message_id ?? undefined,
   };
@@ -449,24 +454,27 @@ export function useConversationMessages(conversationId: string | null) {
   const sendMessage = useMutation<
     PersonalMessage | undefined,
     Error,
-    { content: string; clientMessageId: string }
+    { content: string; clientMessageId: string; attachmentPath?: string }
   >({
-    mutationFn: async ({ content, clientMessageId }) => {
+    mutationFn: async ({ content, clientMessageId, attachmentPath }) => {
       // P2-224: an offline send never reaches the wire — the onError branch
       // parks it in the persisted DM queue; flushOfflineDmQueue replays it
       // with the SAME clientMessageId on reconnect (server dedupes replays).
+      // P2-482 (run #294): the PHOTO is uploaded BEFORE the send (upload-
+      // then-reference), so the queue entry carries only the stable managed
+      // path — a replay never re-uploads bytes.
       if (!isNetworkOnline()) throw new OfflineDmSendSignal();
       if (rt.isConnected()) {
-        rt.emit('send-dm', { conversationId, content, clientMessageId });
+        rt.emit('send-dm', { conversationId, content, clientMessageId, attachmentPath });
         // Authoritative message arrives via the `new-dm` echo.
         return undefined;
       }
       return fetcher<MessageApi>(`/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ content, clientMessageId }),
+        body: JSON.stringify({ content, clientMessageId, attachmentPath }),
       }).then(mapMessage);
     },
-    onMutate: ({ content, clientMessageId }) => {
+    onMutate: ({ content, clientMessageId, attachmentPath }) => {
       const optimistic: PersonalMessage = {
         id: `local-${clientMessageId}`,
         conversationId: conversationId ?? '',
@@ -477,6 +485,7 @@ export function useConversationMessages(conversationId: string | null) {
           avatarUrl: currentUser?.avatarUrl ?? '',
         },
         content,
+        attachmentPath: attachmentPath ?? null,
         createdAt: new Date().toISOString(),
         clientMessageId,
         status: 'sending',
@@ -513,7 +522,7 @@ export function useConversationMessages(conversationId: string | null) {
       queryClient.invalidateQueries({ queryKey: ['conversation', conversationId, 'messages'] });
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
     },
-    onError: (err, { content, clientMessageId }) => {
+    onError: (err, { content, clientMessageId, attachmentPath }) => {
       // P2-224: offline send — park the message in the persisted queue and
       // keep the bubble `queued` (no failure UX). The flusher replays it with
       // the SAME clientMessageId on reconnect.
@@ -538,6 +547,10 @@ export function useConversationMessages(conversationId: string | null) {
         const entry: QueuedDmMessage = {
           conversationId: conversationId ?? '',
           content,
+          // P2-482 (run #294): the managed path rides the queue — the photo
+          // was already uploaded (upload-then-reference), so the flusher's
+          // replay references the same stable object without re-uploading.
+          attachmentPath,
           clientMessageId,
           queuedAt: new Date().toISOString(),
           // Owner binding: entries replay only under the authoring session —
@@ -578,8 +591,8 @@ export function useConversationMessages(conversationId: string | null) {
   });
 
   const retryMessage = useCallback(
-    (clientMessageId: string, content: string) => {
-      sendMessage.mutate({ content, clientMessageId });
+    (clientMessageId: string, content: string, attachmentPath?: string) => {
+      sendMessage.mutate({ content, clientMessageId, attachmentPath });
     },
     [sendMessage],
   );
@@ -609,6 +622,7 @@ export function useConversationMessages(conversationId: string | null) {
               avatarUrl: currentUser?.avatarUrl ?? null,
             },
             content: q.content,
+            attachmentPath: q.attachmentPath ?? null,
             createdAt: q.queuedAt,
             clientMessageId: q.clientMessageId,
             status: (q.retiredAt ? 'failed' : 'queued') as 'failed' | 'queued',

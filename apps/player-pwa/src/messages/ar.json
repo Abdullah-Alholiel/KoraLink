@@ -1149,6 +1149,8 @@
     "photoSendFail": "تعذر إرسال الصورة. تحقق من الاتصال وحاول مجدداً.",
     "photoCapReached": "وصلت صور هذه المحادثة إلى الحد الأقصى (٢٠). يجب حذف صور قديمة قبل إضافة صور جديدة.",
     "photoAlt": "صورة مشارَكة",
+    "photoAttachLabel": "إرفاق صورة",
+    "photoUnavailable": "الصورة غير متوفرة",
     "lightboxAria": "عارض الصور بملء الشاشة",
     "lightboxLoading": "جاري تحميل الصورة…",
     "lightboxUnavailableTitle": "هذي الصورة ما عادت متوفرة",

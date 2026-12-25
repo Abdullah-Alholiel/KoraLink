@@ -1,11 +1,12 @@
 'use client';
 
-import { useEffect, useRef, useState, use } from 'react';
+import { useCallback, useEffect, useRef, useState, use } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import { classifyError, errorKey } from '@/lib/error-classify';
-import { ArrowLeft, Send, AlertCircle, Loader2, MoreVertical, MessageSquare, Clock } from 'lucide-react';
+import { ArrowLeft, Send, AlertCircle, Loader2, MoreVertical, MessageSquare, Clock, ImagePlus, AlertTriangle, X } from 'lucide-react';
 import MobileFrame from '@/components/layout/MobileFrame';
+import Portal from '@/components/layout/Portal';
 import { useConversations, useConversationMessages } from '@/hooks/useConversations';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { PersonalMessage } from '@/hooks/useConversations';
@@ -15,8 +16,12 @@ import { selectUser, useAppStore } from '@/store/useAppStore';
 import { useNow } from '@/hooks/useNow';
 import { uuid } from '@/lib/uuid';
 import { resolveDateLocale } from '@/lib/format';
-import { avatarUrl } from '@/lib/media-url';
+import { avatarUrl, dmUrl } from '@/lib/media-url';
+import { fetcher, FetchError } from '@/lib/fetcher';
 import type { RosterPlayer } from '@/types';
+
+/** Client-side pre-check — the API enforces the same 3 MB cap (P2-482). */
+const MAX_CLIENT_DM_PHOTO_BYTES = 3 * 1024 * 1024;
 
 // ── Date grouping (same style as ChatSheet) ────────────
 
@@ -85,6 +90,27 @@ export default function ConversationPage({
   const isOnline = useOnlineStatus();
 
   const [draft, setDraft] = useState('');
+  // ── P2-482 (run #294): DM photo picker + upload state ──
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  // Authored, localized upload-failure copy — separate from the send path so
+  // a failed upload never locks the composer (MatchChat precedent).
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+  // Immediate local preview for photo sends: blob: URL keyed by the optimistic
+  // clientMessageId. Revoked when the authoritative row reconciles (the
+  // unmount cleanup covers the still-local remainder — MatchChat precedent).
+  const [localPreview, setLocalPreview] = useState<{ url: string; clientMessageId: string } | null>(
+    null,
+  );
+  // P2-483 parity: full-screen viewer state (loading → loaded | unavailable).
+  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  const [lightboxLoad, setLightboxLoad] = useState<{ url: string; status: 'loaded' | 'error' } | null>(
+    null,
+  );
+  const closeLightbox = useCallback(() => {
+    setLightboxId(null);
+    setLightboxLoad(null);
+  }, []);
   // Hydration-safe clock (run #49): `now` is null during SSR AND the first
   // client render — identical on both sides — so the date-divider grouping
   // and per-bubble time labels can never server/client diverge (Reviewer A
@@ -146,11 +172,103 @@ export default function ConversationPage({
     emitTyping();
   };
 
-  const handleRetry = (m: { clientMessageId?: string | null; content: string }) => {
-    if (m.clientMessageId) {
-      retryMessage(m.clientMessageId, m.content);
+  // ── P2-482 (run #294): pick → upload → send-with-path (upload-then-
+  // reference, same contract as MatchChat). The optimistic bubble shows the
+  // photo immediately via a blob: URL; the authoritative echo swaps in the
+  // managed path. Failure copy mirrors the chat leg's authored branches.
+  const handlePhotoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // allow re-picking the same file
+    if (!file) return;
+    if (file.size > MAX_CLIENT_DM_PHOTO_BYTES) {
+      setPhotoNotice(t('chatSheet.photoTooLarge'));
+      return;
+    }
+    setPhotoNotice(null);
+    setIsUploadingPhoto(true);
+    let blobUrl: string | null = null;
+    try {
+      blobUrl = URL.createObjectURL(file);
+      const form = new FormData();
+      form.append('file', file);
+      const { path } = await fetcher<{ path: string; bytes: number }>(
+        `/media/dm?conversationId=${encodeURIComponent(id)}`,
+        { method: 'POST', body: form },
+      );
+      const clientMessageId = uuid();
+      sendMessage.mutate({
+        content: draft.trim(),
+        clientMessageId,
+        attachmentPath: path,
+      });
+      setDraft('');
+      setLocalPreview({ url: blobUrl, clientMessageId });
+      blobUrl = null; // ownership transferred to state
+    } catch (err) {
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+      // Code-ONLY for the cap branch (P2-488 rule) — a bare status fallback
+      // would misrender cap copy for any future non-cap 409.
+      const code = err instanceof FetchError ? err.code : undefined;
+      const msg = err instanceof Error ? err.message : '';
+      if (code === 'DM_UPLOAD_CAP') {
+        setPhotoNotice(t('chatSheet.photoCapReached'));
+      } else if (msg.includes('3 MB')) {
+        setPhotoNotice(t('chatSheet.photoTooLarge'));
+      } else if (msg.includes('JPEG, PNG or WebP')) {
+        setPhotoNotice(t('chatSheet.photoUnsupported'));
+      } else {
+        setPhotoNotice(t('chatSheet.photoSendFail'));
+      }
+    } finally {
+      setIsUploadingPhoto(false);
     }
   };
+
+  // Revoke the preview's blob URL once the authoritative row (with the
+  // managed path) reconciles into the view.
+  useEffect(() => {
+    if (!localPreview) return;
+    const authoritative = messages.find(
+      (m) => m.clientMessageId === localPreview.clientMessageId && !m.id.startsWith('local-'),
+    );
+    if (authoritative) {
+      URL.revokeObjectURL(localPreview.url);
+      setLocalPreview(null);
+    }
+  }, [messages, localPreview]);
+
+  // Unmount cleanup — revoke any still-local blob (MatchChat precedent).
+  useEffect(() => {
+    return () => {
+      if (localPreview) URL.revokeObjectURL(localPreview.url);
+    };
+  }, [localPreview]);
+
+  const handleRetry = (m: { clientMessageId?: string | null; content: string; attachmentPath?: string | null }) => {
+    if (m.clientMessageId) {
+      retryMessage(m.clientMessageId, m.content, m.attachmentPath ?? undefined);
+    }
+  };
+
+  // ── P2-483 parity: lightbox resolution ── local blob preview while the
+  // message is optimistic, managed path once authoritative. A vanished row /
+  // foreign path renders the unavailable card (5-UX-state contract).
+  const lightboxMsg = lightboxId !== null ? messages.find((m) => m.id === lightboxId) ?? null : null;
+  const lightboxUrl = lightboxMsg
+    ? lightboxMsg.id.startsWith('local-') || lightboxMsg.id.startsWith('queued-')
+      ? localPreview && localPreview.clientMessageId === lightboxMsg.clientMessageId
+        ? localPreview.url
+        : null
+      : dmUrl(lightboxMsg.attachmentPath)
+    : null;
+  const lightboxStatus: 'loading' | 'loaded' | 'unavailable' =
+    lightboxMsg === null || !lightboxUrl
+      ? 'unavailable'
+      : lightboxLoad !== null && lightboxLoad.url === lightboxUrl
+        ? lightboxLoad.status === 'error'
+          ? 'unavailable'
+          : 'loaded'
+        : 'loading';
 
   const groups = groupMessages(messages, t, locale, nowMs);
 
@@ -311,9 +429,56 @@ export default function ConversationPage({
                           : 'bg-white shadow-sm border border-gray-100 rounded-bl-md'
                       }`}
                     >
-                      <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
-                        {m.content}
-                      </p>
+                      {/* P2-482 (run #294): photo render — optimistic blob preview
+                          while sending, managed participant-gated URL after. A
+                          foreign/missing path renders the unavailable chip
+                          (graceful, never a broken <img>). Tap opens the viewer. */}
+                      {(() => {
+                        const isLocal = m.id.startsWith('local-') || m.id.startsWith('queued-');
+                        const previewUrl =
+                          isLocal && localPreview && localPreview.clientMessageId === m.clientMessageId
+                            ? localPreview.url
+                            : null;
+                        const managedUrl = !isLocal ? dmUrl(m.attachmentPath) : null;
+                        const photoUrl = previewUrl ?? managedUrl;
+                        if (m.attachmentPath == null && !previewUrl) return null;
+                        if (!photoUrl) {
+                          return (
+                            <div
+                              className="mt-1 mb-1 flex items-center gap-1.5 rounded-lg bg-black/5 px-2.5 py-2 text-xs opacity-80"
+                              role="status"
+                            >
+                              <ImagePlus className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              <span>{t('chatSheet.photoUnavailable')}</span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLightboxLoad(null);
+                              setLightboxId(m.id);
+                            }}
+                            className="block mt-1 mb-1 -mx-1 rounded-xl overflow-hidden"
+                            aria-label={t('chatSheet.photoAlt')}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element -- auth-gated cross-origin API media path (cookie auth; same class as the avatar img) */}
+                            <img
+                              src={photoUrl}
+                              alt={m.content?.trim() || t('chatSheet.photoAlt')}
+                              className="max-h-64 w-auto max-w-full object-contain select-none"
+                              draggable={false}
+                              loading="lazy"
+                            />
+                          </button>
+                        );
+                      })()}
+                      {m.content?.trim() && (
+                        <p className="text-sm leading-relaxed break-words whitespace-pre-wrap">
+                          {m.content}
+                        </p>
+                      )}
                     </div>
 
                     {/* Time + delivery status (mine) / report overflow (theirs) */}
@@ -398,12 +563,38 @@ export default function ConversationPage({
               onKeyDown={(e) => e.key === 'Enter' && handleSend()}
               placeholder={t('messages.typeMessage')}
               maxLength={2000}
+              aria-label={t('messages.typeMessage')}
               className="flex-1 text-sm text-brand-black placeholder:text-gray-400 outline-none bg-transparent"
             />
             {draft.length > 0 && (
               <span className="text-[10px] text-gray-400 flex-shrink-0">{draft.length}/2000</span>
             )}
           </div>
+          {/* P2-482 (run #294): DM photo attach — hidden input + 44px button
+              (Reviewer B a11y: localized aria-label; disabled while an upload
+              is in flight so taps can't stack uploads). */}
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={handlePhotoPick}
+            aria-hidden="true"
+            tabIndex={-1}
+          />
+          <button
+            type="button"
+            onClick={() => photoInputRef.current?.click()}
+            disabled={isUploadingPhoto}
+            className="w-9 h-9 min-h-hit min-w-hit flex items-center justify-center rounded-full text-brand-green disabled:text-gray-300 active:scale-95 transition-transform flex-shrink-0"
+            aria-label={t('chatSheet.photoAttachLabel')}
+          >
+            {isUploadingPhoto ? (
+              <Loader2 className="w-5 h-5 animate-spin" strokeWidth={2} />
+            ) : (
+              <ImagePlus className="w-5 h-5" strokeWidth={1.5} />
+            )}
+          </button>
           <button
             onClick={handleSend}
             disabled={!draft.trim()}
@@ -413,6 +604,17 @@ export default function ConversationPage({
             <Send className="w-4 h-4" strokeWidth={2} />
           </button>
         </div>
+        {/* P2-482: authored upload-failure copy (role=status, above nothing —
+            renders under the composer row; never locks the composer). */}
+        {photoNotice && (
+          <div
+            role="status"
+            className="px-4 pb-2 text-xs text-brand-red flex items-center gap-1.5 flex-shrink-0 bg-white"
+          >
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />
+            <span>{photoNotice}</span>
+          </div>
+        )}
 
         {/* P1-31: report sheet for a received message. */}
         <ReportSheet
@@ -429,6 +631,81 @@ export default function ConversationPage({
           player={profilePlayer}
           onClose={() => setProfilePlayer(null)}
         />
+
+        {/* P2-483 parity (run #294): full-screen photo viewer — portaled to
+            document.body (iOS stacking trap), z-[85] above banners/sheets,
+            loading → loaded | unavailable states, single tab stop. */}
+        {lightboxId !== null && (
+          <Portal>
+            <div
+              className="fixed inset-0 z-[85] bg-black/90 flex items-center justify-center overscroll-contain touch-none p-4"
+              onClick={closeLightbox}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t('chatSheet.lightboxAria')}
+              onKeyDown={(e) => {
+                if (e.key === 'Tab') e.preventDefault();
+              }}
+            >
+              {lightboxStatus === 'unavailable' ? (
+                <div
+                  role="alert"
+                  className="max-w-xs w-full rounded-2xl bg-white p-5 text-center shadow-xl"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-50">
+                    <AlertTriangle className="h-6 w-6 text-brand-red" strokeWidth={1.5} />
+                  </div>
+                  <p className="text-sm font-bold text-brand-black">
+                    {t('chatSheet.lightboxUnavailableTitle')}
+                  </p>
+                  <p className="mt-1 text-xs text-gray-500">
+                    {t('chatSheet.lightboxUnavailableBody')}
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {lightboxStatus === 'loading' && (
+                    <div
+                      role="status"
+                      className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white pointer-events-none"
+                    >
+                      <Loader2 className="h-8 w-8 animate-spin" strokeWidth={2} />
+                      <span className="text-xs">{t('chatSheet.lightboxLoading')}</span>
+                    </div>
+                  )}
+                  {/* eslint-disable-next-line @next/next/no-img-element -- auth-gated cross-origin API media path (cookie auth; same class as the bubble img) */}
+                  <img
+                    src={lightboxUrl ?? undefined}
+                    alt={lightboxMsg?.content?.trim() || t('chatSheet.photoAlt')}
+                    className={`max-h-full max-w-full object-contain select-none ${
+                      lightboxStatus === 'loading' ? 'invisible' : ''
+                    }`}
+                    draggable={false}
+                    onClick={(e) => e.stopPropagation()}
+                    onLoad={() =>
+                      lightboxUrl && setLightboxLoad({ url: lightboxUrl, status: 'loaded' })
+                    }
+                    onError={() =>
+                      lightboxUrl && setLightboxLoad({ url: lightboxUrl, status: 'error' })
+                    }
+                  />
+                </>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeLightbox();
+                }}
+                className="absolute top-[calc(var(--top-safe-inset,0px)+0.75rem)] right-4 w-10 h-10 min-h-hit min-w-hit rounded-full bg-white/15 hover:bg-white/25 active:scale-95 transition-all flex items-center justify-center text-white"
+                aria-label={t('common.close')}
+              >
+                <X className="w-5 h-5" strokeWidth={2} />
+              </button>
+            </div>
+          </Portal>
+        )}
       </div>
     </MobileFrame>
   );

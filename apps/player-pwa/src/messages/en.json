@@ -1149,6 +1149,8 @@
     "photoSendFail": "Photo couldn't be sent. Check your connection and try again.",
     "photoCapReached": "This match's chat has reached its photo limit (20). Older photos would need to be removed before new ones can be added.",
     "photoAlt": "Shared photo",
+    "photoAttachLabel": "Attach a photo",
+    "photoUnavailable": "Photo unavailable",
     "lightboxAria": "Full-screen photo viewer",
     "lightboxLoading": "Loading photo…",
     "lightboxUnavailableTitle": "This photo is no longer available",
