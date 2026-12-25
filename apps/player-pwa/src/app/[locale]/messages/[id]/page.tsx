@@ -106,10 +106,25 @@ export default function ConversationPage({
   const [lightboxLoad, setLightboxLoad] = useState<{ url: string; status: 'loaded' | 'error' } | null>(
     null,
   );
+  const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
   const closeLightbox = useCallback(() => {
     setLightboxId(null);
     setLightboxLoad(null);
   }, []);
+  // PR-Agent r3: Escape closes the viewer (a focus-trapped overlay must be
+  // keyboard-dismissable) and focus moves to its close button on open.
+  useEffect(() => {
+    if (lightboxId === null) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        closeLightbox();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    lightboxCloseRef.current?.focus();
+    return () => window.removeEventListener('keydown', handler);
+  }, [lightboxId, closeLightbox]);
   // Hydration-safe clock (run #49): `now` is null during SSR AND the first
   // client render — identical on both sides — so the date-divider grouping
   // and per-bubble time labels can never server/client diverge (Reviewer A
@@ -185,6 +200,12 @@ export default function ConversationPage({
     }
     setPhotoNotice(null);
     setIsUploadingPhoto(true);
+    // PR-Agent r3 (caption race): capture the caption and clear the draft
+    // BEFORE awaiting the upload — the handler reads `draft` from its render
+    // closure, so a Send tap while the upload is in flight would otherwise
+    // send the same text twice (once standalone, once as the photo caption).
+    const caption = draft.trim();
+    setDraft('');
     let blobUrl: string | null = null;
     try {
       blobUrl = URL.createObjectURL(file);
@@ -196,11 +217,10 @@ export default function ConversationPage({
       );
       const clientMessageId = uuid();
       sendMessage.mutate({
-        content: draft.trim(),
+        content: caption,
         clientMessageId,
         attachmentPath: path,
       });
-      setDraft('');
       const previewUrl: string = blobUrl;
       setLocalPreviews((prev) => ({ ...prev, [clientMessageId]: previewUrl }));
       blobUrl = null; // ownership transferred to state
@@ -244,13 +264,20 @@ export default function ConversationPage({
     setLocalPreviews(next);
   }, [messages, localPreviews]);
 
-  // Unmount cleanup — revoke any still-local blobs (MatchChat precedent).
+  // Unmount cleanup — revoke still-local blobs. PR-Agent r3 IMPORTANT: the
+  // revocation set is captured in a REF (updated on every map change), and
+  // the cleanup runs ONLY on true unmount (`[]` deps) — a `[localPreviews]`
+  // dep would run cleanup on EVERY map update and revoke still-optimistic
+  // previews (the exact concurrent-pick bug the map exists to prevent).
+  const previewsRef = useRef<Record<string, string>>({});
   useEffect(() => {
-    const previews = localPreviews;
-    return () => {
-      for (const url of Object.values(previews)) URL.revokeObjectURL(url);
-    };
+    previewsRef.current = localPreviews;
   }, [localPreviews]);
+  useEffect(() => {
+    return () => {
+      for (const url of Object.values(previewsRef.current)) URL.revokeObjectURL(url);
+    };
+  }, []);
 
   const handleRetry = (m: { clientMessageId?: string | null; content: string; attachmentPath?: string | null }) => {
     if (m.clientMessageId) {
