@@ -98,6 +98,30 @@ export default function ConversationPage({
   // their existing affordances (retry/queued).
   const [deleteTarget, setDeleteTarget] = useState<PersonalMessage | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // PR-Agent r4 (PR #422): the toast must never orphan — auto-dismiss after
+  // 6s so a sheet closed mid-failure can't leave a permanent un-dismissable
+  // error pill on screen (the CTA/cancel/X clearing paths all die with the
+  // sheet).
+  const deleteErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearDeleteError = useCallback(() => {
+    if (deleteErrorTimerRef.current) {
+      clearTimeout(deleteErrorTimerRef.current);
+      deleteErrorTimerRef.current = null;
+    }
+    setDeleteError(null);
+  }, []);
+  useEffect(() => clearDeleteError, [clearDeleteError]);
+  const showDeleteError = useCallback(
+    (msg: string) => {
+      setDeleteError(msg);
+      if (deleteErrorTimerRef.current) clearTimeout(deleteErrorTimerRef.current);
+      deleteErrorTimerRef.current = setTimeout(() => {
+        deleteErrorTimerRef.current = null;
+        setDeleteError(null);
+      }, 6000);
+    },
+    [],
+  );
   const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearPressTimer = useCallback(() => {
     if (pressTimerRef.current) {
@@ -119,22 +143,23 @@ export default function ConversationPage({
   );
   const confirmDelete = useCallback(() => {
     if (!deleteTarget) return;
-    setDeleteError(null);
+    clearDeleteError();
     deleteMessage.mutate(
       { conversationId: id, messageId: deleteTarget.id },
       {
         onSuccess: () => {
           setDeleteTarget(null);
-          setDeleteError(null);
+          clearDeleteError();
         },
         onError: () => {
           // The hook's onError undoes the optimistic tombstone (offline-safe)
-          // and refetches; keep the sheet open with the authored failure copy.
-          setDeleteError(t('chatSheet.deleteMessageFailed'));
+          // and refetches; keep the sheet open with the authored failure copy
+          // (auto-dismisses — never orphans after a mid-failure close).
+          showDeleteError(t('chatSheet.deleteMessageFailed'));
         },
       },
     );
-  }, [deleteTarget, deleteMessage, id, t]);
+  }, [deleteTarget, deleteMessage, id, t, clearDeleteError, showDeleteError]);
   // ── P2-482 (run #294): DM photo picker + upload state ──
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -753,7 +778,7 @@ export default function ConversationPage({
           isOpen={deleteTarget !== null}
           onClose={() => {
             setDeleteTarget(null);
-            setDeleteError(null);
+            clearDeleteError();
           }}
           onConfirm={confirmDelete}
           isPending={deleteMessage.isPending}

@@ -63,6 +63,13 @@ describe('P2-514 API contract source pins', () => {
     expect(routeBlock).toContain("@Param('messageId', ParseUuidShapePipe)");
   });
 
+  it('the DELETE route rides the CLASS-LEVEL JWT guard (destructive mutation — PR-Agent r4)', () => {
+    // Guard is class-level (@UseGuards(JwtCookieAuthGuard) above
+    // @Controller('conversations')) — verify the decorator pair directly so
+    // a future refactor that moves/loses the guard fails THIS pin.
+    expect(controller).toMatch(/@UseGuards\(JwtCookieAuthGuard\)[\s\S]{0,80}@Controller\('conversations'\)/);
+  });
+
   it('service claims via isNull(deleted_at) — never eq(col, null)', () => {
     expect(service).toContain('isNull(personal_messages.deleted_at)');
     expect(service).not.toMatch(/eq\(personal_messages\.deleted_at,\s*null\)/);
