@@ -14,10 +14,13 @@ import { DM_PATH_RE } from '../../../common/storage/storage.service';
  * at the DTO level, exactly like CreateMatchMessageDto's chat pin.
  */
 export class SendMessageDto {
+  // NOTE: content is OPTIONAL and carries NO @IsNotEmpty — a photo-only
+  // message sends content: '' (run #294 LIVE-E2E catch: IsNotEmpty fired
+  // before the service's both-empty guard and 400'd every photo-only send).
+  // The both-empty rejection lives in ConversationsService.sendMessage.
   @ApiPropertyOptional({ description: 'Message content (omit for a photo-only message)', maxLength: 2000 })
   @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(2000)
   content?: string;
 
