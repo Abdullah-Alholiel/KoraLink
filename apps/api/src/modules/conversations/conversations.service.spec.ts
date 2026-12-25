@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -74,7 +75,10 @@ describe('ConversationsService.sendMessage — tx serialization (P2-227, run #14
       select: routedSelect,
       insert: jest.fn(() => {
         const insertChain: any = {
-          values: () => insertChain,
+          values: (v: unknown) => {
+            chain.insertValues = v; // P2-482: capture the payload for guard pins
+            return insertChain;
+          },
           onConflictDoNothing: () => insertChain,
           returning: () => opts.inserted ?? [],
         };
@@ -234,6 +238,47 @@ describe('ConversationsService.sendMessage — tx serialization (P2-227, run #14
 
     expect(result.id).toBe('m1');
     expect(chain.query.personal_messages.findFirst).not.toHaveBeenCalled();
+  });
+
+  // ── P2-482 (run #294): DM photo attachment guards ──
+  const DM_CONV = '22222222-2222-4222-8222-222222222222';
+  const DM_PATH = `/media/dm/${DM_CONV}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg`;
+
+  it('accepts a photo-only message and persists the managed attachment path', async () => {
+    const { service, chain } = makeService({ inserted: [MESSAGE_ROW] });
+
+    const result = await service.sendMessage('u1', DM_CONV, '', undefined, DM_PATH);
+
+    expect(result.id).toBe('m1');
+    expect(chain.insertValues.attachment_path).toBe(DM_PATH);
+  });
+
+  it('rejects an attachmentPath that names a DIFFERENT conversation (400)', async () => {
+    const { service } = makeService({ inserted: [MESSAGE_ROW] });
+
+    await expect(
+      service.sendMessage(
+        'u1',
+        DM_CONV,
+        '',
+        undefined,
+        '/media/dm/99999999-9999-4999-8999-999999999999/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects a foreign-surface (chat/) attachmentPath (400)', async () => {
+    const { service } = makeService({ inserted: [MESSAGE_ROW] });
+
+    await expect(
+      service.sendMessage(
+        'u1',
+        'c1',
+        'text is present but path is foreign',
+        undefined,
+        '/media/chat/22222222-2222-4222-8222-222222222222/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 

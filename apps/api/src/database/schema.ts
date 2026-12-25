@@ -932,6 +932,12 @@ export const personal_messages = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     content: text('content').notNull(),
     client_message_id: varchar('client_message_id', { length: 36 }),
+    // P2-482 (run #294): optional managed DM-photo path
+    // (/media/dm/<conversationId>/<sha256>.<ext>); null = text-only message.
+    // No FK by design — the object lives in SeaweedFS. Own `dm/` prefix, never
+    // `chat/`: the match-chat reaper's LEG B reaps chat/<matchId>/ prefixes
+    // whose MATCH row is gone (0067 header for the full reasoning).
+    attachment_path: varchar('attachment_path', { length: 255 }),
     created_at: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

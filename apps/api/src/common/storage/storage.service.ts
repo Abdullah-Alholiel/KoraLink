@@ -67,8 +67,27 @@ export const DISPUTE_PATH_RE =
 export const CHAT_PATH_RE =
   /^\/media\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{64}\.(jpg|png|webp)$/i;
 
+/**
+ * Managed DM-photo path: `/media/dm/<conversationId>/<sha256>.<ext>` (P2-482,
+ * run #294). Same strict shape as CHAT_PATH_RE — uuid conversation id,
+ * 64-hex content-addressed upload id, image ext only. Shared by
+ * StorageService.isManagedDmPath, MediaService and SendMessageDto so the
+ * DTO-level 400 and the storage-level pin can never drift apart. DM photos
+ * use their OWN `dm/` prefix, NEVER `chat/`: the match-chat orphan reaper's
+ * LEG B reaps chat/<matchId>/ prefixes whose MATCH row is gone, which would
+ * delete DM photos whenever the conversation's originating match is purged.
+ */
+export const DM_PATH_RE =
+  /^\/media\/dm\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{64}\.(jpg|png|webp)$/i;
+
 /** Max evidence attachments per dispute submission (run #244). */
 export const MAX_DISPUTE_ATTACHMENTS = 3;
+
+/** Max DM-photo bytes per upload — same 3 MB ceiling as chat (P2-482, run #294). */
+export const MAX_DM_BYTES = 3 * 1024 * 1024;
+
+/** Abuse-cost ceiling: max stored objects per conversation prefix. */
+export const MAX_DM_UPLOAD_OBJECTS = 100;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -82,8 +101,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export class StorageNotConfiguredError extends Error {
   // 'chat' added (run #277, P2-485): putChatImage reports its own surface —
   // resolveSurface already routes /media/chat keys to surface 'chat', so the
-  // union and the throw sites must agree.
-  constructor(surface: 'venues' | 'avatars' | 'disputes' | 'chat') {
+  // constructor message stays accurate. 'dm' added (run #294, P2-482) the
+  // same way for /media/dm keys.
+  constructor(
+    surface: 'venues' | 'avatars' | 'disputes' | 'chat' | 'dm',
+  ) {
     super(`${surface} bucket not configured`);
     this.name = 'StorageNotConfiguredError';
   }
@@ -173,6 +195,9 @@ export class StorageService {
   private warnedAvatarServe = false;
   private warnedAvatarDelete = false;
   private warnedDisputeServe = false;
+  // dm flags (P2-482, run #294) — separate flags per surface+operation.
+  private warnedDmServe = false;
+  private warnedDmDelete = false;
   private warnedDisputeDelete = false;
   private warnedChatServe = false;
   private warnedChatDelete = false;
@@ -444,10 +469,13 @@ export class StorageService {
   /** Bucket + S3 key for a managed path, or null when the prefix is not one this module owns. */
   resolveManagedObject(
     path: string,
-  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' | 'chat' } | null {
+  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' | 'chat' | 'dm' } | null {
     if (typeof path !== 'string' || path.includes('..')) return null;
     if (this.isManagedChatPath(path)) {
       return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'chat' };
+    }
+    if (this.isManagedDmPath(path)) {
+      return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'dm' };
     }
     if (this.isManagedDisputePath(path)) {
       return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'disputes' };
@@ -551,7 +579,7 @@ export class StorageService {
    */
   private async listObjectsRaw(
     prefix: string,
-    kind: 'disputes' | 'chat',
+    kind: 'disputes' | 'chat' | 'dm',
   ): Promise<StorageListing> {
     if (!this.venuesConfigured) return { listed: false, objects: [] };
     if (!prefix.startsWith(`${kind}/`)) return { listed: false, objects: [] };
@@ -825,6 +853,143 @@ export class StorageService {
       'Chat image deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
     );
     Sentry.captureMessage('chat media deletion degraded: storage env incomplete', {
+      level: 'warning',
+      tags: { scope: 'storage.degraded' },
+    });
+  }
+
+  // ── DM (personal-message) photos (P2-482, run #294) — venues bucket,
+  //    `dm/<conversationId>/` key prefix. Same bucket/prefix-pinning decision
+  //    as the chat surface (NO new bucket; resolveManagedObject routes
+  //    /media/dm keys to surface 'dm'; a /media/dm key can never read a
+  //    venues/, avatars/, disputes/ or chat/ object, and vice versa). DM
+  //    photos deliberately do NOT live under `chat/` — see DM_PATH_RE.
+
+  /** True when the path is a managed DM-photo path (strict shape, no traversal). */
+  isManagedDmPath(path: string): boolean {
+    return typeof path === 'string' && !path.includes('..') && DM_PATH_RE.test(path);
+  }
+
+  /**
+   * Store a DM image. Returns the canonical /media/dm/... path.
+   * Content-addressed sha256 keys (retry-idempotent PUT, same as chat);
+   * typed rejections identical to putChatImage (P2-485 contract);
+   * per-conversation surface-cap at MAX_DM_UPLOAD_OBJECTS.
+   */
+  async putDmImage(
+    conversationId: string,
+    buf: Buffer,
+    declaredMime: string | undefined,
+  ): Promise<StoredObject> {
+    if (!this.venuesConfigured) throw new StorageNotConfiguredError('dm');
+    void declaredMime; // never trusted — magic bytes only
+    if (!UUID_RE.test(conversationId))
+      throw new StorageUploadRejectedError('bad-request-input', 'invalid conversation id');
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
+    if (buf.length > MAX_DM_BYTES)
+      throw new StorageUploadRejectedError('too-large', `file too large (${MAX_DM_BYTES} byte cap)`);
+    const mime = sniffMime(buf);
+    if (!mime || !ALLOWED_MIME.has(mime))
+      throw new StorageUploadRejectedError('unsupported-type', 'unsupported image type');
+
+    const uploadId = createHash('sha256').update(buf).digest('hex');
+    const key = `dm/${conversationId.toLowerCase()}/${uploadId}.${MIME_EXT[mime]}`;
+
+    // Abuse-cost ceiling — LIST-then-PUT is non-atomic by the same accepted
+    // trade-off as chat (participant gate + idempotent message send bound it).
+    const existing = await this.listDmObjectIds(conversationId);
+    if (!existing.includes(uploadId) && existing.length >= MAX_DM_UPLOAD_OBJECTS) {
+      throw new StorageUploadRejectedError(
+        'surface-cap',
+        `dm upload cap reached (${MAX_DM_UPLOAD_OBJECTS} objects)`,
+      );
+    }
+
+    const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
+      'Content-Type': mime,
+    });
+    if (res.status !== 200) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
+    }
+    return { path: `/media/${key}`, bytes: buf.length, mime };
+  }
+
+  /** Stored-object upload ids for one conversation (the upload cap's counter). */
+  async listDmObjectIds(conversationId: string): Promise<string[]> {
+    if (!UUID_RE.test(conversationId)) return [];
+    const objects = await this.listDmObjects(`dm/${conversationId.toLowerCase()}/`);
+    return objects.map((o) => o.uploadId);
+  }
+
+  /**
+   * Checked listing (run-#279 contract) — the DM orphan reaper must use THIS,
+   * never the fail-open lister (an outage is not an empty bucket).
+   */
+  async listDmObjectsChecked(prefix: string): Promise<StorageListing> {
+    return this.listObjectsRaw(prefix, 'dm');
+  }
+
+  private async listDmObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    return (await this.listObjectsRaw(prefix, 'dm')).objects;
+  }
+
+  /** Fetch a managed DM image (participant-gated serve route backing; prefix-pinned). */
+  async getDmImage(
+    path: string,
+  ): Promise<{ body: Buffer; contentType: string; length: number } | null> {
+    if (!this.venuesConfigured) {
+      if (!this.warnedDmServe) {
+        this.warnedDmServe = true;
+        this.logger.warn(
+          'DM image reads degrade to 404: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+        );
+        Sentry.captureMessage('dm media serving degraded: storage env incomplete', {
+          level: 'warning',
+          tags: { scope: 'storage.degraded' },
+        });
+      }
+      return null;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'dm') return null;
+    try {
+      const res = await this.sigv4Request('GET', `/${resolved.bucket}/${resolved.key}`, null, {});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw new Error(`storage GET ${res.status}`);
+      const body = Buffer.from(await res.arrayBuffer());
+      return { body, contentType: res.headers.get('content-type') ?? 'application/octet-stream', length: body.length };
+    } catch (err) {
+      Sentry.captureException(err, { tags: { scope: 'storage.dmServe' } });
+      return null;
+    }
+  }
+
+  /** Best-effort delete of one DM image (prefix-pinned; orphan cleanup only). */
+  async deleteDmImage(path: string): Promise<void> {
+    if (!this.venuesConfigured) {
+      this.warnDmDeleteDegraded();
+      return;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'dm') return;
+    try {
+      await this.sigv4Request('DELETE', `/${resolved.bucket}/${resolved.key}`, null, {});
+    } catch {
+      // Orphan cleanup is best-effort.
+    }
+  }
+
+  /** Shared degraded-mode warn (once) for DM deletes. */
+  private warnDmDeleteDegraded(): void {
+    if (this.warnedDmDelete) return;
+    this.warnedDmDelete = true;
+    this.logger.warn(
+      'DM image deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+    );
+    Sentry.captureMessage('dm media deletion degraded: storage env incomplete', {
       level: 'warning',
       tags: { scope: 'storage.degraded' },
     });

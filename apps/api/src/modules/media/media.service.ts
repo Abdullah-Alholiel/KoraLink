@@ -16,6 +16,8 @@ import {
   MAX_DISPUTE_UPLOAD_OBJECTS,
   MAX_CHAT_BYTES,
   MAX_CHAT_UPLOAD_OBJECTS,
+  MAX_DM_BYTES,
+  MAX_DM_UPLOAD_OBJECTS,
 } from '../../common/storage/storage.service';
 
 import { withTimestamp } from '../../common/utils/timestamp';
@@ -51,6 +53,9 @@ export const ORPHAN_CANDIDATE_LIMIT = 2000;
 
 /** UUID shape for chat-prefix match ids (mirrors storage.service UUID_RE). */
 const CHAT_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** DM orphan-reaper candidate ids — same UUID-shape guard as the chat leg (P2-482, run #294). */
+const DM_PREFIX_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Media service (P1-38, run #170): venue photo upload + serve.
@@ -625,6 +630,112 @@ export class MediaService {
     return img ? { body: img.body, contentType: img.contentType } : null;
   }
 
+  // ── DM photos (P2-482, run #294) — upload + serve, mirroring the chat
+  //    leg's contracts. Participant gate mirrors isRosterMember: a private
+  //    DB query (this module deliberately does not import ConversationsService
+  //    — same no-cross-module-import decision documented on isRosterMember).
+
+  /** Membership proof for the DM surface: the caller is a conversation participant. */
+  private async isConversationParticipant(userId: string, conversationId: string): Promise<boolean> {
+    const [cp] = await this.db
+      .select({ id: schema.conversation_participants.id })
+      .from(schema.conversation_participants)
+      .where(
+        and(
+          eq(schema.conversation_participants.conversation_id, conversationId),
+          eq(schema.conversation_participants.user_id, userId),
+        ),
+      )
+      .limit(1);
+    return !!cp;
+  }
+
+  /**
+   * Store a DM image. Caller must be a conversation participant; keys are
+   * content-addressed and capped per conversation (MAX_DM_UPLOAD_OBJECTS).
+   * Error mapping mirrors uploadChatImage (P2-485 typed-rejection contract).
+   */
+  async uploadDmImage(
+    actorId: string,
+    conversationId: string,
+    file: { buffer: Buffer; size: number; mimetype?: string },
+  ): Promise<{ path: string; bytes: number }> {
+    if (!file || !file.buffer || !file.buffer.length) {
+      throw new BadRequestException('No file uploaded (multipart field "file").');
+    }
+    if (file.size > MAX_DM_BYTES) {
+      throw new BadRequestException('Photo exceeds the 3 MB limit.');
+    }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)) {
+      throw new BadRequestException('conversationId must be a valid conversation id.');
+    }
+    if (!(await this.isConversationParticipant(actorId, conversationId))) {
+      throw new ForbiddenException('Only conversation participants can send photos.');
+    }
+
+    let stored: { path: string; bytes: number; mime: string };
+    try {
+      stored = await this.storage.putDmImage(conversationId, file.buffer, file.mimetype);
+    } catch (err) {
+      if (err instanceof StorageNotConfiguredError) {
+        throw new ServiceUnavailableException('DM photo storage is not configured.');
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      if (err instanceof StorageUploadRejectedError) {
+        if (err.reason === 'bad-request-input') {
+          // P2-485 contract: client-input conditions are 400, never a 500.
+          throw new BadRequestException('Invalid upload request.');
+        }
+        if (err.reason === 'unsupported-type') {
+          throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+        }
+        if (err.reason === 'surface-cap') {
+          // Abuse-cost ceiling — stable code so the PWA renders authored copy.
+          throw new ConflictException({
+            message: `This conversation already holds the maximum of ${MAX_DM_UPLOAD_OBJECTS} photos.`,
+            code: 'DM_UPLOAD_CAP',
+          });
+        }
+        throw new BadRequestException('Photo exceeds the 3 MB limit.');
+      }
+      if (msg.includes('unsupported image type')) {
+        throw new BadRequestException('Only JPEG, PNG or WebP images are accepted.');
+      }
+      if (msg.includes('too large')) {
+        throw new BadRequestException('Photo exceeds the 3 MB limit.');
+      }
+      if (msg.includes('dm upload cap reached')) {
+        throw new ConflictException({
+          message: `This conversation already holds the maximum of ${MAX_DM_UPLOAD_OBJECTS} photos.`,
+          code: 'DM_UPLOAD_CAP',
+        });
+      }
+      Sentry.captureException(err, { tags: { scope: 'media.dmUpload' } });
+      throw new InternalServerErrorException('Image storage is unavailable — try again shortly.');
+    }
+    return { path: stored.path, bytes: stored.bytes };
+  }
+
+  /**
+   * Participant-scoped read — the caller must be a participant of the
+   * conversation the image belongs to. Returns null on ANY denial (foreign
+   * caller, unknown key) so the route renders a uniform 404 that never
+   * reveals whether the object exists (run-#244 precedent).
+   */
+  async serveDmImageForActor(
+    actorId: string,
+    key: string,
+  ): Promise<{ body: Buffer; contentType: string } | null> {
+    const s3key = key.startsWith('dm/') ? key : `dm/${key}`;
+    const path = `/media/${s3key}`;
+    if (!this.storage.isManagedDmPath(path)) return null;
+    // /media/dm/<uuid>/<sha256>.<ext> → split ['','media','dm',<uuid>,…] → [3].
+    const conversationId = path.split('/')[3];
+    if (!(await this.isConversationParticipant(actorId, conversationId))) return null;
+    const img = await this.storage.getDmImage(path);
+    return img ? { body: img.body, contentType: img.contentType } : null;
+  }
+
   /** Current avatar_url of a user, or null when missing/unset; null-null = no user. */
   private async getCurrentUserAvatar(userId: string): Promise<string | null | undefined> {
     const [row] = await this.db
@@ -935,6 +1046,50 @@ export class MediaService {
         listFailed.push(...res.listFailed);
         if (!res.listed) listOutages += 1;
       }
+
+      // LEG C (P2-482, run #294): dm/ prefixes whose owning CONVERSATION row
+      // is gone entirely (hard-delete / PDPL purge — personal_messages and
+      // conversation_participants cascade). Same candidate shape as LEG B:
+      // DISTINCT UUID-shaped prefix ids from a CHECKED bucket listing
+      // (outage → leg skipped + counted), a live-row IN query decides
+      // ownerless prefixes, foreign/tempered keys are skipped forever.
+      // DM photos deliberately keep their own dm/ prefix space — LEG B
+      // matches chat/<matchId>/ against the MATCHES table, so a dm photo
+      // stored under chat/ would be reaped while its conversation lives.
+      const dmListing = await this.storage.listDmObjectsChecked('dm/');
+      if (!dmListing.listed) {
+        listOutages += 1;
+        this.logger.warn(
+          `orphan chat reaper: dm bucket-wide candidate list failed — LEG C skipped this tick`,
+        );
+      }
+      const dmCandidates = dmListing.listed
+        ? Array.from(
+            new Set(
+              dmListing.objects
+                .map((o) => {
+                  const id = o.key.split('/')[1] ?? '';
+                  return DM_PREFIX_ID_RE.test(id) ? id.toLowerCase() : null;
+                })
+                .filter((id): id is string => id !== null),
+            ),
+          )
+        : [];
+      const existingConvRows =
+        dmCandidates.length > 0
+          ? await this.db
+              .select({ id: schema.conversations.id })
+              .from(schema.conversations)
+              .where(inArray(schema.conversations.id, dmCandidates))
+          : [];
+      const existingConvs = new Set(existingConvRows.map((r) => r.id.toLowerCase()));
+      for (const id of dmCandidates) {
+        if (existingConvs.has(id)) continue;
+        const res = await this.reapDmPrefix(`dm/${id}/`, objectCutoff);
+        deleted += res.deleted;
+        listFailed.push(...res.listFailed);
+        if (!res.listed) listOutages += 1;
+      }
     } catch (err) {
       this.logger.error(`orphan chat-attachment sweep failed: ${(err as Error).message}`);
       Sentry.captureException(err, { tags: { scope: 'media.chatOrphanReaper' } });
@@ -1000,6 +1155,43 @@ export class MediaService {
         listFailed.push(obj.key);
         this.logger.warn(
           `orphan chat reaper delete failed: ${obj.key}: ${(err as Error).message}`,
+        );
+      }
+    }
+    return { deleted, listFailed, listed: true };
+  }
+
+  /**
+   * LEG C delete helper (P2-482, run #294) — same contract as reapChatPrefix
+   * but prefix-pinned to the dm/ surface (deleteDmImage resolves ONLY
+   * /media/dm keys, so this can never delete a chat/venue/avatar object).
+   */
+  private async reapDmPrefix(
+    prefix: string,
+    objectCutoff: Date,
+  ): Promise<{ deleted: number; listFailed: string[]; listed: boolean }> {
+    let deleted = 0;
+    const listFailed: string[] = [];
+    let objects: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
+    try {
+      const listing = await this.storage.listDmObjectsChecked(prefix);
+      if (!listing.listed) {
+        return { deleted, listFailed, listed: false };
+      }
+      objects = listing.objects;
+    } catch (err) {
+      this.logger.warn(`orphan dm reaper list failed: ${prefix}: ${(err as Error).message}`);
+      return { deleted, listFailed, listed: false };
+    }
+    for (const obj of objects) {
+      if (obj.lastModified === null || obj.lastModified >= objectCutoff) continue;
+      try {
+        await this.storage.deleteDmImage(`/media/${obj.key}`);
+        deleted += 1;
+      } catch (err) {
+        listFailed.push(obj.key);
+        this.logger.warn(
+          `orphan dm reaper delete failed: ${obj.key}: ${(err as Error).message}`,
         );
       }
     }

@@ -477,6 +477,13 @@
       "when": 1796838001000,
       "tag": "0066_chat_message_attachment",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798162956688,
+      "tag": "0067_dm_message_attachment",
+      "breakpoints": true
     }
   ]
 }

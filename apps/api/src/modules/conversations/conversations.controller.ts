@@ -85,6 +85,12 @@ export class ConversationsController {
     @Param('id', ParseUuidShapePipe) id: string,
     @Body() dto: SendMessageDto,
   ) {
-    return this.conversationsService.sendMessage(user.sub, id, dto.content, dto.clientMessageId);
+    return this.conversationsService.sendMessage(
+      user.sub,
+      id,
+      dto.content ?? '',
+      dto.clientMessageId,
+      dto.attachmentPath,
+    );
   }
 }

@@ -46,6 +46,15 @@ const MANAGED_DISPUTE_IMAGE_RE = /^\/media\/disputes\/[A-Za-z0-9/._-]+$/;
 const MANAGED_CHAT_IMAGE_RE = /^\/media\/chat\/[A-Za-z0-9/._-]+$/;
 
 /**
+ * P2-482 (run #294): managed DM photo
+ * (`/media/dm/<conversationId>/<sha256>.<ext>`). The serve route is
+ * AUTH-GATED and participant-scoped; the JWT cookie is host-wide, so a plain
+ * <img src> renders exactly like the chat/dispute kinds. A foreign path
+ * returns null and the caller renders its fallback state.
+ */
+const MANAGED_DM_IMAGE_RE = /^\/media\/dm\/[A-Za-z0-9/._-]+$/;
+
+/**
  * FULL API base URL with the `/api/v1` suffix KEPT (t_a473d50a): the media
  * serve routes live UNDER the API prefix, so a managed path must be appended
  * to `NEXT_PUBLIC_API_URL` verbatim (trailing slash normalized). Resolved per
@@ -88,6 +97,11 @@ export function disputeUrl(path: string | undefined | null): string | null {
 /** Full URL for one managed match-chat photo path, or null when foreign. */
 export function chatUrl(path: string | undefined | null): string | null {
   return managedUrl(path, MANAGED_CHAT_IMAGE_RE);
+}
+
+/** Full URL for one managed DM photo path, or null when foreign (P2-482, run #294). */
+export function dmUrl(path: string | undefined | null): string | null {
+  return managedUrl(path, MANAGED_DM_IMAGE_RE);
 }
 
 /** First renderable photo URL for a venue images array (null = fallback). */

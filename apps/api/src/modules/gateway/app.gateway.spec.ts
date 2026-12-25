@@ -867,7 +867,7 @@ describe('AppGateway WS input hardening (run #78)', () => {
           makeClient() as never,
         ),
       ).resolves.toBeUndefined();
-      expect(sendMessage).toHaveBeenCalledWith('u1', CONV_ID, 'hi', MATCH_ID);
+      expect(sendMessage).toHaveBeenCalledWith('u1', CONV_ID, 'hi', MATCH_ID, undefined);
     });
   });
 
