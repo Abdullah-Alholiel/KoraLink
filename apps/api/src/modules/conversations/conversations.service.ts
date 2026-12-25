@@ -512,9 +512,40 @@ export class ConversationsService {
 
       await this.assertParticipant(userId, conversationId);
 
-      // One guarded UPDATE claims the row: id + conversation + sender +
-      // still-live. An already-deleted row updates 0 rows → the same 404 an
-      // unknown id gets (isNull, NEVER eq(col, null) — run #1 class).
+      // Pre-read classifies + captures the photo path: UPDATE … RETURNING
+      // yields the POST-update row, so reading attachment_path from the
+      // claim would always hand back NULL (PR-Agent r1 on PR #422 — caught
+      // live because the unit stub returned a pre-update shape). One
+      // indexed point read; deletedPath comes from HERE, never the claim.
+      const [row] = await tx
+        .select({
+          id: personal_messages.id,
+          sender_id: personal_messages.sender_id,
+          deleted_at: personal_messages.deleted_at,
+          attachment_path: personal_messages.attachment_path,
+        })
+        .from(personal_messages)
+        .where(
+          and(
+            eq(personal_messages.id, messageId),
+            eq(personal_messages.conversation_id, conversationId),
+          ),
+        )
+        .limit(1);
+      // Uniform 404: unknown id AND already-deleted read identically (no
+      // existence leak). isNull — NEVER eq(col, null) (run #1 class).
+      if (!row || row.deleted_at != null) {
+        throw new NotFoundException('Message not found.');
+      }
+      if (row.sender_id !== userId) {
+        throw new ForbiddenException('Only the sender can delete this message.');
+      }
+      deletedPath = row.attachment_path;
+
+      // The claim UPDATE keeps its full guard (id + conv + sender +
+      // still-live): a concurrent delete of the same message wins the race
+      // and empties our claim — truthful 404 for the loser, never a double
+      // tombstone stamp.
       const claimed = await tx
         .update(personal_messages)
         .set({ deleted_at: new Date(), deleted_by: userId, content: '', attachment_path: null })
@@ -529,7 +560,6 @@ export class ConversationsService {
         .returning({
           id: personal_messages.id,
           conversation_id: personal_messages.conversation_id,
-          attachment_path: personal_messages.attachment_path,
           created_at: personal_messages.created_at,
           client_message_id: personal_messages.client_message_id,
           deleted_at: personal_messages.deleted_at,
@@ -537,33 +567,9 @@ export class ConversationsService {
         });
 
       if (claimed.length === 0) {
-        // Distinguish the two 404 causes without leaking which: the row
-        // EXISTS but isn't ours → 403; otherwise → 404. (Read outside the
-        // claim's WHERE so an already-deleted row reports the truthful 404.)
-        const [existing] = await tx
-          .select({
-            id: personal_messages.id,
-            sender_id: personal_messages.sender_id,
-            deleted_at: personal_messages.deleted_at,
-          })
-          .from(personal_messages)
-          .where(
-            and(
-              eq(personal_messages.id, messageId),
-              eq(personal_messages.conversation_id, conversationId),
-            ),
-          )
-          .limit(1);
-        if (!existing || existing.deleted_at != null) {
-          throw new NotFoundException('Message not found.');
-        }
-        if (existing.sender_id !== userId) {
-          throw new ForbiddenException('Only the sender can delete this message.');
-        }
         throw new NotFoundException('Message not found.');
       }
 
-      deletedPath = claimed[0].attachment_path;
       return claimed[0];
     });
 

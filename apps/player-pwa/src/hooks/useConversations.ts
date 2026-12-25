@@ -632,8 +632,7 @@ export function useConversationMessages(conversationId: string | null) {
   const deleteMessage = useMutation<
     { conversationId: string; messageId: string; deletedAt: string },
     Error,
-    { conversationId: string; messageId: string },
-    { conversationId: string; messageId: string; prev: PersonalMessage | null }
+    { conversationId: string; messageId: string }
   >({
     mutationFn: async ({ conversationId, messageId }) =>
       fetcher<{ conversation_id: string; id: string; deleted_at: string }>(
@@ -644,18 +643,9 @@ export function useConversationMessages(conversationId: string | null) {
         messageId: r.id,
         deletedAt: r.deleted_at,
       })),
+    // PR-Agent r2 ghost-content trap (see onError): the snapshot is no
+    // longer needed — errors recover by refetch, never by restore.
     onMutate: ({ conversationId, messageId }) => {
-      // Snapshot the row for an error revert; tombstone local + history now.
-      const local = localMessages.find((m) => m.id === messageId) ?? null;
-      const history = queryClient.getQueryData<PersonalMessage[]>([
-        'conversation',
-        conversationId,
-        'messages',
-      ]);
-      const prevRow =
-        local ??
-        history?.find((m) => m.id === messageId) ??
-        null;
       const tombstone = (m: PersonalMessage) =>
         m.id === messageId
           ? { ...m, deletedAt: new Date().toISOString(), content: '', attachmentPath: null }
@@ -665,7 +655,6 @@ export function useConversationMessages(conversationId: string | null) {
         ['conversation', conversationId, 'messages'],
         (current) => current?.map(tombstone),
       );
-      return { conversationId, messageId, prev: prevRow };
     },
     onSuccess: (_data, { conversationId }) => {
       trackEvent('dm_message_deleted', { conversationId });
@@ -673,20 +662,20 @@ export function useConversationMessages(conversationId: string | null) {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
       queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
     },
-    onError: (err, { conversationId }, ctx) => {
+    onError: (err, { conversationId }) => {
       captureError(err, { scope: 'dmDelete', conversationId });
-      // Revert the optimistic tombstone (online flake etc.) — the row comes
-      // back with its real content; the sheet shows the authored failure.
-      if (ctx?.prev) {
-        const prev: PersonalMessage = ctx.prev;
-        const restore = (m: PersonalMessage): PersonalMessage =>
-          m.id === ctx.messageId ? prev : m;
-        setLocalMessages((current) => current.map(restore));
-        queryClient.setQueryData<PersonalMessage[]>(
-          ['conversation', conversationId, 'messages'],
-          (history) => history?.map(restore),
-        );
-      }
+      // PR-Agent r2 (PR #422) ghost-content trap: NEVER restore the
+      // snapshot — if the server actually committed the delete but the
+      // response failed client-side (timeout/dropped connection), a restore
+      // would resurrect blanked content (a ghost, or worse real text if the
+      // dm-deleted echo was already applied and we overwrite it). The
+      // tombstone state is the SAFE direction: re-refetch history; the
+      // authoritative state lands either way.
+      void queryClient.invalidateQueries({
+        queryKey: ['conversation', conversationId, 'messages'],
+      });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
     },
   });
 

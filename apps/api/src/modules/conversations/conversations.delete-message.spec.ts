@@ -16,21 +16,42 @@ describe('ConversationsService.deleteMessage — sender-only tombstone (P2-514, 
 
   function makeService(opts: {
     conversationExists?: boolean;
-    claimed?: Array<Record<string, unknown>>;
     existingRow?: Record<string, unknown> | undefined;
+    claimUpdates?: boolean;
     storageError?: boolean;
   }) {
-    const { conversationExists = true, claimed = [], existingRow, storageError = false } = opts;
+    const {
+      conversationExists = true,
+      existingRow,
+      claimUpdates = true,
+      storageError = false,
+    } = opts;
 
-    const updateReturn = jest.fn(async () => claimed);
+    // The claim UPDATE: returns 1 row when the guarded claim wins (the
+    // normal case), 0 rows when a concurrent delete emptied it. NOTE: the
+    // service NEVER reads attachment_path from the claim — UPDATE…RETURNING
+    // yields the POST-update row where it is already NULL (PR-Agent r1 on
+    // PR #422); the stub's returning payload intentionally carries no path.
+    const updateReturn = jest.fn(async () =>
+      claimUpdates
+        ? [{
+            id: 'm1',
+            conversation_id: 'c1',
+            created_at: new Date('2026-12-25T15:00:00Z'),
+            client_message_id: 'cid-1',
+            deleted_at: NOW,
+            deleted_by: 'u1',
+          }]
+        : [],
+    );
     const updateSet = jest.fn(() => ({
       where: () => ({ returning: updateReturn }),
     }));
     const updateFn = jest.fn(() => ({ set: updateSet }));
 
     // Dispatch on the FROM table identity (imported schema objects) — the
-    // conversation lookup, participant proof and diagnostics SELECT all use
-    // single-ish projections; the table is the reliable discriminator.
+    // conversation lookup, participant proof, pre-read and sender-view use
+    // different tables; the table is the reliable discriminator.
     const convLookup = jest.fn(() => ({
       where: () => ({
         limit: () => ({
@@ -44,7 +65,7 @@ describe('ConversationsService.deleteMessage — sender-only tombstone (P2-514, 
         limit: () => Promise.resolve([{ id: 'cp1' }]),
       }),
     }));
-    const diagnosticsLookup = jest.fn(() => ({
+    const preReadLookup = jest.fn(() => ({
       where: () => ({
         limit: () => Promise.resolve(existingRow ? [existingRow] : []),
       }),
@@ -62,7 +83,7 @@ describe('ConversationsService.deleteMessage — sender-only tombstone (P2-514, 
             ? participantLookup()
             : table === users
               ? usersLookup()
-              : diagnosticsLookup(),
+              : preReadLookup(),
     }));
 
     const chain: any = {
@@ -93,17 +114,15 @@ describe('ConversationsService.deleteMessage — sender-only tombstone (P2-514, 
     return { service, updateFn, updateSet, updateReturn, selectFrom, deleteDmImage, realtime, convLookup };
   }
 
-  it('happy path: claims the row (sender+live guard), blanks content/photo, returns the tombstone with sender view', async () => {
-    const claimed = [{
-      id: 'm1',
-      conversation_id: 'c1',
-      attachment_path: '/media/dm/c1/abc.png',
-      created_at: new Date('2026-12-25T15:00:00Z'),
-      client_message_id: 'cid-1',
-      deleted_at: NOW,
-      deleted_by: 'u1',
-    }];
-    const { service, updateSet, deleteDmImage, realtime, updateFn } = makeService({ claimed });
+  it('happy path: pre-read captures the photo path, claims the row, blanks content/photo, returns the tombstone', async () => {
+    const { service, updateSet, deleteDmImage, realtime, updateFn } = makeService({
+      existingRow: {
+        id: 'm1',
+        sender_id: 'u1',
+        deleted_at: null,
+        attachment_path: '/media/dm/c1/abc.png',
+      },
+    });
 
     const res = await service.deleteMessage('u1', 'c1', 'm1');
 
@@ -121,11 +140,10 @@ describe('ConversationsService.deleteMessage — sender-only tombstone (P2-514, 
       conversation_id: 'c1',
       content: '',
       attachment_path: null,
-      deleted_at: NOW,
-      deleted_by: 'u1',
       sender: { id: 'sender-view' },
     });
-    // Photo object freed best-effort.
+    // Photo object freed best-effort — the path came from the PRE-READ
+    // (UPDATE…RETURNING yields the post-update NULL; PR-Agent r1 PR #422).
     expect(deleteDmImage).toHaveBeenCalledWith('/media/dm/c1/abc.png');
     // Room broadcast carried ids only.
     expect(realtime.emitToConversationRoom).toHaveBeenCalledWith('c1', 'dm-deleted', {
@@ -138,11 +156,9 @@ describe('ConversationsService.deleteMessage — sender-only tombstone (P2-514, 
 
   it('text-only delete: no storage call, broadcast still fires', async () => {
     const { service, deleteDmImage, realtime } = makeService({
-      claimed: [{
-        id: 'm2', conversation_id: 'c1', attachment_path: null,
-        created_at: new Date(), client_message_id: null,
-        deleted_at: NOW, deleted_by: 'u1',
-      }],
+      existingRow: {
+        id: 'm2', sender_id: 'u1', deleted_at: null, attachment_path: null,
+      },
     });
     await service.deleteMessage('u1', 'c1', 'm2');
     expect(deleteDmImage).not.toHaveBeenCalled();
@@ -155,34 +171,41 @@ describe('ConversationsService.deleteMessage — sender-only tombstone (P2-514, 
     expect(updateFn).not.toHaveBeenCalled();
   });
 
-  it('claim miss + row exists + other sender → 403 (never leaks the tombstone distinction)', async () => {
-    const { service } = makeService({
-      claimed: [],
-      existingRow: { id: 'm1', sender_id: 'someone-else', deleted_at: null },
+  it('row exists + other sender → 403 before any UPDATE (never leaks the tombstone distinction)', async () => {
+    const { service, updateFn } = makeService({
+      existingRow: { id: 'm1', sender_id: 'someone-else', deleted_at: null, attachment_path: null },
     });
     await expect(service.deleteMessage('u1', 'c1', 'm1')).rejects.toThrow(ForbiddenException);
+    expect(updateFn).not.toHaveBeenCalled();
   });
 
-  it('claim miss + row exists + already deleted → 404 (double-delete is a no-leak 404)', async () => {
+  it('pre-read sees deleted_at → 404 before any UPDATE (double-delete is a no-leak 404)', async () => {
+    const { service, updateFn } = makeService({
+      existingRow: { id: 'm1', sender_id: 'u1', deleted_at: NOW, attachment_path: null },
+    });
+    await expect(service.deleteMessage('u1', 'c1', 'm1')).rejects.toThrow(NotFoundException);
+    expect(updateFn).not.toHaveBeenCalled();
+  });
+
+  it('row gone → 404', async () => {
+    const { service } = makeService({ existingRow: undefined });
+    await expect(service.deleteMessage('u1', 'c1', 'm-nope')).rejects.toThrow(NotFoundException);
+  });
+
+  it('concurrent delete emptied the claim → truthful 404 (no double tombstone)', async () => {
     const { service } = makeService({
-      claimed: [],
-      existingRow: { id: 'm1', sender_id: 'u1', deleted_at: NOW },
+      existingRow: { id: 'm1', sender_id: 'u1', deleted_at: null, attachment_path: null },
+      claimUpdates: false,
     });
     await expect(service.deleteMessage('u1', 'c1', 'm1')).rejects.toThrow(NotFoundException);
   });
 
-  it('claim miss + row gone → 404', async () => {
-    const { service } = makeService({ claimed: [], existingRow: undefined });
-    await expect(service.deleteMessage('u1', 'c1', 'm-nope')).rejects.toThrow(NotFoundException);
-  });
-
   it('photo delete: storage failure never fails the request (tombstone is the source of truth)', async () => {
     const { service, deleteDmImage } = makeService({
-      claimed: [{
-        id: 'm3', conversation_id: 'c1', attachment_path: '/media/dm/c1/x.png',
-        created_at: new Date(), client_message_id: null,
-        deleted_at: NOW, deleted_by: 'u1',
-      }],
+      existingRow: {
+        id: 'm3', sender_id: 'u1', deleted_at: null,
+        attachment_path: '/media/dm/c1/x.png',
+      },
       storageError: true,
     });
     const res = await service.deleteMessage('u1', 'c1', 'm3');

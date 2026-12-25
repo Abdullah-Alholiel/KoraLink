@@ -958,10 +958,6 @@ export const personal_messages = pgTable(
     uniqueIndex('personal_messages_client_msg_uidx')
       .on(t.sender_id, t.conversation_id, t.client_message_id)
       .where(sql`client_message_id IS NOT NULL`),
-    // P2-514 (run #295): tombstone filter index — mirrors the migration.
-    index('personal_messages_deleted_idx')
-      .on(t.conversation_id, t.deleted_at)
-      .where(sql`deleted_at IS NOT NULL`),
   ],
 );
 
