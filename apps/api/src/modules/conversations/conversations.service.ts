@@ -8,6 +8,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { eq, and, sql } from 'drizzle-orm';
+import { DM_PATH_RE } from '../../common/storage/storage.service';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import {
@@ -50,6 +51,8 @@ export interface PersonalMessage {
   conversation_id: string;
   sender: ConversationParticipantView;
   content: string;
+  /** P2-482 (run #294): managed /media/dm/… path; null = text-only message. */
+  attachment_path: string | null;
   created_at: Date;
   client_message_id?: string | null;
 }
@@ -227,6 +230,7 @@ export class ConversationsService {
         pm.id,
         pm.conversation_id,
         pm.content,
+        pm.attachment_path,
         pm.created_at,
         u.id AS sender_id,
         u.full_name AS sender_name,
@@ -269,10 +273,30 @@ export class ConversationsService {
     conversationId: string,
     content: string,
     clientMessageId?: string,
+    attachmentPath?: string,
   ): Promise<PersonalMessage> {
     const trimmed = content?.trim();
-    if (!trimmed) {
+    // P2-482 (run #294): a photo-only message (no text) is valid — empty
+    // content only rejects when there is no attachment either. The WS path
+    // shares this guard (REST/WS one-predicate rule).
+    if (!trimmed && !attachmentPath) {
       throw new BadRequestException('Message cannot be empty.');
+    }
+    // Defense-in-depth beside the DTO pin: a foreign/other-surface path can
+    // never reach the INSERT even if a future caller skips validation.
+    if (attachmentPath && !DM_PATH_RE.test(attachmentPath)) {
+      throw new BadRequestException('attachmentPath must be a managed /media/dm/ path.');
+    }
+    // PR-Agent r1 (run #275) parity: the path must name THIS conversation. A
+    // participant of two conversations could otherwise attach conversation B's
+    // photo to a conversation A message; conversation A participants not in
+    // conversation B would then see a uniform 404 forever, and any future
+    // purge of conversation B's objects would break conversation A history.
+    if (
+      attachmentPath &&
+      attachmentPath.split('/')[3].toLowerCase() !== conversationId.toLowerCase()
+    ) {
+      throw new BadRequestException('attachmentPath does not belong to this conversation.');
     }
     const clientMessageIdValue = clientMessageId?.trim() || null;
 
@@ -360,7 +384,11 @@ export class ConversationsService {
         .values({
           conversation_id: conversationId,
           sender_id: userId,
+          // P2-482 (run #294): photo attachment. `content` is NOT NULL in the
+          // schema, so a photo-only message persists the empty string — the
+          // API shape distinguishes photo-only via attachment_path ≠ null.
           content: trimmed,
+          attachment_path: attachmentPath ?? null,
           client_message_id: clientMessageIdValue,
         })
         .onConflictDoNothing()
@@ -544,6 +572,7 @@ export class ConversationsService {
         avatar_url: r.sender_avatar,
       },
       content: r.content,
+      attachment_path: r.attachment_path ?? null,
       created_at: r.created_at,
     };
   }
@@ -566,6 +595,7 @@ interface RawMessageRow {
   id: string;
   conversation_id: string;
   content: string;
+  attachment_path?: string | null;
   created_at: Date;
   sender_id: string;
   sender_name: string | null;
