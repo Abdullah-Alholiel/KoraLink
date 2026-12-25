@@ -413,13 +413,16 @@ export function useConversationMessages(conversationId: string | null) {
     // row hasn't reconciled yet). Content is gone server-side; nothing to
     // refetch.
     const onDmDeleted = (
-      payload: { conversationId?: string; messageId?: string; clientMessageId?: string | null },
+      payload: { conversationId?: string; messageId?: string; deletedAt?: string; clientMessageId?: string | null },
     ) => {
       if (payload?.conversationId !== conversationId || !payload.messageId) return;
+      // PR-Agent r6 (PR #422): stamp with the SERVER's deletedAt from the
+      // payload — a client-clock value would drift from server truth.
+      const stamp = payload.deletedAt ?? new Date().toISOString();
       const tombstone = (m: PersonalMessage) =>
         m.id === payload.messageId ||
         (payload.clientMessageId && m.clientMessageId === payload.clientMessageId)
-          ? { ...m, deletedAt: new Date().toISOString(), content: '', attachmentPath: null }
+          ? { ...m, deletedAt: stamp, content: '', attachmentPath: null }
           : m;
       setLocalMessages((prev) => prev.map(tombstone));
       queryClient.setQueryData<PersonalMessage[]>(

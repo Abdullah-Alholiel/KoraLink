@@ -557,10 +557,21 @@ export default function ConversationPage({
                     ) : (
                     <div
                       data-testid="dm-bubble"
-                      onPointerDown={mine && !m.status ? () => startDeletePress(m) : undefined}
+                      onPointerDown={
+                        mine && !m.status
+                          ? (e) => {
+                              // PR-Agent r6 (PR #422): primary button only —
+                              // a desktop right-click hold must not arm the
+                              // delete timer alongside the context menu.
+                              if (e.button !== 0) return;
+                              startDeletePress(m);
+                            }
+                          : undefined
+                      }
                       onPointerUp={mine && !m.status ? clearPressTimer : undefined}
                       onPointerLeave={mine && !m.status ? clearPressTimer : undefined}
                       onPointerCancel={mine && !m.status ? clearPressTimer : undefined}
+                      onContextMenu={mine && !m.status ? clearPressTimer : undefined}
                       className={`max-w-[75%] px-3.5 py-2.5 rounded-2xl ${
                         mine
                           ? 'bg-brand-green text-white rounded-br-md'
