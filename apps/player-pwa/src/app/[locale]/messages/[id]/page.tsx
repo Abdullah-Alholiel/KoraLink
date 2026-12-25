@@ -211,7 +211,9 @@ export default function ConversationPage({
       const code = err instanceof FetchError ? err.code : undefined;
       const msg = err instanceof Error ? err.message : '';
       if (code === 'DM_UPLOAD_CAP') {
-        setPhotoNotice(t('chatSheet.photoCapReached'));
+        // DM-specific copy: the DM ceiling is 100 (MAX_DM_UPLOAD_OBJECTS) —
+        // the shared chat key hardcodes the match-chat cap (20). PR-Agent r1.
+        setPhotoNotice(t('chatSheet.dmPhotoCapReached'));
       } else if (msg.includes('3 MB')) {
         setPhotoNotice(t('chatSheet.photoTooLarge'));
       } else if (msg.includes('JPEG, PNG or WebP')) {

@@ -295,7 +295,7 @@ describe('ConversationPage — DM photos (P2-482, run #294)', () => {
 
     fireEvent.change(input, { target: { files: [file] } });
     await waitFor(() => {
-      expect(screen.getByText(/photo limit \(20\)/)).toBeInTheDocument();
+      expect(screen.getByText(/photo limit \(100\)/)).toBeInTheDocument();
     });
   });
 });

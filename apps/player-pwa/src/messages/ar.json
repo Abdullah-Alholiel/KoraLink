@@ -1151,6 +1151,7 @@
     "photoAlt": "صورة مشارَكة",
     "photoAttachLabel": "إرفاق صورة",
     "photoUnavailable": "الصورة غير متوفرة",
+    "dmPhotoCapReached": "وصلت صور هذه المحادثة إلى الحد الأقصى (١٠٠). يجب حذف صور قديمة قبل إضافة صور جديدة.",
     "lightboxAria": "عارض الصور بملء الشاشة",
     "lightboxLoading": "جاري تحميل الصورة…",
     "lightboxUnavailableTitle": "هذي الصورة ما عادت متوفرة",
