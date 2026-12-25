@@ -96,12 +96,11 @@ export default function ConversationPage({
   // Authored, localized upload-failure copy — separate from the send path so
   // a failed upload never locks the composer (MatchChat precedent).
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
-  // Immediate local preview for photo sends: blob: URL keyed by the optimistic
-  // clientMessageId. Revoked when the authoritative row reconciles (the
-  // unmount cleanup covers the still-local remainder — MatchChat precedent).
-  const [localPreview, setLocalPreview] = useState<{ url: string; clientMessageId: string } | null>(
-    null,
-  );
+  // Immediate local preview for photo sends: blob: URLs keyed by the optimistic
+  // clientMessageId (a MAP, not a slot — PR-Agent r2: a second photo picked
+  // before the first reconciles must not strip the first bubble's preview).
+  // Revoked per-entry on reconcile; the unmount cleanup revokes the remainder.
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
   // P2-483 parity: full-screen viewer state (loading → loaded | unavailable).
   const [lightboxId, setLightboxId] = useState<string | null>(null);
   const [lightboxLoad, setLightboxLoad] = useState<{ url: string; status: 'loaded' | 'error' } | null>(
@@ -202,7 +201,8 @@ export default function ConversationPage({
         attachmentPath: path,
       });
       setDraft('');
-      setLocalPreview({ url: blobUrl, clientMessageId });
+      const previewUrl: string = blobUrl;
+      setLocalPreviews((prev) => ({ ...prev, [clientMessageId]: previewUrl }));
       blobUrl = null; // ownership transferred to state
     } catch (err) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -226,25 +226,31 @@ export default function ConversationPage({
     }
   };
 
-  // Revoke the preview's blob URL once the authoritative row (with the
-  // managed path) reconciles into the view.
+  // Revoke each preview's blob URL once its authoritative row (with the
+  // managed path) reconciles into the merged view.
   useEffect(() => {
-    if (!localPreview) return;
-    const authoritative = messages.find(
-      (m) => m.clientMessageId === localPreview.clientMessageId && !m.id.startsWith('local-'),
+    const reconciled = Object.keys(localPreviews).filter(
+      (cid) =>
+        messages.some(
+          (m) => m.clientMessageId === cid && !m.id.startsWith('local-') && !m.id.startsWith('queued-'),
+        ),
     );
-    if (authoritative) {
-      URL.revokeObjectURL(localPreview.url);
-      setLocalPreview(null);
+    if (reconciled.length === 0) return;
+    const next = { ...localPreviews };
+    for (const cid of reconciled) {
+      URL.revokeObjectURL(next[cid]);
+      delete next[cid];
     }
-  }, [messages, localPreview]);
+    setLocalPreviews(next);
+  }, [messages, localPreviews]);
 
-  // Unmount cleanup — revoke any still-local blob (MatchChat precedent).
+  // Unmount cleanup — revoke any still-local blobs (MatchChat precedent).
   useEffect(() => {
+    const previews = localPreviews;
     return () => {
-      if (localPreview) URL.revokeObjectURL(localPreview.url);
+      for (const url of Object.values(previews)) URL.revokeObjectURL(url);
     };
-  }, [localPreview]);
+  }, [localPreviews]);
 
   const handleRetry = (m: { clientMessageId?: string | null; content: string; attachmentPath?: string | null }) => {
     if (m.clientMessageId) {
@@ -258,8 +264,8 @@ export default function ConversationPage({
   const lightboxMsg = lightboxId !== null ? messages.find((m) => m.id === lightboxId) ?? null : null;
   const lightboxUrl = lightboxMsg
     ? lightboxMsg.id.startsWith('local-') || lightboxMsg.id.startsWith('queued-')
-      ? localPreview && localPreview.clientMessageId === lightboxMsg.clientMessageId
-        ? localPreview.url
+      ? lightboxMsg.clientMessageId
+        ? localPreviews[lightboxMsg.clientMessageId] ?? null
         : null
       : dmUrl(lightboxMsg.attachmentPath)
     : null;
@@ -438,8 +444,8 @@ export default function ConversationPage({
                       {(() => {
                         const isLocal = m.id.startsWith('local-') || m.id.startsWith('queued-');
                         const previewUrl =
-                          isLocal && localPreview && localPreview.clientMessageId === m.clientMessageId
-                            ? localPreview.url
+                          isLocal && m.clientMessageId
+                            ? localPreviews[m.clientMessageId] ?? null
                             : null;
                         const managedUrl = !isLocal ? dmUrl(m.attachmentPath) : null;
                         const photoUrl = previewUrl ?? managedUrl;
