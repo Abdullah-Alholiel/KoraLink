@@ -226,6 +226,9 @@ export default function ConversationPage({
       blobUrl = null; // ownership transferred to state
     } catch (err) {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
+      // PR-Agent r4 (lost input): the caption was cleared before the await —
+      // restore it on failure unless the user typed something new meanwhile.
+      setDraft((prev) => (prev ? prev : caption));
       // Code-ONLY for the cap branch (P2-488 rule) — a bare status fallback
       // would misrender cap copy for any future non-cap 409.
       const code = err instanceof FetchError ? err.code : undefined;
@@ -290,10 +293,10 @@ export default function ConversationPage({
   // foreign path renders the unavailable card (5-UX-state contract).
   const lightboxMsg = lightboxId !== null ? messages.find((m) => m.id === lightboxId) ?? null : null;
   const lightboxUrl = lightboxMsg
-    ? lightboxMsg.id.startsWith('local-') || lightboxMsg.id.startsWith('queued-')
-      ? lightboxMsg.clientMessageId
-        ? localPreviews[lightboxMsg.clientMessageId] ?? null
-        : null
+    ? (lightboxMsg.id.startsWith('local-') || lightboxMsg.id.startsWith('queued-')) &&
+      lightboxMsg.clientMessageId &&
+      localPreviews[lightboxMsg.clientMessageId]
+      ? localPreviews[lightboxMsg.clientMessageId!]
       : dmUrl(lightboxMsg.attachmentPath)
     : null;
   const lightboxStatus: 'loading' | 'loaded' | 'unavailable' =
@@ -470,11 +473,17 @@ export default function ConversationPage({
                           (graceful, never a broken <img>). Tap opens the viewer. */}
                       {(() => {
                         const isLocal = m.id.startsWith('local-') || m.id.startsWith('queued-');
+                        // PR-Agent r4: a QUEUED message's photo was already
+                        // uploaded (upload-then-reference) — its managed path
+                        // is servable NOW, so resolve it for local ids too
+                        // (backfilled queue entries after a reload otherwise
+                        // render a false "unavailable" chip).
                         const previewUrl =
                           isLocal && m.clientMessageId
                             ? localPreviews[m.clientMessageId] ?? null
                             : null;
-                        const managedUrl = !isLocal ? dmUrl(m.attachmentPath) : null;
+                        const managedUrl =
+                          previewUrl === null && m.attachmentPath ? dmUrl(m.attachmentPath) : null;
                         const photoUrl = previewUrl ?? managedUrl;
                         if (m.attachmentPath == null && !previewUrl) return null;
                         if (!photoUrl) {
