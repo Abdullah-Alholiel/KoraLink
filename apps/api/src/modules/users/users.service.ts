@@ -560,6 +560,7 @@ export class UsersService {
             FROM personal_messages pm2
             WHERE pm2.conversation_id = c.id
               AND pm2.sender_id != ${userId}::text
+              AND pm2.deleted_at IS NULL
               AND pm2.created_at > COALESCE(cp.last_read_at, 'epoch'::timestamptz)
           ) AS unread_count,
           COALESCE(last_pm.created_at, c.updated_at) AS last_activity
@@ -572,6 +573,7 @@ export class UsersService {
           SELECT pm.content, pm.created_at, pm.sender_id
           FROM personal_messages pm
           WHERE pm.conversation_id = c.id
+            AND pm.deleted_at IS NULL
           ORDER BY pm.created_at DESC
           LIMIT 1
         ) last_pm ON true
