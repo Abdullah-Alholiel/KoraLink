@@ -575,11 +575,14 @@ export class ConversationsService {
 
     // Storage object freed AFTER commit, best-effort (the tombstone is the
     // source of truth; an orphaned object only wastes cap slots until the
-    // conversation-purge sweep). deleteDmImage itself swallows failures.
+    // conversation-purge sweep). deleteDmImage swallows failures internally —
+    // the success-shaped log below is the DELETION ATTEMPT record, and the
+    // storage service's own warn/Sentry path records the degraded case
+    // (PR-Agent r3 MINOR on PR #422: never claim the object WAS freed).
     if (deletedPath) {
       await this.storageService.deleteDmImage(deletedPath).catch(() => undefined);
       this.logger.log(
-        `DM photo object deleted with message: userId=${userId} conversationId=${conversationId} path surface=dm`,
+        `DM photo delete dispatched (best-effort): userId=${userId} conversationId=${conversationId} path surface=dm`,
       );
     }
 

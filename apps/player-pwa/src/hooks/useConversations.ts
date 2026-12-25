@@ -426,6 +426,12 @@ export function useConversationMessages(conversationId: string | null) {
         ['conversation', conversationId, 'messages'],
         (history) => history?.map(tombstone),
       );
+      // PR-Agent r3 (PR #422): the chat-list previews (last message +
+      // unread) recompute server-side — the RECIPIENT's device lands here
+      // too, so the lists must refresh or they keep rendering the deleted
+      // content until an unrelated refetch.
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
     };
     const offDmDeleted = rt.on('dm-deleted', onDmDeleted);
 
