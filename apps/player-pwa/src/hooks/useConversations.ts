@@ -41,6 +41,8 @@ export interface PersonalMessage {
   content: string;
   /** P2-482 (run #294): managed /media/dm/… path; null/undefined = text-only. */
   attachmentPath?: string | null;
+  /** P2-514 (run #295): tombstone stamp — non-null renders the deleted line. */
+  deletedAt?: string | null;
   createdAt: string;
   /** Client-generated idempotency key (present on optimistic + echoed messages). */
   clientMessageId?: string | null;
@@ -69,6 +71,8 @@ interface MessageApi {
   content: string;
   /** P2-482 (run #294): managed /media/dm/… path; null = text-only message. */
   attachment_path?: string | null;
+  /** P2-514 (run #295): tombstone stamp. */
+  deleted_at?: string | null;
   created_at: string;
   client_message_id?: string | null;
 }
@@ -102,6 +106,7 @@ function mapMessage(r: MessageApi): PersonalMessage {
     },
     content: r.content,
     attachmentPath: r.attachment_path ?? null,
+    deletedAt: r.deleted_at ?? null,
     createdAt: r.created_at,
     clientMessageId: r.client_message_id ?? undefined,
   };
@@ -402,6 +407,28 @@ export function useConversationMessages(conversationId: string | null) {
     };
     const offNewDm = rt.on('new-dm', onNewDm);
 
+    // P2-514 (run #295): a sender (here or on their other device) deleted a
+    // message — tombstone every matching row in the local view AND the cached
+    // history (match by server id, or by clientMessageId when the optimistic
+    // row hasn't reconciled yet). Content is gone server-side; nothing to
+    // refetch.
+    const onDmDeleted = (
+      payload: { conversationId?: string; messageId?: string; clientMessageId?: string | null },
+    ) => {
+      if (payload?.conversationId !== conversationId || !payload.messageId) return;
+      const tombstone = (m: PersonalMessage) =>
+        m.id === payload.messageId ||
+        (payload.clientMessageId && m.clientMessageId === payload.clientMessageId)
+          ? { ...m, deletedAt: new Date().toISOString(), content: '', attachmentPath: null }
+          : m;
+      setLocalMessages((prev) => prev.map(tombstone));
+      queryClient.setQueryData<PersonalMessage[]>(
+        ['conversation', conversationId, 'messages'],
+        (history) => history?.map(tombstone),
+      );
+    };
+    const offDmDeleted = rt.on('dm-deleted', onDmDeleted);
+
     // P2-225: peer typing signals — add the userId, re-arm the 4s expiry on
     // every signal, ignore the own-user echo (server skips the sender;
     // belt+braces) and unknown payloads.
@@ -437,6 +464,7 @@ export function useConversationMessages(conversationId: string | null) {
 
     return () => {
       offNewDm();
+      offDmDeleted();
       offConvTyping();
       rt.leaveRoom('conversation', conversationId);
       rt.disconnect();
@@ -597,6 +625,71 @@ export function useConversationMessages(conversationId: string | null) {
     [sendMessage],
   );
 
+  // ── P2-514 (run #295): delete own delivered message ──────────────────────
+  // Sender-only soft delete. Optimistic tombstone on mutate; the REST 200 (or
+  // the dm-deleted room echo) confirms; failure reverts + surfaces the
+  // authored errors copy via the returned error state.
+  const deleteMessage = useMutation<
+    { conversationId: string; messageId: string; deletedAt: string },
+    Error,
+    { conversationId: string; messageId: string },
+    { conversationId: string; messageId: string; prev: PersonalMessage | null }
+  >({
+    mutationFn: async ({ conversationId, messageId }) =>
+      fetcher<{ conversation_id: string; id: string; deleted_at: string }>(
+        `/conversations/${conversationId}/messages/${messageId}`,
+        { method: 'DELETE' },
+      ).then((r) => ({
+        conversationId: r.conversation_id,
+        messageId: r.id,
+        deletedAt: r.deleted_at,
+      })),
+    onMutate: ({ conversationId, messageId }) => {
+      // Snapshot the row for an error revert; tombstone local + history now.
+      const local = localMessages.find((m) => m.id === messageId) ?? null;
+      const history = queryClient.getQueryData<PersonalMessage[]>([
+        'conversation',
+        conversationId,
+        'messages',
+      ]);
+      const prevRow =
+        local ??
+        history?.find((m) => m.id === messageId) ??
+        null;
+      const tombstone = (m: PersonalMessage) =>
+        m.id === messageId
+          ? { ...m, deletedAt: new Date().toISOString(), content: '', attachmentPath: null }
+          : m;
+      setLocalMessages((current) => current.map(tombstone));
+      queryClient.setQueryData<PersonalMessage[]>(
+        ['conversation', conversationId, 'messages'],
+        (current) => current?.map(tombstone),
+      );
+      return { conversationId, messageId, prev: prevRow };
+    },
+    onSuccess: (_data, { conversationId }) => {
+      trackEvent('dm_message_deleted', { conversationId });
+      // Lists (last-message previews + unread counts) recompute server-side.
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
+    },
+    onError: (err, { conversationId }, ctx) => {
+      captureError(err, { scope: 'dmDelete', conversationId });
+      // Revert the optimistic tombstone (online flake etc.) — the row comes
+      // back with its real content; the sheet shows the authored failure.
+      if (ctx?.prev) {
+        const prev: PersonalMessage = ctx.prev;
+        const restore = (m: PersonalMessage): PersonalMessage =>
+          m.id === ctx.messageId ? prev : m;
+        setLocalMessages((current) => current.map(restore));
+        queryClient.setQueryData<PersonalMessage[]>(
+          ['conversation', conversationId, 'messages'],
+          (history) => history?.map(restore),
+        );
+      }
+    },
+  });
+
   // ── P2-224: offline-queue backfill + flush reconciliation ────────────────
   // Queued DMs from a PREVIOUS session (page closed before reconnect)
   // backfill into the view as `queued` so they never vanish — filtered
@@ -748,6 +841,7 @@ export function useConversationMessages(conversationId: string | null) {
     messages,
     sendMessage,
     retryMessage,
+    deleteMessage,
     // P2-224 offline-queue surface: queued toast flag + THIS user's entries
     // still parked for THIS conversation (the authoritative retry backlog).
     queuedToast,

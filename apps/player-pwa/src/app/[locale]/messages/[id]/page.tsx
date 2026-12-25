@@ -12,6 +12,7 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import type { PersonalMessage } from '@/hooks/useConversations';
 import PlayerProfileSheet from '@/components/matches/PlayerProfileSheet';
 import ReportSheet from '@/components/matches/ReportSheet';
+import DeleteMessageSheet from '@/components/messages/DeleteMessageSheet';
 import { selectUser, useAppStore } from '@/store/useAppStore';
 import { useNow } from '@/hooks/useNow';
 import { uuid } from '@/lib/uuid';
@@ -81,6 +82,7 @@ export default function ConversationPage({
     error,
     sendMessage,
     retryMessage,
+    deleteMessage,
     refetch,
     queuedToast,
     // P2-225 (run #149): DM typing indicator.
@@ -90,6 +92,47 @@ export default function ConversationPage({
   const isOnline = useOnlineStatus();
 
   const [draft, setDraft] = useState('');
+  // ── P2-514 (run #295): delete own message — long-press to open the
+  // confirm sheet. Timer-based press-and-hold (450ms) on OWN DELIVERED
+  // bubbles; cleaned up on release/cancel; non-delivered statuses keep
+  // their existing affordances (retry/queued).
+  const [deleteTarget, setDeleteTarget] = useState<PersonalMessage | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const pressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearPressTimer = useCallback(() => {
+    if (pressTimerRef.current) {
+      clearTimeout(pressTimerRef.current);
+      pressTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => clearPressTimer, [clearPressTimer]);
+  const startDeletePress = useCallback(
+    (m: PersonalMessage) => {
+      clearPressTimer();
+      pressTimerRef.current = setTimeout(() => {
+        pressTimerRef.current = null;
+        setDeleteError(null);
+        setDeleteTarget(m);
+      }, 450);
+    },
+    [clearPressTimer],
+  );
+  const confirmDelete = useCallback(() => {
+    if (!deleteTarget) return;
+    deleteMessage.mutate(
+      { conversationId: id, messageId: deleteTarget.id },
+      {
+        onSuccess: () => {
+          setDeleteTarget(null);
+        },
+        onError: () => {
+          // Keep the sheet open with authored copy — the optimistic
+          // tombstone was reverted by the hook, so the message is intact.
+          setDeleteError(t('chatSheet.deleteMessageFailed'));
+        },
+      },
+    );
+  }, [deleteTarget, deleteMessage, id, t]);
   // ── P2-482 (run #294): DM photo picker + upload state ──
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -471,8 +514,26 @@ export default function ConversationPage({
                     )}
 
                     {/* Bubble */}
+                    {m.deletedAt ? (
+                      // P2-514 (run #295): tombstone — content AND photo are
+                      // gone server-side; render the muted line instead of
+                      // the bubble (both directions see the same shape).
+                      <div
+                        data-testid="dm-tombstone"
+                        className="max-w-[75%] px-3 py-2"
+                        role="status"
+                      >
+                        <p className="text-xs italic text-gray-400">
+                          {t('messages.deletedTombstone')}
+                        </p>
+                      </div>
+                    ) : (
                     <div
                       data-testid="dm-bubble"
+                      onPointerDown={mine && !m.status ? () => startDeletePress(m) : undefined}
+                      onPointerUp={mine && !m.status ? clearPressTimer : undefined}
+                      onPointerLeave={mine && !m.status ? clearPressTimer : undefined}
+                      onPointerCancel={mine && !m.status ? clearPressTimer : undefined}
                       className={`max-w-[75%] px-3.5 py-2.5 rounded-2xl ${
                         mine
                           ? 'bg-brand-green text-white rounded-br-md'
@@ -536,7 +597,8 @@ export default function ConversationPage({
                         </p>
                       )}
                     </div>
-
+                    )}
+  
                     {/* Time + delivery status (mine) / report overflow (theirs) */}
                     <span className={`flex items-center gap-1 flex-shrink-0 mb-0.5 ${mine ? 'text-end' : ''}`}>
                       <span className="text-[9px] text-gray-400">{timeStr}</span>

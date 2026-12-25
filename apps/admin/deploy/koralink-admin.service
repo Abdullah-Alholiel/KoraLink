@@ -2,6 +2,10 @@
 Description=KoraLink Admin Console (Next.js standalone — stable deploy dir)
 After=network-online.target
 Wants=network-online.target
+# StartLimit* are [Unit]-section keys in modern systemd (PR-Agent r2 on
+# PR #406: under [Service] they are ignored with an "Unknown key" warning).
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 # ── t_23169400: the served tree lives OUTSIDE the work tree ────────────────
 # Before: WorkingDirectory pointed INSIDE the build output
@@ -30,8 +34,6 @@ Environment=HOSTNAME=0.0.0.0
 ExecStart=/home/ubuntu/.local/bin/node server.js
 Restart=on-failure
 RestartSec=5
-StartLimitIntervalSec=60
-StartLimitBurst=3
 
 # Logging
 StandardOutput=journal
