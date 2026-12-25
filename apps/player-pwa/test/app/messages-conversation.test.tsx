@@ -90,6 +90,8 @@ vi.mock('@/hooks/useConversations', () => ({
         error: null,
         sendMessage: { mutate: vi.fn() },
         retryMessage: vi.fn(),
+        // P2-514 (run #295): delete surface consumed by the page.
+        deleteMessage: { mutate: vi.fn(), isPending: false },
         // P2-225 (run #149): DM typing surface consumed by the page.
         typingUserIds: new Set<string>(),
         emitTyping: vi.fn(),
@@ -236,6 +238,7 @@ describe('ConversationPage — DM chat rendering (ChatSheet parity)', () => {
       error: null,
       sendMessage: { mutate: vi.fn() },
       retryMessage: vi.fn(),
+      deleteMessage: { mutate: vi.fn(), isPending: false },
       typingUserIds: new Set<string>(),
       emitTyping: vi.fn(),
     });
