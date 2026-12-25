@@ -632,7 +632,8 @@ export function useConversationMessages(conversationId: string | null) {
   const deleteMessage = useMutation<
     { conversationId: string; messageId: string; deletedAt: string },
     Error,
-    { conversationId: string; messageId: string }
+    { conversationId: string; messageId: string },
+    { conversationId: string; messageId: string; prev: PersonalMessage | null }
   >({
     mutationFn: async ({ conversationId, messageId }) =>
       fetcher<{ conversation_id: string; id: string; deleted_at: string }>(
@@ -646,6 +647,22 @@ export function useConversationMessages(conversationId: string | null) {
     // PR-Agent r2 ghost-content trap (see onError): the snapshot is no
     // longer needed — errors recover by refetch, never by restore.
     onMutate: ({ conversationId, messageId }) => {
+      // Snapshot for the page-level error revert (PR-Agent r2 on PR #422:
+      // an OFFLINE device never receives the error-path refetch, so the
+      // optimistic tombstone must be undoable locally). The hook's own
+      // onError ALSO refetches — authoritative state wins over the restore
+      // whenever the network answers (a race-deleted message snaps back to
+      // its tombstone via the refetch or the dm-deleted echo).
+      const local = localMessages.find((m) => m.id === messageId) ?? null;
+      const history = queryClient.getQueryData<PersonalMessage[]>([
+        'conversation',
+        conversationId,
+        'messages',
+      ]);
+      const prevRow =
+        local ??
+        history?.find((m) => m.id === messageId) ??
+        null;
       const tombstone = (m: PersonalMessage) =>
         m.id === messageId
           ? { ...m, deletedAt: new Date().toISOString(), content: '', attachmentPath: null }
@@ -655,6 +672,7 @@ export function useConversationMessages(conversationId: string | null) {
         ['conversation', conversationId, 'messages'],
         (current) => current?.map(tombstone),
       );
+      return { conversationId, messageId, prev: prevRow };
     },
     onSuccess: (_data, { conversationId }) => {
       trackEvent('dm_message_deleted', { conversationId });
@@ -662,15 +680,26 @@ export function useConversationMessages(conversationId: string | null) {
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
       queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
     },
-    onError: (err, { conversationId }) => {
+    onError: (err, { conversationId }, ctx) => {
       captureError(err, { scope: 'dmDelete', conversationId });
-      // PR-Agent r2 (PR #422) ghost-content trap: NEVER restore the
-      // snapshot — if the server actually committed the delete but the
-      // response failed client-side (timeout/dropped connection), a restore
-      // would resurrect blanked content (a ghost, or worse real text if the
-      // dm-deleted echo was already applied and we overwrite it). The
-      // tombstone state is the SAFE direction: re-refetch history; the
-      // authoritative state lands either way.
+      // PR-Agent r2 (PR #422) ghost-content trap + false-tombstone trap,
+      // resolved together: (1) undo the optimistic tombstone so an OFFLINE
+      // failure doesn't render a not-deleted message as deleted (the refetch
+      // alone would never arrive); (2) then REFETCH — when the network
+      // answers, authoritative state wins over the restore, so a
+      // server-committed delete (lost response) snaps back to its tombstone
+      // instead of resurrecting content. Restore-then-refetch = correct in
+      // both worlds.
+      if (ctx?.prev) {
+        const prev: PersonalMessage = ctx.prev;
+        const restore = (m: PersonalMessage): PersonalMessage =>
+          m.id === ctx.messageId ? prev : m;
+        setLocalMessages((current) => current.map(restore));
+        queryClient.setQueryData<PersonalMessage[]>(
+          ['conversation', conversationId, 'messages'],
+          (history) => history?.map(restore),
+        );
+      }
       void queryClient.invalidateQueries({
         queryKey: ['conversation', conversationId, 'messages'],
       });

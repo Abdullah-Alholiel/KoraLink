@@ -119,15 +119,17 @@ export default function ConversationPage({
   );
   const confirmDelete = useCallback(() => {
     if (!deleteTarget) return;
+    setDeleteError(null);
     deleteMessage.mutate(
       { conversationId: id, messageId: deleteTarget.id },
       {
         onSuccess: () => {
           setDeleteTarget(null);
+          setDeleteError(null);
         },
         onError: () => {
-          // Keep the sheet open with authored copy — the optimistic
-          // tombstone was reverted by the hook, so the message is intact.
+          // The hook's onError undoes the optimistic tombstone (offline-safe)
+          // and refetches; keep the sheet open with the authored failure copy.
           setDeleteError(t('chatSheet.deleteMessageFailed'));
         },
       },
