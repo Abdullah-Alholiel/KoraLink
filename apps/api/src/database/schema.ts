@@ -938,6 +938,13 @@ export const personal_messages = pgTable(
     // `chat/`: the match-chat reaper's LEG B reaps chat/<matchId>/ prefixes
     // whose MATCH row is gone (0067 header for the full reasoning).
     attachment_path: varchar('attachment_path', { length: 255 }),
+    // P2-514 (run #295): sender-only soft delete. Non-null = tombstone; the
+    // content/attachment columns are blanked in the same UPDATE so neither the
+    // text nor the photo reference survives in any payload that still reads
+    // the row (idempotent-send replays). deleted_by mirrors the sender for an
+    // explicit audit trail.
+    deleted_at: timestamp('deleted_at', { withTimezone: true }),
+    deleted_by: varchar('deleted_by', { length: 36 }),
     created_at: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),

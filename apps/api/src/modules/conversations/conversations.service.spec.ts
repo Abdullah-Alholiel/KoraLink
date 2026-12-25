@@ -124,6 +124,7 @@ describe('ConversationsService.sendMessage — tx serialization (P2-227, run #14
       notifications as never,
       realtime as never,
       { assertNotBlockedBetweenMany } as never,
+      { deleteDmImage: jest.fn(async () => undefined) } as never,
     );
     return { service, db, chain, activities, notifications, realtime, assertNotBlockedBetweenMany };
   }
@@ -326,6 +327,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
     notifications: { sendPushToUsers: jest.fn(async () => 0) },
     realtime: { isUserOnline: jest.fn(() => true) },
     blocks: { assertNotBlockedBetweenMany: jest.fn(async () => undefined) },
+    storage: { deleteDmImage: jest.fn(async () => undefined) },
   };
 
   it('total comes from the window function on the page rows (no second COUNT query)', async () => {
@@ -336,6 +338,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1', 1, 30);
     expect(res.total).toBe(57);
@@ -356,6 +359,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1');
     expect(res.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
@@ -369,6 +373,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1', 5, 30);
     expect(res.total).toBe(0);
@@ -401,6 +406,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1', 9, 30);
     expect(calls).toHaveLength(2);
@@ -433,6 +439,7 @@ describe('ConversationsService.findReconcilableMessage (P2-230)', () => {
       { sendPushToUsers: jest.fn() } as never,
       { isUserOnline: jest.fn(() => true) } as never,
       {} as never,
+      { deleteDmImage: jest.fn(async () => undefined) } as never,
     );
   }
 

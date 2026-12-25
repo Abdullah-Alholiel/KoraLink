@@ -13,7 +13,7 @@ import { ParseUuidShapePipe, UUID_SHAPE } from './id-shape';
 
 const CONTROLLERS: Array<{ file: string; pinnedPipeCount: number }> = [
   { file: join(__dirname, '../../modules/matches/matches.controller.ts'), pinnedPipeCount: 18 },
-  { file: join(__dirname, '../../modules/conversations/conversations.controller.ts'), pinnedPipeCount: 2 },
+  { file: join(__dirname, '../../modules/conversations/conversations.controller.ts'), pinnedPipeCount: 4 },
   { file: join(__dirname, '../../modules/matches/waitlist.controller.ts'), pinnedPipeCount: 3 },
 ];
 

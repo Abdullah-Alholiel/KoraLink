@@ -314,6 +314,7 @@ describe('ConversationsService.sendMessage × blocks (P1-53)', () => {
       { sendPushToUsers: jest.fn(async () => 0) } as never,
       { isUserOnline: jest.fn(() => true) } as never,
       blocksService as never,
+      { deleteDmImage: jest.fn(async () => undefined) } as never,
     );
     return { service, db, blocksHarness };
   }

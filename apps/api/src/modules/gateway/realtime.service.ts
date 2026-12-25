@@ -40,6 +40,17 @@ export class RealtimeService {
     this.emitToUsers([userId], event, payload);
   }
 
+  /**
+   * Emit an event to a conversation room (`conv:<id>` — the room DM threads
+   * join via joinRoom('conversation', id)). P2-514 (run #295): the
+   * `dm-deleted` broadcast uses this so every open thread re-renders the
+   * tombstone without a refetch.
+   */
+  emitToConversationRoom(conversationId: string, event: string, payload: unknown): void {
+    if (!this.server) return;
+    this.server.to(`conv:${conversationId}`).emit(event, payload);
+  }
+
   userRoom(userId: string): string {
     return `user:${userId}`;
   }

@@ -484,6 +484,13 @@
       "when": 1798162956688,
       "tag": "0067_dm_message_attachment",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798169769994,
+      "tag": "0068_dm_message_deleted_at",
+      "breakpoints": true
     }
   ]
 }
