@@ -102,19 +102,22 @@ export default function ConversationPage({
   // Revoked per-entry on reconcile; the unmount cleanup revokes the remainder.
   const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
   // P2-483 parity: full-screen viewer state (loading → loaded | unavailable).
-  const [lightboxId, setLightboxId] = useState<string | null>(null);
+  // Keyed by the message's clientMessageId (stable across the optimistic →
+  // authoritative id swap; PR-Agent r5: an id-keyed viewer flips to
+  // "unavailable" mid-reconcile for a photo that actually delivered).
+  const [lightboxKey, setLightboxKey] = useState<string | null>(null);
   const [lightboxLoad, setLightboxLoad] = useState<{ url: string; status: 'loaded' | 'error' } | null>(
     null,
   );
   const lightboxCloseRef = useRef<HTMLButtonElement | null>(null);
   const closeLightbox = useCallback(() => {
-    setLightboxId(null);
+    setLightboxKey(null);
     setLightboxLoad(null);
   }, []);
   // PR-Agent r3: Escape closes the viewer (a focus-trapped overlay must be
   // keyboard-dismissable) and focus moves to its close button on open.
   useEffect(() => {
-    if (lightboxId === null) return;
+    if (lightboxKey === null) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
@@ -124,7 +127,7 @@ export default function ConversationPage({
     window.addEventListener('keydown', handler);
     lightboxCloseRef.current?.focus();
     return () => window.removeEventListener('keydown', handler);
-  }, [lightboxId, closeLightbox]);
+  }, [lightboxKey, closeLightbox]);
   // Hydration-safe clock (run #49): `now` is null during SSR AND the first
   // client render — identical on both sides — so the date-divider grouping
   // and per-bubble time labels can never server/client diverge (Reviewer A
@@ -291,7 +294,8 @@ export default function ConversationPage({
   // ── P2-483 parity: lightbox resolution ── local blob preview while the
   // message is optimistic, managed path once authoritative. A vanished row /
   // foreign path renders the unavailable card (5-UX-state contract).
-  const lightboxMsg = lightboxId !== null ? messages.find((m) => m.id === lightboxId) ?? null : null;
+  const lightboxMsg =
+    lightboxKey !== null ? messages.find((m) => m.clientMessageId === lightboxKey) ?? null : null;
   const lightboxUrl = lightboxMsg
     ? (lightboxMsg.id.startsWith('local-') || lightboxMsg.id.startsWith('queued-')) &&
       lightboxMsg.clientMessageId &&
@@ -502,7 +506,7 @@ export default function ConversationPage({
                             type="button"
                             onClick={() => {
                               setLightboxLoad(null);
-                              setLightboxId(m.id);
+                              setLightboxKey(m.clientMessageId ?? m.id);
                             }}
                             className="block mt-1 mb-1 -mx-1 rounded-xl overflow-hidden"
                             aria-label={t('chatSheet.photoAlt')}
@@ -679,7 +683,7 @@ export default function ConversationPage({
         {/* P2-483 parity (run #294): full-screen photo viewer — portaled to
             document.body (iOS stacking trap), z-[85] above banners/sheets,
             loading → loaded | unavailable states, single tab stop. */}
-        {lightboxId !== null && (
+        {lightboxKey !== null && (
           <Portal>
             <div
               className="fixed inset-0 z-[85] bg-black/90 flex items-center justify-center overscroll-contain touch-none p-4"
