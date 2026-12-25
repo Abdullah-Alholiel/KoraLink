@@ -573,14 +573,16 @@ export class ConversationsService {
       return claimed[0];
     });
 
-    // Storage object freed AFTER commit, best-effort (the tombstone is the
-    // source of truth; an orphaned object only wastes cap slots until the
-    // conversation-purge sweep). deleteDmImage swallows failures internally —
-    // the success-shaped log below is the DELETION ATTEMPT record, and the
-    // storage service's own warn/Sentry path records the degraded case
-    // (PR-Agent r3 MINOR on PR #422: never claim the object WAS freed).
+    // Storage object freed AFTER commit, best-effort and FIRE-AND-FORGET
+    // (PR-Agent r5 MINOR on PR #422: the raw fetch has no timeout, so an
+    // awaited call let a hung SeaweedFS delay the 200 AND the dm-deleted
+    // broadcast for every open client). The tombstone is the source of
+    // truth; an orphaned object only wastes cap slots until the
+    // conversation-purge sweep. deleteDmImage swallows failures internally
+    // and logs/Sentries the degraded case itself — the dispatched log below
+    // never claims the object WAS freed (r3).
     if (deletedPath) {
-      await this.storageService.deleteDmImage(deletedPath).catch(() => undefined);
+      void this.storageService.deleteDmImage(deletedPath).catch(() => undefined);
       this.logger.log(
         `DM photo delete dispatched (best-effort): userId=${userId} conversationId=${conversationId} path surface=dm`,
       );
