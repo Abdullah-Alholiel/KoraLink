@@ -17,6 +17,7 @@ import { selectUser, useAppStore } from '@/store/useAppStore';
 import { useNow } from '@/hooks/useNow';
 import { uuid } from '@/lib/uuid';
 import { resolveDateLocale } from '@/lib/format';
+import { groupMessages } from '@/lib/dm-date-groups';
 import { avatarUrl, dmUrl } from '@/lib/media-url';
 import { fetcher, FetchError } from '@/lib/fetcher';
 import type { RosterPlayer } from '@/types';
@@ -24,45 +25,7 @@ import type { RosterPlayer } from '@/types';
 /** Client-side pre-check — the API enforces the same 3 MB cap (P2-482). */
 const MAX_CLIENT_DM_PHOTO_BYTES = 3 * 1024 * 1024;
 
-// ── Date grouping (same style as ChatSheet) ────────────
-
-function getDateGroup(dateStr: string, now: Date): string {
-  const d = new Date(dateStr);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const msgDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  const diffDays = Math.round((msgDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-
-  if (diffDays === 0) return 'today';
-  if (diffDays === -1) return 'yesterday';
-  if (diffDays < -1) return 'older';
-  return 'today';
-}
-
-function groupMessages(
-  messages: PersonalMessage[],
-  t: (key: string) => string,
-  locale: string,
-  nowMs: number,
-) {
-  const groups: { label: string; messages: PersonalMessage[] }[] = [];
-  const now = new Date(nowMs);
-
-  for (const msg of messages) {
-    const group = getDateGroup(msg.createdAt, now);
-    const label =
-      group === 'today' ? t('messages.today') :
-      group === 'yesterday' ? t('messages.yesterday') :
-      new Date(msg.createdAt).toLocaleDateString(resolveDateLocale(locale === 'ar' ? 'ar' : 'en'), { month: 'short', day: 'numeric' });
-
-    const last = groups[groups.length - 1];
-    if (last && last.label === label) {
-      last.messages.push(msg);
-    } else {
-      groups.push({ label, messages: [msg] });
-    }
-  }
-  return groups;
-}
+// Date grouping (same style as ChatSheet) lives in @/lib/dm-date-groups (P2-519).
 
 export default function ConversationPage({
   params,
@@ -478,7 +441,7 @@ export default function ConversationPage({
           )}
 
           {groups.map((group) => (
-            <div key={group.label}>
+            <div key={group.key}>
               {/* Date divider — same pill style as ChatSheet */}
               <div className="flex items-center justify-center py-4">
                 <div className="bg-gray-200/60 rounded-full px-3 py-0.5">
