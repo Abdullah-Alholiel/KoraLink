@@ -27,6 +27,8 @@ export interface DateTimeOverlayInputProps {
     display: ReactNode;
     /** `min` attribute — date inputs only. */
     min?: string;
+    /** `max` attribute — date inputs only. */
+    max?: string;
     /** `step` attribute in seconds — time inputs only (600 = 10 min). */
     step?: number;
     /** Extra classes for the outer card (e.g. `flex-1`). */
@@ -40,6 +42,7 @@ export default function DateTimeOverlayInput({
     label,
     display,
     min,
+    max,
     step,
     className = '',
 }: DateTimeOverlayInputProps) {
@@ -69,6 +72,7 @@ export default function DateTimeOverlayInput({
                 type={type}
                 value={value}
                 min={type === 'date' ? min : undefined}
+                max={type === 'date' ? max : undefined}
                 step={type === 'time' ? step : undefined}
                 onChange={handleChange}
                 onClick={handleClick}

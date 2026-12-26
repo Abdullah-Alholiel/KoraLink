@@ -4,6 +4,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { venues, venue_favorites, venue_reviews } from '../../database/schema';
 import { escapeLikePattern } from '../../common/utils/escape-like';
+import { withTimestamp } from '../../common/utils/timestamp';
 import { GetVenuesDto } from './dto/get-venues.dto';
 
 /** Row shape returned by VenuesService.findSuggestions. */
@@ -560,7 +561,7 @@ export class VenuesService {
 
       await tx
         .update(venues)
-        .set({ rating_avg: Number(agg.average), rating_count: agg.count })
+        .set(withTimestamp({ rating_avg: Number(agg.average), rating_count: agg.count }))
         .where(eq(venues.id, venueId));
 
       // P2-291: hidden_at is moderation state — never echoed to the author.

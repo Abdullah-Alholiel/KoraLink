@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Post,
   Param,
@@ -85,6 +86,27 @@ export class ConversationsController {
     @Param('id', ParseUuidShapePipe) id: string,
     @Body() dto: SendMessageDto,
   ) {
-    return this.conversationsService.sendMessage(user.sub, id, dto.content, dto.clientMessageId);
+    return this.conversationsService.sendMessage(
+      user.sub,
+      id,
+      dto.content ?? '',
+      dto.clientMessageId,
+      dto.attachmentPath,
+    );
+  }
+
+  // P2-514 (run #295): sender-only soft delete. Uniform 404 (unknown id or
+  // already-deleted), 403 for a participant who isn't the sender. The room
+  // learns via the gateway-independent `dm-deleted` emit in the service path.
+  @Delete(':id/messages/:messageId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete own message (tombstone; frees photo slots)' })
+  @ApiOkResponse({ description: 'The tombstoned message row.' })
+  deleteMessage(
+    @CurrentUser() user: { sub: string },
+    @Param('id', ParseUuidShapePipe) id: string,
+    @Param('messageId', ParseUuidShapePipe) messageId: string,
+  ) {
+    return this.conversationsService.deleteMessage(user.sub, id, messageId);
   }
 }

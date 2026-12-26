@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { X, Trophy, Crown } from 'lucide-react';
 import type { PomResultRow } from '@/hooks/usePom';
 import BottomSheet from '@/components/layout/BottomSheet';
+import { avatarUrl } from '@/lib/media-url';
 
 interface PomResultsSheetProps {
   open: boolean;
@@ -71,7 +72,11 @@ export default function PomResultsSheet({
               {t('runnerUp')}
             </p>
             <div className="space-y-2">
-              {runnersUp.map((r, idx) => (
+              {runnersUp.map((r, idx) => {
+                // PR-Agent r1 (t_a473d50a): one builder call per row —
+                // null on foreign/absent → initials fallback, no cast.
+                const avatarSrc = avatarUrl(r.avatarUrl);
+                return (
                 <div
                   key={r.id}
                   className="flex items-center gap-3 bg-gray-50 rounded-xl p-3"
@@ -79,11 +84,11 @@ export default function PomResultsSheet({
                   <div className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-500 flex-shrink-0">
                     {idx + 2}
                   </div>
-                  {r.avatarUrl ? (
+                  {avatarSrc ? (
                     <div className="w-10 h-10 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden flex-shrink-0">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={r.avatarUrl}
+                        src={avatarSrc}
                         alt={r.fullName}
                         className="w-full h-full object-cover"
                       />
@@ -103,7 +108,8 @@ export default function PomResultsSheet({
                     <span dir="ltr">{r.voteCount}</span> {t('votes')}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </>
         )}

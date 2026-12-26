@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   NotFoundException,
@@ -74,7 +75,10 @@ describe('ConversationsService.sendMessage — tx serialization (P2-227, run #14
       select: routedSelect,
       insert: jest.fn(() => {
         const insertChain: any = {
-          values: () => insertChain,
+          values: (v: unknown) => {
+            chain.insertValues = v; // P2-482: capture the payload for guard pins
+            return insertChain;
+          },
           onConflictDoNothing: () => insertChain,
           returning: () => opts.inserted ?? [],
         };
@@ -120,6 +124,7 @@ describe('ConversationsService.sendMessage — tx serialization (P2-227, run #14
       notifications as never,
       realtime as never,
       { assertNotBlockedBetweenMany } as never,
+      { deleteDmImage: jest.fn(async () => undefined) } as never,
     );
     return { service, db, chain, activities, notifications, realtime, assertNotBlockedBetweenMany };
   }
@@ -235,6 +240,47 @@ describe('ConversationsService.sendMessage — tx serialization (P2-227, run #14
     expect(result.id).toBe('m1');
     expect(chain.query.personal_messages.findFirst).not.toHaveBeenCalled();
   });
+
+  // ── P2-482 (run #294): DM photo attachment guards ──
+  const DM_CONV = '22222222-2222-4222-8222-222222222222';
+  const DM_PATH = `/media/dm/${DM_CONV}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg`;
+
+  it('accepts a photo-only message and persists the managed attachment path', async () => {
+    const { service, chain } = makeService({ inserted: [MESSAGE_ROW] });
+
+    const result = await service.sendMessage('u1', DM_CONV, '', undefined, DM_PATH);
+
+    expect(result.id).toBe('m1');
+    expect(chain.insertValues.attachment_path).toBe(DM_PATH);
+  });
+
+  it('rejects an attachmentPath that names a DIFFERENT conversation (400)', async () => {
+    const { service } = makeService({ inserted: [MESSAGE_ROW] });
+
+    await expect(
+      service.sendMessage(
+        'u1',
+        DM_CONV,
+        '',
+        undefined,
+        '/media/dm/99999999-9999-4999-8999-999999999999/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects a foreign-surface (chat/) attachmentPath (400)', async () => {
+    const { service } = makeService({ inserted: [MESSAGE_ROW] });
+
+    await expect(
+      service.sendMessage(
+        'u1',
+        'c1',
+        'text is present but path is foreign',
+        undefined,
+        '/media/chat/22222222-2222-4222-8222-222222222222/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.jpg',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });
 
 // ── P2-241 (Reviewer A run #153): listMessages pagination determinism ──
@@ -281,6 +327,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
     notifications: { sendPushToUsers: jest.fn(async () => 0) },
     realtime: { isUserOnline: jest.fn(() => true) },
     blocks: { assertNotBlockedBetweenMany: jest.fn(async () => undefined) },
+    storage: { deleteDmImage: jest.fn(async () => undefined) },
   };
 
   it('total comes from the window function on the page rows (no second COUNT query)', async () => {
@@ -291,6 +338,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1', 1, 30);
     expect(res.total).toBe(57);
@@ -311,6 +359,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1');
     expect(res.messages.map((m) => m.id)).toEqual(['m1', 'm2']);
@@ -324,6 +373,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1', 5, 30);
     expect(res.total).toBe(0);
@@ -356,6 +406,7 @@ describe('ConversationsService.listMessages — pagination (P2-241)', () => {
       svcDeps.notifications as never,
       svcDeps.realtime as never,
       svcDeps.blocks as never,
+      svcDeps.storage as never,
     );
     const res = await service.listMessages('u1', 'c1', 9, 30);
     expect(calls).toHaveLength(2);
@@ -388,6 +439,7 @@ describe('ConversationsService.findReconcilableMessage (P2-230)', () => {
       { sendPushToUsers: jest.fn() } as never,
       { isUserOnline: jest.fn(() => true) } as never,
       {} as never,
+      { deleteDmImage: jest.fn(async () => undefined) } as never,
     );
   }
 

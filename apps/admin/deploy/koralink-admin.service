@@ -1,19 +1,39 @@
 [Unit]
-Description=KoraLink Admin Console (Next.js standalone)
+Description=KoraLink Admin Console (Next.js standalone — stable deploy dir)
 After=network-online.target
 Wants=network-online.target
+# StartLimit* are [Unit]-section keys in modern systemd (PR-Agent r2 on
+# PR #406: under [Service] they are ignored with an "Unknown key" warning).
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
+# ── t_23169400: the served tree lives OUTSIDE the work tree ────────────────
+# Before: WorkingDirectory pointed INSIDE the build output
+#   .../apps/admin/.next/standalone/apps/admin
+# `next build` wipes `.next/` at build start, so the running server lost its
+# client chunks for the whole build window (the 2026-12-16 staging outage
+# class — a dead login page that every health probe called healthy).
+#
+# Now the unit serves `~/koralink-deploy/admin/current`, a symlink to
+# `releases/<release-id>` that ONLY the publish step moves, and it does so
+# with one atomic rename(2). A build never writes to this tree.
+#
+# Rollback (≤60s, no rebuild):
+#   ln -sfn ~/koralink-deploy/admin/releases/<old-id> \
+#          ~/koralink-deploy/admin/current
+#   systemctl --user restart koralink-admin
 [Service]
 Type=simple
-WorkingDirectory=/home/ubuntu/projects/koralink/apps/admin/.next/standalone/apps/admin
+WorkingDirectory=/home/ubuntu/koralink-deploy/admin/current/apps/admin
 Environment=NODE_ENV=production
 Environment=PORT=3002
 Environment=HOSTNAME=0.0.0.0
+# Absolute path REQUIRED: systemd user units run with a stripped PATH, so a
+# bare `node` (or a Hermes-managed ~/.local/bin/node not on that PATH) dies
+# with status=203/EXEC. Resolve with `readlink -f $(which node)` at install.
 ExecStart=/home/ubuntu/.local/bin/node server.js
 Restart=on-failure
 RestartSec=5
-StartLimitIntervalSec=60
-StartLimitBurst=3
 
 # Logging
 StandardOutput=journal

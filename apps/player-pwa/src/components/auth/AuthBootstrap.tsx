@@ -6,6 +6,7 @@ import { fetcher, clearAuthToken } from '@/lib/fetcher';
 import { retryPendingServerLogout } from '@/lib/sign-out';
 import { useAppStore, selectUser } from '@/store/useAppStore';
 import { identifyUser, clearUser } from '@/providers/ObservabilityProvider';
+import { isPublicPagePathname } from '@/lib/public-routes';
 import type { UserProfileApi } from '@/hooks/useUser';
 
 /**
@@ -102,9 +103,18 @@ export default function AuthBootstrap() {
     // account left the shell authed-looking but 401ing on every query. Now a
     // persisted user gets exactly ONE /users/me probe per browser session; a
     // failure logs them out cleanly instead of trapping them in error states.
+    //
+    // t_8040555a: SKIP the probe on public pages (login flow + terms/privacy/
+    // contact). A signed-out visitor of the legal pages has no cookie and no
+    // token — the probe can only ever 401, and (before the fetcher's fix) that
+    // 401 bounced them to /login seconds into reading. There is nothing to
+    // populate here: when a signed-in user navigates into the app shell, the
+    // (main) pages mount their own /users/me consumers, so skipping the probe
+    // on public surfaces heals nothing less.
     enabled:
       isHydrated &&
       typeof window !== 'undefined' &&
+      !isPublicPagePathname(window.location.pathname) &&
       (!user || !sessionStorage.getItem(BOOTSTRAP_FLAG)),
     staleTime: 60_000,
     retry: false, // Do not retry 401 — user is unauthenticated

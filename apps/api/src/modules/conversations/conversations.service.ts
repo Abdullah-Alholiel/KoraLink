@@ -7,7 +7,9 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { eq, and, sql } from 'drizzle-orm';
+import { eq, and, sql, isNull } from 'drizzle-orm';
+import { DM_PATH_RE } from '../../common/storage/storage.service';
+import { StorageService } from '../../common/storage/storage.service';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import {
@@ -50,6 +52,11 @@ export interface PersonalMessage {
   conversation_id: string;
   sender: ConversationParticipantView;
   content: string;
+  /** P2-482 (run #294): managed /media/dm/… path; null = text-only message. */
+  attachment_path: string | null;
+  /** P2-514 (run #295): tombstone stamp — null on live rows. */
+  deleted_at?: Date | null;
+  deleted_by?: string | null;
   created_at: Date;
   client_message_id?: string | null;
 }
@@ -64,6 +71,7 @@ export class ConversationsService {
     private readonly notificationsService: NotificationsService,
     private readonly realtime: RealtimeService,
     private readonly blocksService: BlocksService,
+    private readonly storageService: StorageService,
   ) {}
 
   async findOrCreateDirect(userId: string, targetUserId: string): Promise<Conversation> {
@@ -170,6 +178,7 @@ export class ConversationsService {
           FROM ${personal_messages} pm2
           WHERE pm2.conversation_id = c.id
             AND pm2.sender_id != ${userId}::text
+            AND pm2.deleted_at IS NULL
             AND pm2.created_at > COALESCE(cp.last_read_at, 'epoch'::timestamptz)
         ) AS unread_count,
         COUNT(*) OVER()::int AS total_count
@@ -183,6 +192,7 @@ export class ConversationsService {
         SELECT pm.content, pm.created_at, pm.sender_id
         FROM ${personal_messages} pm
         WHERE pm.conversation_id = c.id
+          AND pm.deleted_at IS NULL
         ORDER BY pm.created_at DESC
         LIMIT 1
       ) last_pm ON true
@@ -227,6 +237,7 @@ export class ConversationsService {
         pm.id,
         pm.conversation_id,
         pm.content,
+        pm.attachment_path,
         pm.created_at,
         u.id AS sender_id,
         u.full_name AS sender_name,
@@ -236,6 +247,8 @@ export class ConversationsService {
       FROM ${personal_messages} pm
       INNER JOIN ${users} u ON u.id = pm.sender_id
       WHERE pm.conversation_id = ${conversationId}::text
+        -- P2-514: tombstones never render in history.
+        AND pm.deleted_at IS NULL
       ORDER BY pm.created_at DESC, pm.id ASC
       LIMIT ${limit} OFFSET ${offset}
     `)) as unknown as RawMessageRow[];
@@ -269,10 +282,30 @@ export class ConversationsService {
     conversationId: string,
     content: string,
     clientMessageId?: string,
+    attachmentPath?: string,
   ): Promise<PersonalMessage> {
     const trimmed = content?.trim();
-    if (!trimmed) {
+    // P2-482 (run #294): a photo-only message (no text) is valid — empty
+    // content only rejects when there is no attachment either. The WS path
+    // shares this guard (REST/WS one-predicate rule).
+    if (!trimmed && !attachmentPath) {
       throw new BadRequestException('Message cannot be empty.');
+    }
+    // Defense-in-depth beside the DTO pin: a foreign/other-surface path can
+    // never reach the INSERT even if a future caller skips validation.
+    if (attachmentPath && !DM_PATH_RE.test(attachmentPath)) {
+      throw new BadRequestException('attachmentPath must be a managed /media/dm/ path.');
+    }
+    // PR-Agent r1 (run #275) parity: the path must name THIS conversation. A
+    // participant of two conversations could otherwise attach conversation B's
+    // photo to a conversation A message; conversation A participants not in
+    // conversation B would then see a uniform 404 forever, and any future
+    // purge of conversation B's objects would break conversation A history.
+    if (
+      attachmentPath &&
+      attachmentPath.split('/')[3].toLowerCase() !== conversationId.toLowerCase()
+    ) {
+      throw new BadRequestException('attachmentPath does not belong to this conversation.');
     }
     const clientMessageIdValue = clientMessageId?.trim() || null;
 
@@ -360,7 +393,11 @@ export class ConversationsService {
         .values({
           conversation_id: conversationId,
           sender_id: userId,
+          // P2-482 (run #294): photo attachment. `content` is NOT NULL in the
+          // schema, so a photo-only message persists the empty string — the
+          // API shape distinguishes photo-only via attachment_path ≠ null.
           content: trimmed,
+          attachment_path: attachmentPath ?? null,
           client_message_id: clientMessageIdValue,
         })
         .onConflictDoNothing()
@@ -437,6 +474,139 @@ export class ConversationsService {
     }
 
     return { ...inserted, sender: await this.fetchSenderView(userId) };
+  }
+
+  /**
+   * P2-514 (run #295): sender-only soft delete. The row becomes a tombstone
+   * (deleted_at stamped, content/attachment blanked in the SAME update so no
+   * payload that still reads the row leaks text or a photo reference), the
+   * room learns via the gateway's `dm-deleted` emit, and the stored photo
+   * object is freed (best-effort, AFTER the tx commits — the cap reflects
+   * reality again).
+   *
+   * Lock invariant (same contract as sendMessage): the conversation-row FOR
+   * UPDATE serializes participant-set mutations; none exist today but a
+   * future leave/remove MUST take this same lock first.
+   *
+   * Errors are uniform: 404 for unknown/already-deleted/no-such-row (no
+   * existence leak), 403 for a participant who isn't the sender, 403 for a
+   * non-participant via assertParticipant.
+   */
+  async deleteMessage(
+    userId: string,
+    conversationId: string,
+    messageId: string,
+  ): Promise<PersonalMessage> {
+    let deletedPath: string | null = null;
+
+    const updated = await this.db.transaction(async (tx) => {
+      const [convRow] = await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .limit(1)
+        .for('update');
+      if (!convRow) {
+        throw new NotFoundException('Conversation not found.');
+      }
+
+      await this.assertParticipant(userId, conversationId);
+
+      // Pre-read classifies + captures the photo path: UPDATE … RETURNING
+      // yields the POST-update row, so reading attachment_path from the
+      // claim would always hand back NULL (PR-Agent r1 on PR #422 — caught
+      // live because the unit stub returned a pre-update shape). One
+      // indexed point read; deletedPath comes from HERE, never the claim.
+      const [row] = await tx
+        .select({
+          id: personal_messages.id,
+          sender_id: personal_messages.sender_id,
+          deleted_at: personal_messages.deleted_at,
+          attachment_path: personal_messages.attachment_path,
+        })
+        .from(personal_messages)
+        .where(
+          and(
+            eq(personal_messages.id, messageId),
+            eq(personal_messages.conversation_id, conversationId),
+          ),
+        )
+        .limit(1);
+      // Uniform 404: unknown id AND already-deleted read identically (no
+      // existence leak). isNull — NEVER eq(col, null) (run #1 class).
+      if (!row || row.deleted_at != null) {
+        throw new NotFoundException('Message not found.');
+      }
+      if (row.sender_id !== userId) {
+        throw new ForbiddenException('Only the sender can delete this message.');
+      }
+      deletedPath = row.attachment_path;
+
+      // The claim UPDATE keeps its full guard (id + conv + sender +
+      // still-live): a concurrent delete of the same message wins the race
+      // and empties our claim — truthful 404 for the loser, never a double
+      // tombstone stamp.
+      const claimed = await tx
+        .update(personal_messages)
+        .set({ deleted_at: new Date(), deleted_by: userId, content: '', attachment_path: null })
+        .where(
+          and(
+            eq(personal_messages.id, messageId),
+            eq(personal_messages.conversation_id, conversationId),
+            eq(personal_messages.sender_id, userId),
+            isNull(personal_messages.deleted_at),
+          ),
+        )
+        .returning({
+          id: personal_messages.id,
+          conversation_id: personal_messages.conversation_id,
+          created_at: personal_messages.created_at,
+          client_message_id: personal_messages.client_message_id,
+          deleted_at: personal_messages.deleted_at,
+          deleted_by: personal_messages.deleted_by,
+        });
+
+      if (claimed.length === 0) {
+        throw new NotFoundException('Message not found.');
+      }
+
+      return claimed[0];
+    });
+
+    // Storage object freed AFTER commit, best-effort and FIRE-AND-FORGET
+    // (PR-Agent r5 MINOR on PR #422: the raw fetch has no timeout, so an
+    // awaited call let a hung SeaweedFS delay the 200 AND the dm-deleted
+    // broadcast for every open client). The tombstone is the source of
+    // truth; an orphaned object only wastes cap slots until the
+    // conversation-purge sweep. deleteDmImage swallows failures internally
+    // and logs/Sentries the degraded case itself — the dispatched log below
+    // never claims the object WAS freed (r3).
+    if (deletedPath) {
+      void this.storageService.deleteDmImage(deletedPath).catch(() => undefined);
+      this.logger.log(
+        `DM photo delete dispatched (best-effort): userId=${userId} conversationId=${conversationId} path surface=dm`,
+      );
+    }
+
+    this.logger.log(
+      `DM message deleted: userId=${userId} conversationId=${conversationId} messageId=${messageId}`,
+    );
+
+    // Room broadcast (dm-deleted): every open thread re-renders the
+    // tombstone live. Payload carries the ids only — the content is gone.
+    this.realtime.emitToConversationRoom(conversationId, 'dm-deleted', {
+      conversationId,
+      messageId,
+      deletedAt: updated.deleted_at,
+      clientMessageId: updated.client_message_id ?? null,
+    });
+
+    return {
+      ...updated,
+      content: '',
+      attachment_path: null,
+      sender: await this.fetchSenderView(userId),
+    };
   }
 
   /**
@@ -544,6 +714,7 @@ export class ConversationsService {
         avatar_url: r.sender_avatar,
       },
       content: r.content,
+      attachment_path: r.attachment_path ?? null,
       created_at: r.created_at,
     };
   }
@@ -566,6 +737,7 @@ interface RawMessageRow {
   id: string;
   conversation_id: string;
   content: string;
+  attachment_path?: string | null;
   created_at: Date;
   sender_id: string;
   sender_name: string | null;

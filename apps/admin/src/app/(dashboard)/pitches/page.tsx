@@ -16,6 +16,7 @@ import StatusBadge from '@/components/StatusBadge';
 import Pagination from '@/components/Pagination';
 import PitchFormDrawer from '@/components/PitchFormDrawer';
 import ScheduleDrawer from '@/components/ScheduleDrawer';
+import { useOnline } from '@/lib/use-online';
 import DataTable, { type ColumnDef } from '@/components/DataTable';
 import RecordDrawer from '@/components/RecordDrawer';
 import type { PitchFormResult } from '@/components/PitchFormDrawer';
@@ -36,6 +37,7 @@ export default function AdminPitchesPage() {
   const t = useTranslations('adminPitches');
   const ts = useTranslations('status');
   const tc = useTranslations('common');
+  const online = useOnline();
   // hq namespace reuse for CSV export headers that adminPitches doesn't define
   // (city/phone/ID — run #243). Same pattern as venues page using ts() for the
   // approved column header.
@@ -325,6 +327,9 @@ export default function AdminPitchesPage() {
                 <>
                 <button
                   onClick={() => toggleActive(selected)}
+                  disabled={!online}
+                  title={!online ? tc('offlineActionTitle') : undefined}
+                  aria-disabled={!online}
                   aria-label={selected.is_active ? ts('inactive') : ts('active')}
                   className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                 >

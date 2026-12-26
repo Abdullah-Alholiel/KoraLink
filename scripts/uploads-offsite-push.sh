@@ -21,13 +21,21 @@
 #         GET it back, byte-assert, DELETE it (proves the WRITE path too)
 #      c. sample: re-verify the manifest sha256 of objects FROM THE EXTRACTED
 #         COPY on disk (every object when <200, else a deterministic sample)
-#   6. push both ciphertexts to the private GitHub backup repo via
-#      `gh api --input` (base64 OUTSIDE jq — age output is binary; the
+#   6. push all ciphertexts (parts + manifest) to the private GitHub backup
+#      repo via `gh api --input` (base64 OUTSIDE jq — age output is binary; the
 #      2026-11-29 U+FFFD corruption lesson is inherited from
-#      db-offsite-push.sh, which this script is modeled on)
-#   7. remote verification: re-fetch each blob RAW, decrypt, compare the
-#      archive sha + manifest shas; a corrupt remote blob is overwritten
-#      once and re-verified (recovery overwrite, same as the DB script)
+#      db-offsite-push.sh, which this script is modeled on) through the
+#      P2-498 idempotent ladder (run #283, ported from the db script):
+#      remote-sha probe → byte-identical SKIP → RECOVERY OVERWRITE carrying
+#      the current remote sha → sha-less fresh PUT — a retry of an
+#      already-pushed blob no longer 422s ("sha wasn't supplied") and kills
+#      the nightly. A foreign stale part-set in the month dir (part-size
+#      change between attempts) is PRUNED before pushing, behind a fail-safe
+#      listing guard (transient API failure never reads as "nothing to prune").
+#   7. remote verification: re-fetch each blob RAW (git/blobs endpoint —
+#      charset-safe per D-20261207-03), compare byte-identical; a corrupt
+#      remote blob is overwritten once (recovery overwrite) and re-verified
+#      (same as the DB script)
 #   8. mark the run pushed (manifest digest + last-success state for the
 #      watchdog §4c-bis freshness check via uploads-offsite-freshness.sh)
 #
@@ -55,6 +63,14 @@
 #                               real; verification without a remote write)
 #   UPLOADS_OFFSITE_RESTORE_TEST=0  skip restore check B (canary + sample)
 #   OFFSITE_PART_BYTES=N  override the shard part size (default 64MB, floor 4096)
+#   UPLOADS_OFFSITE_LABEL=<name>  (D-20261207-03, 2026-12-18) tag a SECOND
+#                               source (e.g. `prod`): archives become
+#                               koralink-uploads-<name>-<stamp> under
+#                               uploads-<name>/YYYY/MM/ in the backup repo, so a
+#                               prod copy can never be confused with (or
+#                               overwrite) a staging copy. Empty (default) =
+#                               the original staging names + paths, unchanged.
+#                               Allowed: [a-z0-9-], 1-20 chars.
 #
 # RESTORE (P2-452 sharded layout): reassemble the parts IN ORDER, then decrypt:
 #   cat koralink-uploads-<stamp>.tar.gz.age.part-* \   # zero-padded = glob order
@@ -73,8 +89,16 @@ STATE_DIR="${UPLOADS_OFFSITE_STATE_DIR:-/home/ubuntu/backups/koralink-uploads/.o
 SKIP_PUSH="${UPLOADS_OFFSITE_SKIP_PUSH:-0}"
 RESTORE_TEST="${UPLOADS_OFFSITE_RESTORE_TEST:-1}"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
+LABEL="${UPLOADS_OFFSITE_LABEL:-}"
+case "$LABEL" in
+  '') ;;
+  # explicit list, not a range: [a-z] is locale-collation dependent in bash
+  *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) echo "UPLOADS OFFSITE FAIL: UPLOADS_OFFSITE_LABEL must match [a-z0-9-] (got '$LABEL')" >&2; exit 1 ;;
+esac
+[ "${#LABEL}" -le 20 ] || { echo "UPLOADS OFFSITE FAIL: UPLOADS_OFFSITE_LABEL longer than 20 chars" >&2; exit 1; }
 WORK="$(mktemp -d /tmp/koralink-uploads-offsite.XXXXXX)"
-ARCHIVE_BASE="koralink-uploads-${STAMP}"
+ARCHIVE_BASE="koralink-uploads-${LABEL:+${LABEL}-}${STAMP}"
+REMOTE_DIR="uploads${LABEL:+-${LABEL}}"
 # P2-452 (run #268): ENCRYPT-THEN-SPLIT. The archive ciphertext is produced
 # exactly as before (age over the whole tar.gz), then split into
 # OFFSITE_PART_BYTES (default 64MB, floor 4096) byte-range parts pushed as
@@ -356,41 +380,135 @@ PYEOF
 fi
 
 # --- 5) push ciphertexts (gh api; base64 OUTSIDE jq) ----------------------------
+# P2-498 (run #283): the db script's push ladder (remote_sha_of → byte-identical
+# SKIP → RECOVERY OVERWRITE with the current remote sha → re-verify) is ported
+# here. The old uploads path did a blind Contents PUT with no `sha`: any retry
+# of an already-pushed blob (network blip mid-run, timer retry, operator re-run)
+# died on GitHub 422 "sha was not supplied" and the nightly failed hard.
+# jq --rawfile is SAFE here because it reads the BASE64 output (pure ASCII),
+# never raw ciphertext — the db script's 2026-11-29 U+FFFD lesson.
 push_blob() {
-  # $1 = local file, $2 = repo path; echoes the commit sha on success
-  local LOCAL="$1" REPO_PATH="$2" API_URL
+  # $1 = local file, $2 = repo path, $3 = OPTIONAL existing blob sha —
+  # carrying it makes the PUT an idempotent recovery overwrite instead of a 422.
+  local LOCAL="$1" REPO_PATH="$2" EXISTING_SHA="${3:-}" API_URL
   API_URL="repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}"
   local ENC_B64 BODY_JSON
   ENC_B64="$WORK/push.b64"
   base64 -w0 "$LOCAL" > "$ENC_B64"
   [ -s "$ENC_B64" ] || fail "base64 encoding produced empty output ($REPO_PATH)"
   BODY_JSON="$WORK/push-body.json"
-  jq -n --arg msg "uploads offsite backup ${ARCHIVE_BASE}: ${REPO_PATH}" \
-        --rawfile content "$ENC_B64" \
-        '{message: $msg, content: $content}' > "$BODY_JSON"
+  if [ -n "$EXISTING_SHA" ]; then
+    jq -n --arg msg "uploads offsite backup ${ARCHIVE_BASE}: ${REPO_PATH} (recovery overwrite of corrupt blob)" \
+          --arg sha "$EXISTING_SHA" \
+          --rawfile content "$ENC_B64" \
+          '{message: $msg, sha: $sha, content: $content}' > "$BODY_JSON"
+  else
+    jq -n --arg msg "uploads offsite backup ${ARCHIVE_BASE}: ${REPO_PATH}" \
+          --rawfile content "$ENC_B64" \
+          '{message: $msg, content: $content}' > "$BODY_JSON"
+  fi
   gh api --method PUT "$API_URL" --input "$BODY_JSON" --jq '.commit.sha'
 }
 
-verify_remote_blob() {
-  # $1 = repo path, $2 = local plaintext original; decrypts the remote
-  # blob and byte-compares with the local original. Returns non-zero on mismatch.
-  local REPO_PATH="$1" ORIGINAL="$2" API_URL
-  API_URL="repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}"
-  gh api "$API_URL" -H "Accept: application/vnd.github.raw" > "$WORK/remote.age" 2>/dev/null || return 1
-  [ -s "$WORK/remote.age" ] || return 1
-  "$AGE_BIN" -d -i "$KEY_FILE" -o "$WORK/remote.plain" "$WORK/remote.age" 2>/dev/null || return 1
-  cmp -s "$WORK/remote.plain" "$ORIGINAL"
+remote_sha_of() {
+  # 40-char hex blob sha, or empty for a true 404 (file absent). A transient
+  # API failure must NOT read as "absent" — that would fire a sha-less
+  # Contents PUT (422) and kill the nightly on a network blip. 404 = genuinely
+  # absent; anything else retries once, then fails loud — uniform with the
+  # fail-safe stale-set listing guard below.
+  local ATTEMPT=0 ERR="$WORK/sha.err"
+  while :; do
+    if SHA="$(gh api "repos/${GH_BACKUP_REPO}/contents/$1" --jq .sha 2>"$ERR")"; then
+      if [ ${#SHA} -eq 40 ]; then printf '%s' "$SHA"; else printf ''; fi
+      return 0
+    fi
+    if grep -q "HTTP 404" "$ERR" 2>/dev/null; then
+      printf ''   # file genuinely absent
+      return 0
+    fi
+    ATTEMPT=$((ATTEMPT + 1))
+    if [ "$ATTEMPT" -ge 2 ]; then
+      fail "remote sha lookup FAILED twice for $1 — cannot verify whether a blob is already pushed (a blind PUT would 422); resolve the API/network issue and retry"
+    fi
+    sleep 5
+  done
+}
+
+verify_remote_raw() {
+  # $1 = blob sha, $2 = local ciphertext file. Fetch RAW through the GIT BLOB
+  # endpoint (charset-safe per D-20261207-03 — the contents endpoint
+  # charset-transcodes small binary blobs) and byte-compare. Non-zero on any
+  # mismatch or fetch failure; the caller's recovery-overwrite branch re-pushes
+  # the locally proven bytes and re-verifies, so a flaky probe degrades to an
+  # idempotent overwrite — never to a false SKIP.
+  gh api "repos/${GH_BACKUP_REPO}/git/blobs/$1" -H "Accept: application/vnd.github.raw" \
+    > "$WORK/remote-skip.age" 2>/dev/null || return 1
+  [ -s "$WORK/remote-skip.age" ] || return 1
+  cmp -s "$WORK/remote-skip.age" "$2"
 }
 
 if [ "$SKIP_PUSH" = "1" ]; then
   log "SKIP PUSH (UPLOADS_OFFSITE_SKIP_PUSH=1) — local pipeline verified; remote push skipped"
-  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, remote push skipped"
+  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, $N_PARTS part(s), remote push skipped"
   exit 0
 fi
 
-YYYY="$(date -u +%Y)"; MM="$(date -u +%m)"
-ARCHIVE_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.tar.gz.age"
-MANIFEST_PATH="uploads/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
+# P2-470 (run #281): the month dir derives from the ARCHIVE's OWN stamp
+# (embedded in ARCHIVE_BASE at :92), not the run date — a month-boundary
+# retry (archive stamped 12-31 23:59, push landing 01-01) must land on the
+# SAME path the original push used, or restore lookups by name miss the
+# parts (the stale-part prune is also scoped to one month dir).
+YM_STAMP="$(printf '%s' "$ARCHIVE_BASE" | grep -oE '20[0-9]{6}' | head -1 || true)"
+YYYY="${YM_STAMP:0:4}"; MM="${YM_STAMP:4:2}"
+case "$YYYY$MM" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) YYYY="$(date -u +%Y)"; MM="$(date -u +%m)" ;; esac
+ARCHIVE_PATH="${REMOTE_DIR}/${YYYY}/${MM}/${ARCHIVE_BASE}.tar.gz.age"
+MANIFEST_PATH="${REMOTE_DIR}/${YYYY}/${MM}/${ARCHIVE_BASE}.manifest.json.age"
+
+# P2-498 (run #283): stale-set prune, ported from the db script (r2+r4
+# IMPORTANT on PR #373). A PART_BYTES change between a failed push and its
+# retry of the SAME archive leaves the OLD part-set on the remote next to the
+# new one — the restore recipe (`cat <file>.age.part-*`) would interleave both
+# sets into a corrupt reassembly that only surfaces during disaster recovery.
+# Before pushing, delete remote parts of THIS archive that do not belong to
+# the current set (replaceable data: the local ciphertext is proven intact and
+# fully re-pushable; the guard is a no-op unless a stale set actually exists).
+# Fail-safe listing (r4): a transient API failure must NEVER read as
+# "nothing to prune" — 404 = the month dir does not exist yet (first push —
+# legitimately nothing to prune); anything else retries once, then fails loud.
+LIST_RETRY=0
+while :; do
+  if LISTING="$(gh api "repos/${GH_BACKUP_REPO}/contents/${REMOTE_DIR}/${YYYY}/${MM}" --jq '.[] | .name + " " + .sha' 2>"$WORK/list.err")"; then
+    break
+  fi
+  if grep -q "HTTP 404" "$WORK/list.err" 2>/dev/null; then
+    LISTING=""  # month dir does not exist yet — nothing to prune
+    break
+  fi
+  LIST_RETRY=$((LIST_RETRY + 1))
+  if [ "$LIST_RETRY" -ge 2 ]; then
+    fail "remote listing FAILED twice (${REMOTE_DIR}/${YYYY}/${MM}) — cannot verify the remote part-set state before pushing; resolve manually (a stale set from a part-size change would corrupt the restore glob)"
+  fi
+  sleep 5
+done
+if [ -n "$LISTING" ]; then
+  while read -r NAME SHA; do
+    [ -n "$NAME" ] || continue
+    case "$NAME" in
+      "${ARCHIVE_BASE}.tar.gz.age.part-"*)
+        case "$NAME" in
+          *"-of-${N_PARTS}") ;;  # current set — keep
+          *)
+            gh api -X DELETE "repos/${GH_BACKUP_REPO}/contents/${REMOTE_DIR}/${YYYY}/${MM}/${NAME}" \
+              -f "message=uploads offsite backup ${ARCHIVE_BASE}: prune stale part ${NAME} (part-size changed between attempts)" \
+              -f "sha=${SHA}" >/dev/null \
+              && log "PRUNED stale remote part ${NAME}" \
+              || fail "stale-part prune FAILED for ${NAME} — a mixed part-set would corrupt the restore glob; resolve manually before retrying"
+            ;;
+        esac
+        ;;
+    esac
+  done <<< "$LISTING"
+fi
 
 # P2-452: every ciphertext file (archive parts + manifest) pushes through the
 # SAME primitive; parts verify RAW byte-identical (an age decrypt of a
@@ -401,25 +519,45 @@ push_verified() {
   # remote blob is the ciphertext, so it raw-compares against the local
   # ciphertext file (never the plaintext — r1 CRITICAL on PR #373). Plaintext
   # integrity was already proven locally by checks 1-3 (age round-trip).
+  # P2-498 ladder (ported from the db script): sha-probe first — a byte-identical
+  # remote blob is SKIPped (idempotent re-run), a DIFFERENT one is recovered by
+  # an overwrite PUT carrying the CURRENT remote sha (the 2026-11-29
+  # corrupt-blob lesson), and the fresh path is the sha-less first PUT. Every
+  # branch ends in the same raw re-verify; fail loud only if that fails.
   local LOCAL_ENC="$1" REPO_PATH="$2" LOCAL_PLAIN="${3:-}"
-  local COMMIT
-  COMMIT="$(push_blob "$LOCAL_ENC" "$REPO_PATH")" \
-    || fail "gh api push failed for $REPO_PATH (repo exists? PAT has Contents:write? network?)"
-  log "PUSHED ${REPO_PATH} commit ${COMMIT}"
-  local CMP_SRC="${LOCAL_PLAIN:-$LOCAL_ENC}"
+  local EXISTING_SHA COMMIT
+  EXISTING_SHA="$(remote_sha_of "$REPO_PATH")"
+  if [ -n "$EXISTING_SHA" ] && verify_remote_raw "$EXISTING_SHA" "$LOCAL_ENC"; then
+    log "SKIP: ${REPO_PATH} exists, raw byte-identical"
+    return 0
+  fi
+  if [ -n "$EXISTING_SHA" ]; then
+    log "remote blob differs/corrupt — RECOVERY OVERWRITE (remote sha ${EXISTING_SHA})"
+    COMMIT="$(push_blob "$LOCAL_ENC" "$REPO_PATH" "$EXISTING_SHA")" \
+      || fail "recovery overwrite PUT failed for $REPO_PATH (remote sha moved? re-run the push)"
+    log "RECOVERY OVERWRITE DONE: commit ${COMMIT}"
+  else
+    COMMIT="$(push_blob "$LOCAL_ENC" "$REPO_PATH")" \
+      || fail "gh api push failed for $REPO_PATH (repo exists? PAT has Contents:write? network?)"
+    log "PUSHED ${REPO_PATH} commit ${COMMIT}"
+  fi
+  local CMP_SRC="${LOCAL_PLAIN:-$LOCAL_ENC}" BLOB_SHA
   API_URL="repos/${GH_BACKUP_REPO}/contents/${REPO_PATH}"
-  gh api "$API_URL" -H "Accept: application/vnd.github.raw" > "$WORK/remote-verify.age" 2>/dev/null \
+  # 2026-12-18 (D-20261207-03 prod run): fetch through the GIT BLOB endpoint,
+  # not contents/ — GitHub's contents API (raw AND base64) charset-detects
+  # small binary blobs and served a ~300-byte age file transcoded as UTF-16,
+  # while the stored blob was byte-identical (proved via git/blobs). The
+  # blob endpoint returns the stored bytes verbatim.
+  BLOB_SHA="$(gh api "$API_URL" --jq '.sha' 2>/dev/null)" \
+    || fail "remote sha lookup FAILED for $REPO_PATH"
+  [ -n "$BLOB_SHA" ] || fail "remote sha empty for $REPO_PATH"
+  gh api "repos/${GH_BACKUP_REPO}/git/blobs/${BLOB_SHA}" -H "Accept: application/vnd.github.raw" \
+    > "$WORK/remote-verify.age" 2>/dev/null \
     || fail "remote fetch FAILED for $REPO_PATH"
   [ -s "$WORK/remote-verify.age" ] || fail "remote fetch empty for $REPO_PATH"
   cmp -s "$WORK/remote-verify.age" "$CMP_SRC" \
     || fail "remote blob verification FAILED for $REPO_PATH — upload not provably intact; run NOT marked pushed"
 }
-
-if [ "$SKIP_PUSH" = "1" ]; then
-  log "SKIP PUSH (UPLOADS_OFFSITE_SKIP_PUSH=1) — local pipeline verified; remote push skipped"
-  log "UPLOADS OFFSITE OK (skip-push mode): $N_OBJECTS objects, $ENC_BYTES archive ciphertext, $N_PARTS part(s), remote push skipped"
-  exit 0
-fi
 
 IDX=0
 for PART in "${PARTS[@]}"; do
@@ -428,6 +566,8 @@ for PART in "${PARTS[@]}"; do
   push_verified "$PART" "${ARCHIVE_PATH}.part-${SUF}-of-${N_PARTS}" ""
   log "REMOTE OK: part ${IDX}/${N_PARTS} raw byte-identical"
 done
+# P2-498: the manifest rides the SAME ladder as the parts — it is a blob like
+# any other, so a retry of a pushed manifest 422s under a blind PUT too.
 push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age" "$MANIFEST_PATH" ""
 log "REMOTE OK: ${MANIFEST_PATH} raw byte-identical (decryptability proven locally by the round-trip check)"
 

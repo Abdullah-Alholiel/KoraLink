@@ -34,18 +34,33 @@ ARG NEXT_PUBLIC_POSTHOG_HOST
 ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_ENV
 ARG NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR
-# Build identity (D-20261211-01, run #267) — accepted for parity with the
-# player-pwa image (CI passes --build-arg GIT_SHA to all three); the admin
-# console currently exposes it nowhere (no §8-equivalent probe needed yet).
+# t_21195f09 (owner P1 observability): Sentry release baked into the bundle —
+# Docker contexts carry NO .git, so the SDK's git fallback finds nothing and
+# every admin error lands on one un-versioned release. The SDK reads
+# process.env.SENTRY_RELEASE at build time (value-injection loader) and the
+# client config applies it. Unset → nothing injected (option omits itself).
+ARG SENTRY_RELEASE
+# Build identity (D-20261211-01, run #267; t_c5024f74 2026-12-17) — accepted
+# for parity with the player-pwa image (CI passes --build-arg GIT_SHA to all
+# three; the admin console currently exposes it nowhere — no §8-equivalent
+# probe needed yet). Coolify needs NO hand-set variable: Docker resolves a
+# later ARG from an earlier ARG on the SAME stage, so GIT_SHA falls through
+# to SOURCE_COMMIT — the commit Coolify itself provides when the app's
+# "Source commit availability" is set to "Available during build" (verified
+# in coollabsio/coolify ApplicationDeploymentJob::generate_env_variables —
+# include_source_commit_in_build puts SOURCE_COMMIT on the --build-arg list;
+# v4.0.0-beta.450+, this VPS runs .462).
 # ARG only (no ENV): builder-stage ENV does not reach the runner stage, and
 # nothing here reads it (Reviewer A run #267 minor).
-ARG GIT_SHA
+ARG SOURCE_COMMIT
+ARG GIT_SHA=$SOURCE_COMMIT
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_POSTHOG_KEY=$NEXT_PUBLIC_POSTHOG_KEY \
     NEXT_PUBLIC_POSTHOG_HOST=$NEXT_PUBLIC_POSTHOG_HOST \
     NEXT_PUBLIC_SENTRY_DSN=$NEXT_PUBLIC_SENTRY_DSN \
     NEXT_PUBLIC_SENTRY_ENV=$NEXT_PUBLIC_SENTRY_ENV \
     NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=$NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR \
+    SENTRY_RELEASE=$SENTRY_RELEASE \
     NEXT_TELEMETRY_DISABLED=1
 
 # KORALINK_NO_RESTART: the postbuild hook (sync-standalone.mjs) restarts the
@@ -68,6 +83,15 @@ RUN test -f .next/standalone/app/server.js || \
 # build the standalone app dir is "app" (singular), so that copy is junk —
 # remove it before the runner stage copies the tree into the image.
 RUN rm -rf .next/standalone/apps
+
+# Bake build identity (t_c5024f74, 2026-12-17): the ARGs above resolved
+# GIT_SHA from SOURCE_COMMIT (Coolify's commit) — mirror the player-pwa image
+# and persist it to public/build-id.txt so the running admin can serve it and
+# future probes can pin the admin build the same way release-verify §8 pins
+# the PWA. AFTER the expensive build step (per-commit value would bust every
+# layer below). The runner stage COPYs public to ./app/public (WORKDIR /app),
+# so the file serves at /build-id.txt next to the nested server.js.
+RUN mkdir -p public && printf '%s' "$GIT_SHA" > public/build-id.txt
 
 # ── Stage 3: Runner ──────────────────────────────────────────────────────────
 FROM node:22-alpine AS runner

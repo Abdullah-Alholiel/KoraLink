@@ -67,8 +67,27 @@ export const DISPUTE_PATH_RE =
 export const CHAT_PATH_RE =
   /^\/media\/chat\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{64}\.(jpg|png|webp)$/i;
 
+/**
+ * Managed DM-photo path: `/media/dm/<conversationId>/<sha256>.<ext>` (P2-482,
+ * run #294). Same strict shape as CHAT_PATH_RE — uuid conversation id,
+ * 64-hex content-addressed upload id, image ext only. Shared by
+ * StorageService.isManagedDmPath, MediaService and SendMessageDto so the
+ * DTO-level 400 and the storage-level pin can never drift apart. DM photos
+ * use their OWN `dm/` prefix, NEVER `chat/`: the match-chat orphan reaper's
+ * LEG B reaps chat/<matchId>/ prefixes whose MATCH row is gone, which would
+ * delete DM photos whenever the conversation's originating match is purged.
+ */
+export const DM_PATH_RE =
+  /^\/media\/dm\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{64}\.(jpg|png|webp)$/i;
+
 /** Max evidence attachments per dispute submission (run #244). */
 export const MAX_DISPUTE_ATTACHMENTS = 3;
+
+/** Max DM-photo bytes per upload — same 3 MB ceiling as chat (P2-482, run #294). */
+export const MAX_DM_BYTES = 3 * 1024 * 1024;
+
+/** Abuse-cost ceiling: max stored objects per conversation prefix. */
+export const MAX_DM_UPLOAD_OBJECTS = 100;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -80,7 +99,13 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * class and media.service.ts maps it by instanceof.
  */
 export class StorageNotConfiguredError extends Error {
-  constructor(surface: 'venues' | 'avatars' | 'disputes') {
+  // 'chat' added (run #277, P2-485): putChatImage reports its own surface —
+  // resolveSurface already routes /media/chat keys to surface 'chat', so the
+  // constructor message stays accurate. 'dm' added (run #294, P2-482) the
+  // same way for /media/dm keys.
+  constructor(
+    surface: 'venues' | 'avatars' | 'disputes' | 'chat' | 'dm',
+  ) {
     super(`${surface} bucket not configured`);
     this.name = 'StorageNotConfiguredError';
   }
@@ -98,13 +123,33 @@ export class StorageNotConfiguredError extends Error {
  */
 export class StorageUploadRejectedError extends Error {
   constructor(
-    public readonly reason: 'unsupported-type' | 'too-large' | 'surface-cap',
+    public readonly reason:
+      | 'unsupported-type'
+      | 'too-large'
+      | 'surface-cap'
+      | 'bad-request-input',
     message: string,
   ) {
     super(message);
     this.name = 'StorageUploadRejectedError';
   }
 }
+
+/**
+ * Run #279 (Reviewer A): a prefix listing that can PROVE it saw every page
+ * (listed=true) vs one that could not (listed=false — transport throw, a
+ * non-OK page, or storage env unconfigured). The legacy `list*Objects`
+ * methods keep their fail-open shape for the upload-cap/serve paths; the
+ * orphan reapers consume the `*Checked` wrappers so a persistent storage
+ * outage raises the tick-level signal instead of silently skipping forever
+ * (the run-#276 "prefix list(s) failed" Sentry signal was DEAD code: the
+ * old lister swallowed every error into `[]`, so `listed:false` could
+ * never fire).
+ */
+export type StorageListing = {
+  listed: boolean;
+  objects: Array<{ key: string; uploadId: string; lastModified: Date | null }>;
+};
 
 /** Magic-byte sniffing — never trust the client-declared Content-Type. */
 function sniffMime(buf: Buffer): string | null {
@@ -150,6 +195,9 @@ export class StorageService {
   private warnedAvatarServe = false;
   private warnedAvatarDelete = false;
   private warnedDisputeServe = false;
+  // dm flags (P2-482, run #294) — separate flags per surface+operation.
+  private warnedDmServe = false;
+  private warnedDmDelete = false;
   private warnedDisputeDelete = false;
   private warnedChatServe = false;
   private warnedChatDelete = false;
@@ -222,7 +270,9 @@ export class StorageService {
   async putVenueImage(venueId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.venuesConfigured) throw new StorageNotConfiguredError('venues');
     void declaredMime; // never trusted — magic bytes only (same rule as avatars)
-    if (!buf.length) throw new Error('empty body');
+    // Run #279 (Reviewer A): client-input conditions are typed rejections
+    // (P2-485 pattern) — bare Error escaped as a 500 on a client mistake.
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_UPLOAD_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_UPLOAD_BYTES} byte cap)`);
     // Magic bytes ONLY (PR-Agent r1 run #170): a client-declared Content-Type
@@ -330,7 +380,9 @@ export class StorageService {
   async putAvatar(userId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.avatarConfigured) throw new StorageNotConfiguredError('avatars');
     void declaredMime; // never trusted — magic bytes only (same rule as venues)
-    if (!buf.length) throw new Error('empty body');
+    // Run #279 (Reviewer A): typed rejection (P2-485 pattern) — bare Error
+    // escaped as a 500 on a client mistake.
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_AVATAR_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_AVATAR_BYTES} byte cap)`);
     const mime = sniffMime(buf);
@@ -417,10 +469,13 @@ export class StorageService {
   /** Bucket + S3 key for a managed path, or null when the prefix is not one this module owns. */
   resolveManagedObject(
     path: string,
-  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' | 'chat' } | null {
+  ): { bucket: string; key: string; surface: 'venues' | 'avatars' | 'disputes' | 'chat' | 'dm' } | null {
     if (typeof path !== 'string' || path.includes('..')) return null;
     if (this.isManagedChatPath(path)) {
       return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'chat' };
+    }
+    if (this.isManagedDmPath(path)) {
+      return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'dm' };
     }
     if (this.isManagedDisputePath(path)) {
       return { bucket: this.bucket, key: path.slice('/media/'.length), surface: 'disputes' };
@@ -448,8 +503,11 @@ export class StorageService {
   async putDisputeAttachment(disputeId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
     if (!this.venuesConfigured) throw new StorageNotConfiguredError('disputes');
     void declaredMime; // never trusted — magic bytes only
-    if (!UUID_RE.test(disputeId)) throw new Error('invalid dispute id');
-    if (!buf.length) throw new Error('empty body');
+    // Run #279 (Reviewer A): client-input conditions are typed rejections
+    // (P2-485 pattern) — bare Error escaped as a 500 on a client mistake.
+    if (!UUID_RE.test(disputeId))
+      throw new StorageUploadRejectedError('bad-request-input', 'invalid dispute id');
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_DISPUTE_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_DISPUTE_BYTES} byte cap)`);
     const mime = sniffMime(buf);
@@ -503,13 +561,31 @@ export class StorageService {
    * equivalent SigV4 output (the verb enters the canonical request only).
    * P2-428, run #247.
    */
-  async listDisputeObjects(
+  /**
+   * Shared prefix lister (run #279 refactor of the P2-428/P2-479 listers).
+   *
+   * The raw S3 LIST verb is NOT in sigv4Request's method union, so the list
+   * call reuses the signing core with 'GET' + a pre-encoded canonical query —
+   * equivalent SigV4 output (the verb enters the canonical request only).
+   * P2-428, run #247.
+   *
+   * Returns `{ listed, objects }` (run #279, Reviewer A): `listed` is FALSE
+   * when storage env is unconfigured, the transport throws, or ANY page
+   * answers non-OK — the pre-refactor code silently `break`-ed to partial
+   * rows on `!res.ok`, which the reapers cannot distinguish from a clean
+   * empty bucket. Callers that need the proof use the `*Checked` wrappers;
+   * the legacy `list*Objects` methods keep the fail-open contract (docstring
+   * below) for the upload-cap and serve paths.
+   */
+  private async listObjectsRaw(
     prefix: string,
-  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
-    if (!this.venuesConfigured) return [];
-    if (!prefix.startsWith('disputes/')) return [];
+    kind: 'disputes' | 'chat' | 'dm',
+  ): Promise<StorageListing> {
+    if (!this.venuesConfigured) return { listed: false, objects: [] };
+    if (!prefix.startsWith(`${kind}/`)) return { listed: false, objects: [] };
     const out: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
     let token: string | null = null;
+    let listed = true;
     try {
       do {
         // SigV4 REQUIRES canonical query params sorted by encoded key name —
@@ -527,7 +603,12 @@ export class StorageService {
           {},
           listQ,
         );
-        if (!res.ok) break;
+        if (!res.ok) {
+          // Run #279: a non-OK page is a listing failure, not a short read —
+          // the old `break` handed the reaper a silently truncated list.
+          listed = false;
+          break;
+        }
         const xml = await res.text();
         // Parse per-<Contents> block — the page holds one LastModified PER key.
         for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
@@ -541,12 +622,59 @@ export class StorageService {
           out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
         }
         token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
-        if (out.length > 10_000) break; // paranoid loop guard
+        if (out.length > 10_000) {
+          // Run #279 (PR-Agent r1 M3): a guard-truncated list is NOT proved
+          // complete — Checked callers must see listed:false (LEG B candidate
+          // enumeration may under-select, but it must never claim a full read).
+          listed = false;
+          break; // paranoid loop guard
+        }
       } while (token);
     } catch {
-      return []; // fail-open (see docstring)
+      listed = false; // transport failure — NOT a clean empty listing
     }
-    return out;
+    return { listed, objects: listed ? out : [] };
+  }
+
+  /**
+   * Fail-open dispute listing for the UPLOAD cap path (P2-428): a storage
+   * list hiccup can never block an upload (the DB-level unique index and
+   * the attach-path cap stay the correctness owners). The orphan reaper
+   * must NOT use this — it takes `listDisputeObjectsChecked`.
+   */
+  async listDisputeObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    return (await this.listObjectsRaw(prefix, 'disputes')).objects;
+  }
+
+  /**
+   * Checked variant (run #279): reports whether the listing PROVED
+   * complete. The orphan dispute reaper skips a prefix when
+   * `listed:false` — deleting from a partially-read bucket would be a
+   * silent data loss, and skipping-with-signal beats silent-skipping.
+   */
+  async listDisputeObjectsChecked(prefix: string): Promise<StorageListing> {
+    return this.listObjectsRaw(prefix, 'disputes');
+  }
+
+  /**
+   * Fail-open chat listing for the upload-cap counter and serve paths
+   * (P1-3): the same contract as `listDisputeObjects`. The orphan chat
+   * reaper must NOT use this — it takes `listChatObjectsChecked`.
+   */
+  async listChatObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    return (await this.listObjectsRaw(prefix, 'chat')).objects;
+  }
+
+  /**
+   * Checked variant (run #279): same shape/contract as
+   * `listDisputeObjectsChecked` for the chat orphan reaper.
+   */
+  async listChatObjectsChecked(prefix: string): Promise<StorageListing> {
+    return this.listObjectsRaw(prefix, 'chat');
   }
 
   /** Stored-object upload ids for one dispute (the upload cap's counter). */
@@ -619,14 +747,17 @@ export class StorageService {
    * Keys are CONTENT-ADDRESSED (sha256): a retried upload of the same bytes
    * PUTs the same object — idempotent by construction. Throws
    * StorageNotConfiguredError / StorageUploadRejectedError('unsupported-type' |
-   * 'too-large') / storage PUT errors — same contract as every
-   * other put* on this class.
+   * 'too-large' | 'surface-cap' | 'bad-request-input') / storage PUT errors —
+   * same contract as every other put* on this class (P2-485, run #277: the
+   * matchId/body guards are typed rejections, not bare Errors — bare throws
+   * here escaped as 500s on a client-input condition).
    */
   async putChatImage(matchId: string, buf: Buffer, declaredMime: string | undefined): Promise<StoredObject> {
-    if (!this.venuesConfigured) throw new StorageNotConfiguredError('venues');
+    if (!this.venuesConfigured) throw new StorageNotConfiguredError('chat');
     void declaredMime; // never trusted — magic bytes only
-    if (!UUID_RE.test(matchId)) throw new Error('invalid match id');
-    if (!buf.length) throw new Error('empty body');
+    if (!UUID_RE.test(matchId))
+      throw new StorageUploadRejectedError('bad-request-input', 'invalid match id');
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
     if (buf.length > MAX_CHAT_BYTES)
       throw new StorageUploadRejectedError('too-large', `file too large (${MAX_CHAT_BYTES} byte cap)`);
     const mime = sniffMime(buf);
@@ -659,53 +790,6 @@ export class StorageService {
       throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
     }
     return { path: `/media/${key}`, bytes: buf.length, mime };
-  }
-
-  /**
-   * List stored objects under a `chat/...` key prefix
-   * (`chat/<matchId>/<sha256>.<ext>`). Same SigV4 LIST shape as
-   * listDisputeObjects (sorted canonical query; fail-open → [] so a list
-   * hiccup can never block an upload — the DB-level unique index and the
-   * chat-closed guard remain the correctness owners).
-   */
-  async listChatObjects(
-    prefix: string,
-  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
-    if (!this.venuesConfigured) return [];
-    if (!prefix.startsWith('chat/')) return [];
-    const out: Array<{ key: string; uploadId: string; lastModified: Date | null }> = [];
-    let token: string | null = null;
-    try {
-      do {
-        const listQ = token
-          ? `continuation-token=${encodeURIComponent(token)}&list-type=2&prefix=${encodeURIComponent(prefix)}`
-          : `list-type=2&prefix=${encodeURIComponent(prefix)}`;
-        const res = await this.sigv4Request(
-          'GET' as const,
-          `/${this.bucket}?${listQ}`,
-          null,
-          {},
-          listQ,
-        );
-        if (!res.ok) break;
-        const xml = await res.text();
-        for (const c of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
-          const block = c[1];
-          const key = /<Key>([^<]+)<\/Key>/.exec(block)?.[1];
-          if (!key || !key.startsWith(prefix)) continue;
-          const base = key.slice(prefix.length);
-          const dot = base.lastIndexOf('.');
-          const uploadId = dot > 0 ? base.slice(0, dot) : base;
-          const lm = /<LastModified>([^<]+)<\/LastModified>/.exec(block)?.[1] ?? null;
-          out.push({ key, uploadId, lastModified: lm ? new Date(lm) : null });
-        }
-        token = /<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? null;
-        if (out.length > 10_000) break; // paranoid loop guard
-      } while (token);
-    } catch {
-      return []; // fail-open (see docstring)
-    }
-    return out;
   }
 
   /** Stored-object upload ids for one match (the upload cap's counter). */
@@ -769,6 +853,143 @@ export class StorageService {
       'Chat image deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
     );
     Sentry.captureMessage('chat media deletion degraded: storage env incomplete', {
+      level: 'warning',
+      tags: { scope: 'storage.degraded' },
+    });
+  }
+
+  // ── DM (personal-message) photos (P2-482, run #294) — venues bucket,
+  //    `dm/<conversationId>/` key prefix. Same bucket/prefix-pinning decision
+  //    as the chat surface (NO new bucket; resolveManagedObject routes
+  //    /media/dm keys to surface 'dm'; a /media/dm key can never read a
+  //    venues/, avatars/, disputes/ or chat/ object, and vice versa). DM
+  //    photos deliberately do NOT live under `chat/` — see DM_PATH_RE.
+
+  /** True when the path is a managed DM-photo path (strict shape, no traversal). */
+  isManagedDmPath(path: string): boolean {
+    return typeof path === 'string' && !path.includes('..') && DM_PATH_RE.test(path);
+  }
+
+  /**
+   * Store a DM image. Returns the canonical /media/dm/... path.
+   * Content-addressed sha256 keys (retry-idempotent PUT, same as chat);
+   * typed rejections identical to putChatImage (P2-485 contract);
+   * per-conversation surface-cap at MAX_DM_UPLOAD_OBJECTS.
+   */
+  async putDmImage(
+    conversationId: string,
+    buf: Buffer,
+    declaredMime: string | undefined,
+  ): Promise<StoredObject> {
+    if (!this.venuesConfigured) throw new StorageNotConfiguredError('dm');
+    void declaredMime; // never trusted — magic bytes only
+    if (!UUID_RE.test(conversationId))
+      throw new StorageUploadRejectedError('bad-request-input', 'invalid conversation id');
+    if (!buf.length) throw new StorageUploadRejectedError('bad-request-input', 'empty body');
+    if (buf.length > MAX_DM_BYTES)
+      throw new StorageUploadRejectedError('too-large', `file too large (${MAX_DM_BYTES} byte cap)`);
+    const mime = sniffMime(buf);
+    if (!mime || !ALLOWED_MIME.has(mime))
+      throw new StorageUploadRejectedError('unsupported-type', 'unsupported image type');
+
+    const uploadId = createHash('sha256').update(buf).digest('hex');
+    const key = `dm/${conversationId.toLowerCase()}/${uploadId}.${MIME_EXT[mime]}`;
+
+    // Abuse-cost ceiling — LIST-then-PUT is non-atomic by the same accepted
+    // trade-off as chat (participant gate + idempotent message send bound it).
+    const existing = await this.listDmObjectIds(conversationId);
+    if (!existing.includes(uploadId) && existing.length >= MAX_DM_UPLOAD_OBJECTS) {
+      throw new StorageUploadRejectedError(
+        'surface-cap',
+        `dm upload cap reached (${MAX_DM_UPLOAD_OBJECTS} objects)`,
+      );
+    }
+
+    const res = await this.sigv4Request('PUT', `/${this.bucket}/${key}`, buf, {
+      'Content-Type': mime,
+    });
+    if (res.status !== 200) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`storage PUT ${res.status}: ${detail.slice(0, 200)}`);
+    }
+    return { path: `/media/${key}`, bytes: buf.length, mime };
+  }
+
+  /** Stored-object upload ids for one conversation (the upload cap's counter). */
+  async listDmObjectIds(conversationId: string): Promise<string[]> {
+    if (!UUID_RE.test(conversationId)) return [];
+    const objects = await this.listDmObjects(`dm/${conversationId.toLowerCase()}/`);
+    return objects.map((o) => o.uploadId);
+  }
+
+  /**
+   * Checked listing (run-#279 contract) — the DM orphan reaper must use THIS,
+   * never the fail-open lister (an outage is not an empty bucket).
+   */
+  async listDmObjectsChecked(prefix: string): Promise<StorageListing> {
+    return this.listObjectsRaw(prefix, 'dm');
+  }
+
+  private async listDmObjects(
+    prefix: string,
+  ): Promise<Array<{ key: string; uploadId: string; lastModified: Date | null }>> {
+    return (await this.listObjectsRaw(prefix, 'dm')).objects;
+  }
+
+  /** Fetch a managed DM image (participant-gated serve route backing; prefix-pinned). */
+  async getDmImage(
+    path: string,
+  ): Promise<{ body: Buffer; contentType: string; length: number } | null> {
+    if (!this.venuesConfigured) {
+      if (!this.warnedDmServe) {
+        this.warnedDmServe = true;
+        this.logger.warn(
+          'DM image reads degrade to 404: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+        );
+        Sentry.captureMessage('dm media serving degraded: storage env incomplete', {
+          level: 'warning',
+          tags: { scope: 'storage.degraded' },
+        });
+      }
+      return null;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'dm') return null;
+    try {
+      const res = await this.sigv4Request('GET', `/${resolved.bucket}/${resolved.key}`, null, {});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw new Error(`storage GET ${res.status}`);
+      const body = Buffer.from(await res.arrayBuffer());
+      return { body, contentType: res.headers.get('content-type') ?? 'application/octet-stream', length: body.length };
+    } catch (err) {
+      Sentry.captureException(err, { tags: { scope: 'storage.dmServe' } });
+      return null;
+    }
+  }
+
+  /** Best-effort delete of one DM image (prefix-pinned; orphan cleanup only). */
+  async deleteDmImage(path: string): Promise<void> {
+    if (!this.venuesConfigured) {
+      this.warnDmDeleteDegraded();
+      return;
+    }
+    const resolved = this.resolveManagedObject(path);
+    if (!resolved || resolved.surface !== 'dm') return;
+    try {
+      await this.sigv4Request('DELETE', `/${resolved.bucket}/${resolved.key}`, null, {});
+    } catch {
+      // Orphan cleanup is best-effort.
+    }
+  }
+
+  /** Shared degraded-mode warn (once) for DM deletes. */
+  private warnDmDeleteDegraded(): void {
+    if (this.warnedDmDelete) return;
+    this.warnedDmDelete = true;
+    this.logger.warn(
+      'DM image deletes no-op: storage env incomplete (S3_ENDPOINT/S3_BUCKET_VENUES/S3_ACCESS_KEY/S3_SECRET_KEY).',
+    );
+    Sentry.captureMessage('dm media deletion degraded: storage env incomplete', {
       level: 'warning',
       tags: { scope: 'storage.degraded' },
     });

@@ -26,10 +26,19 @@ This brief exists so the lawyer's first pass can start from facts, not discovery
 > old "NEW-10 still open" wording is obsolete; the transfer already happens every
 > night). Production has **no SMS provider** — the login opens on Email; Unifonic
 > stays configured in code with the owner decision pending (the copy's "phone
-> number or email address" remains true either way). The package now carries
-> **9 questions**: Q7 became "the transfer is already happening", and new **Q9**
+> number or email address" remains true either way). The package then carried
+> **9 questions** (STALE — 10 since Q10 was added 2026-12-14; see the 2026-12-18 note): Q7 became "the transfer is already happening", and new **Q9**
 > asks the lawyer to review the proposed **live-payments terms wording**
 > (`docs/legal/lawyer-package/payments-live-wording.md`, DRAFT FOR REVIEW).
+>
+> **2026-12-18 refresh (owner-delegated session, final pre-send QC):** production runs
+> **`release/v4`** (commit `f04392b3`, live since 2026-12-16). The package now carries
+> **10 questions** (Q10 = free invite beta clause). Production media storage is
+> **verified** on the Riyadh VPS (avatars off, zero files on 2026-12-18) with an
+> encrypted offsite copy. The privacy copy now says analytics, SMS and push are **not
+> active at launch** (PostHog would be EU cloud, consent-gated, if ever enabled) — the
+> older notes below about "PostHog (US cloud)" describe the copy as it was then. The
+> contact address `hello@koralink.sa` is **pending**: the domain is not registered yet.
 
 ---
 
@@ -77,9 +86,9 @@ before registration vs after.
 | Moyasar | card processing | card data (tokenized; full numbers never stored by KoraLink) | KSA company (SAMA-licensed per Moyasar's public statements — **TODO-lawyer verify**) |
 | Brevo | transactional email (OTP + notifications) | email address | EU (Brevo SAS) |
 | Sentry | error monitoring (project region EU: de.sentry.io) | error payloads (may contain data fragments) | EU |
-| PostHog | product analytics | pseudonymous IDs + app events | **US cloud** (`us.i.posthog.com`) — **OFF at launch** (key empty per owner decision D-20261124-03; see §4 claim 2) |
+| PostHog | product analytics | pseudonymous IDs + app events | **EU cloud** (`eu.i.posthog.com`, code default since 2026-12-17; was US) — **OFF at launch** (key empty per owner decision D-20261124-03; consent-gated if ever enabled; see §4 claim 2) |
 | Oracle Cloud | app + DB hosting (this VPS) | full user DB | **Riyadh, KSA** (region me-riyadh-1, verified from the instance metadata today) |
-| SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS — **STAGING-ONLY TODAY (UNVERIFIED for production):** production carries no storage keys and uploads are disabled there; no user media files are stored on production until the owner decides the storage posture (D-20261208-03) |
+| SeaweedFS | self-hosted object storage (avatars, venue photos) | uploaded media | same Riyadh VPS — **VERIFIED on production 2026-12-18:** own prod storage since the 2026-12-16 release, internal network only; avatar uploads off; zero files stored on that date; encrypted offsite copy to the private backup repository (see Q7) |
 | Render (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod API host | n/a (retired) |
 | Vercel | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod PWA host | n/a (retired) |
 | Neon (US-West) | **RETIRED at the 2026-11-16 cutover** — no longer serves prod traffic | legacy prod Postgres | n/a (retired) |
@@ -88,10 +97,9 @@ before registration vs after.
 prod API + DB onto the **Riyadh VPS** (completed 2026-11-16; Coolify `release/v3` since
 the release/v3 bookkeeping merge — verified live 2026-12-03, commit `727d7bb9`).
 "Hosting inside the Kingdom" is now TRUE for prod traffic. Database and
-local backups live on the Riyadh VPS. Media storage (self-hosted S3) is
-**staging-only today** — production uploads are disabled (no storage keys), so no
-user media files are stored on production until the owner decides the posture
-(D-20261208-03; flagged UNVERIFIED in the processors table). The offsite backup copy
+local backups live on the Riyadh VPS. Media storage (self-hosted S3) runs on the
+same Riyadh VPS for production since the 2026-12-16 release (verified 2026-12-18;
+avatar uploads off; zero files stored that day; D-20261207-03). The offsite backup copy
 (age-encrypted, private GitHub repository — **live since 2026-12-02**, byte-verified
 nightly) is stored **outside the Kingdom**, so the lawyer should rule on that transfer
 (Q7). No legal conclusions here.
@@ -111,7 +119,7 @@ Source file: `apps/player-pwa/src/messages/en.json` (Arabic mirror carries the s
 | 1 | en.json:1169 `privacySharingBody1` / :1192 `privacyTransfersBody1` | ~~"Our primary hosting and databases run inside the Kingdom."~~ **FIXED by PR #283, then CORRECTED by PR #318** — the copy now states hosting is inside the Kingdom (EN+AR pinned by `apps/player-pwa/test/p218-legal-truth-pins.test.ts`). | **REFRESHED 2026-11-30 (run #245):** the "underlying reality unchanged" note is STALE — the Coolify/Riyadh cutover **completed 2026-11-16** (verified live 2026-11-29). Production hosting, database and object storage now run **inside the Kingdom**; the Render/Vercel/Neon legacy stack retired. The copy is TRUE for prod today. | **STILL OPEN (narrowed):** whether the *pre-cutover* US processing (before 2026-11-16) required a transfer mechanism or a retrospective record; and which mechanism applies to the remaining foreign processors (Brevo EU, Sentry EU, push provider) — packaged as **Q6** in `docs/legal/lawyer-package/questions.md`. |
 | 2 | `privacySharingBody1` (en.json:1169) / `privacyCookiesBody1` (en.json:1200) | **DISCLOSED NOW** — the notice names product analytics as a processor: *"and product analytics (PostHog, US cloud)"*; the cookies paragraph repeats it. | **REFRESHED 2026-11-30 (run #245):** the "no disclosure" premise is STALE — the copy names PostHog (US cloud) in both the sharing and cookies paragraphs (EN + AR, `privacySharingBody1` / `privacyCookiesBody1`). What is true NOW is the **launch state**: owner decision **D-20261124-03** launches with the PostHog key **empty**, and engineering verified analytics is inert while it is (`apps/player-pwa/src/providers/ObservabilityProvider.tsx:44-46` — `initPostHog()` returns immediately on an empty key; `autocapture: false` + `disable_session_recording: true` at :53-54 regardless). The key is a build-time baked `NEXT_PUBLIC_*` value, so enabling analytics is a redeploy. | Does naming a processor that is **not running at launch** create a disclosure obligation (i.e. must the notice say "no product analytics are collected"), and if analytics is enabled later (a redeploy), does the notice need re-issue / a consent banner / a fresh PDPL consent basis? **Now packaged as Q5 in `docs/legal/lawyer-package/questions.md`.** |
 | 3 | en.json `privacyChildrenBody1` / `termsAccountsBody1` | ~~"…Saudi phone number verified by one-time code."~~ **FIXED by PR #283** — copy now says a phone number **or email address**, verified by one-time code (EN+AR pinned). | Underlying reality unchanged: email-OTP signup creates accounts without a phone (`email-otp.service.ts`). | **STILL OPEN:** whether an age gate must apply to BOTH signup channels and what verification is reasonable. |
-| 4 | en.json:1138/:1176/:1196 | "…complaints: hello@koralink.sa" | **UNCHANGED/UNVERIFIABLE** — koralink.sa has no reachable mail infrastructure; rights requests would bounce. | n/a (ops fix: provision the mailbox before launch; factory flagged to owner 2026-11-14). |
+| 4 | en.json:1138/:1176/:1196 | "…complaints: hello@koralink.sa" | **PENDING (re-checked 2026-12-18)** — the domain koralink.sa is **not registered** (DNS NXDOMAIN, no whois record); mail to the address cannot be delivered until the owner registers it (or picks another address). | n/a (ops fix: provision the mailbox before launch; factory flagged to owner 2026-11-14). |
 | 5 | en.json:1219 `termsPaymentsBody2` | "…our licensed processor (Moyasar)…" | **UNCHANGED** — Moyasar publicly states SAMA licensing; KoraLink's own contract/merchant status unverifiable by the factory. | Confirm the licensing statement is accurate to repeat in terms; confirm what happens contractually while there are no live keys (production has no Moyasar keys; the test environment uses sandbox keys). |
 
 Claims that are TRUE and verified (no action): the 12-hour refund rule (en.json:1204 —
