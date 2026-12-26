@@ -9,6 +9,7 @@ import MobileFrame from '@/components/layout/MobileFrame';
 import Portal from '@/components/layout/Portal';
 import { useConversations, useConversationMessages } from '@/hooks/useConversations';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { useDmUpload } from '@/hooks/useDmUpload';
 import type { PersonalMessage } from '@/hooks/useConversations';
 import PlayerProfileSheet from '@/components/matches/PlayerProfileSheet';
 import ReportSheet from '@/components/matches/ReportSheet';
@@ -19,11 +20,7 @@ import { uuid } from '@/lib/uuid';
 import { resolveDateLocale } from '@/lib/format';
 import { groupMessages } from '@/lib/dm-date-groups';
 import { avatarUrl, dmUrl } from '@/lib/media-url';
-import { fetcher, FetchError } from '@/lib/fetcher';
 import type { RosterPlayer } from '@/types';
-
-/** Client-side pre-check — the API enforces the same 3 MB cap (P2-482). */
-const MAX_CLIENT_DM_PHOTO_BYTES = 3 * 1024 * 1024;
 
 // Date grouping (same style as ChatSheet) lives in @/lib/dm-date-groups (P2-519).
 
@@ -125,15 +122,6 @@ export default function ConversationPage({
   }, [deleteTarget, deleteMessage, id, t, clearDeleteError, showDeleteError]);
   // ── P2-482 (run #294): DM photo picker + upload state ──
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
-  // Authored, localized upload-failure copy — separate from the send path so
-  // a failed upload never locks the composer (MatchChat precedent).
-  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
-  // Immediate local preview for photo sends: blob: URLs keyed by the optimistic
-  // clientMessageId (a MAP, not a slot — PR-Agent r2: a second photo picked
-  // before the first reconciles must not strip the first bubble's preview).
-  // Revoked per-entry on reconcile; the unmount cleanup revokes the remainder.
-  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
   // P2-483 parity: full-screen viewer state (loading → loaded | unavailable).
   // Keyed by the message's clientMessageId (stable across the optimistic →
   // authoritative id swap; PR-Agent r5: an id-keyed viewer flips to
@@ -222,101 +210,14 @@ export default function ConversationPage({
     emitTyping();
   };
 
-  // ── P2-482 (run #294): pick → upload → send-with-path (upload-then-
-  // reference, same contract as MatchChat). The optimistic bubble shows the
-  // photo immediately via a blob: URL; the authoritative echo swaps in the
-  // managed path. Failure copy mirrors the chat leg's authored branches.
-  const handlePhotoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = ''; // allow re-picking the same file
-    if (!file) return;
-    if (file.size > MAX_CLIENT_DM_PHOTO_BYTES) {
-      setPhotoNotice(t('chatSheet.photoTooLarge'));
-      return;
-    }
-    setPhotoNotice(null);
-    setIsUploadingPhoto(true);
-    // PR-Agent r3 (caption race): capture the caption and clear the draft
-    // BEFORE awaiting the upload — the handler reads `draft` from its render
-    // closure, so a Send tap while the upload is in flight would otherwise
-    // send the same text twice (once standalone, once as the photo caption).
-    const caption = draft.trim();
-    setDraft('');
-    let blobUrl: string | null = null;
-    try {
-      blobUrl = URL.createObjectURL(file);
-      const form = new FormData();
-      form.append('file', file);
-      const { path } = await fetcher<{ path: string; bytes: number }>(
-        `/media/dm?conversationId=${encodeURIComponent(id)}`,
-        { method: 'POST', body: form },
-      );
-      const clientMessageId = uuid();
-      sendMessage.mutate({
-        content: caption,
-        clientMessageId,
-        attachmentPath: path,
-      });
-      const previewUrl: string = blobUrl;
-      setLocalPreviews((prev) => ({ ...prev, [clientMessageId]: previewUrl }));
-      blobUrl = null; // ownership transferred to state
-    } catch (err) {
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
-      // PR-Agent r4 (lost input): the caption was cleared before the await —
-      // restore it on failure unless the user typed something new meanwhile.
-      setDraft((prev) => (prev ? prev : caption));
-      // Code-ONLY for the cap branch (P2-488 rule) — a bare status fallback
-      // would misrender cap copy for any future non-cap 409.
-      const code = err instanceof FetchError ? err.code : undefined;
-      const msg = err instanceof Error ? err.message : '';
-      if (code === 'DM_UPLOAD_CAP') {
-        // DM-specific copy: the DM ceiling is 100 (MAX_DM_UPLOAD_OBJECTS) —
-        // the shared chat key hardcodes the match-chat cap (20). PR-Agent r1.
-        setPhotoNotice(t('chatSheet.dmPhotoCapReached'));
-      } else if (msg.includes('3 MB')) {
-        setPhotoNotice(t('chatSheet.photoTooLarge'));
-      } else if (msg.includes('JPEG, PNG or WebP')) {
-        setPhotoNotice(t('chatSheet.photoUnsupported'));
-      } else {
-        setPhotoNotice(t('chatSheet.photoSendFail'));
-      }
-    } finally {
-      setIsUploadingPhoto(false);
-    }
-  };
-
-  // Revoke each preview's blob URL once its authoritative row (with the
-  // managed path) reconciles into the merged view.
-  useEffect(() => {
-    const reconciled = Object.keys(localPreviews).filter(
-      (cid) =>
-        messages.some(
-          (m) => m.clientMessageId === cid && !m.id.startsWith('local-') && !m.id.startsWith('queued-'),
-        ),
-    );
-    if (reconciled.length === 0) return;
-    const next = { ...localPreviews };
-    for (const cid of reconciled) {
-      URL.revokeObjectURL(next[cid]);
-      delete next[cid];
-    }
-    setLocalPreviews(next);
-  }, [messages, localPreviews]);
-
-  // Unmount cleanup — revoke still-local blobs. PR-Agent r3 IMPORTANT: the
-  // revocation set is captured in a REF (updated on every map change), and
-  // the cleanup runs ONLY on true unmount (`[]` deps) — a `[localPreviews]`
-  // dep would run cleanup on EVERY map update and revoke still-optimistic
-  // previews (the exact concurrent-pick bug the map exists to prevent).
-  const previewsRef = useRef<Record<string, string>>({});
-  useEffect(() => {
-    previewsRef.current = localPreviews;
-  }, [localPreviews]);
-  useEffect(() => {
-    return () => {
-      for (const url of Object.values(previewsRef.current)) URL.revokeObjectURL(url);
-    };
-  }, []);
+  // ── P2-482 (run #294): DM photo flow (pick → upload → send-with-path,
+  // blob: previews, reconcile/unmount revocation) lives in useDmUpload.
+  const {
+    isUploading: isUploadingPhoto,
+    notice: photoNotice,
+    previews: localPreviews,
+    handlePhotoPick,
+  } = useDmUpload(id, { draft, setDraft, sendMessage, messages });
 
   const handleRetry = (m: { clientMessageId?: string | null; content: string; attachmentPath?: string | null }) => {
     if (m.clientMessageId) {
