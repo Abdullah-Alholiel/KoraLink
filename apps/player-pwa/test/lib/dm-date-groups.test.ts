@@ -62,4 +62,11 @@ describe('groupMessages', () => {
       groupMessages([{ id: 'x', createdAt: 'garbage' }], t, 'en', NOW.getTime()),
     ).not.toThrow();
   });
+
+  it('a bad timestamp renders the localized Older pill, never an empty divider (PR-Agent r1)', () => {
+    const g = groupMessages([{ id: 'x', createdAt: 'garbage' }], t, 'en', NOW.getTime());
+    expect(g).toHaveLength(1);
+    expect(g[0].label).toBe('messages.older');
+    expect(g[0].label.length).toBeGreaterThan(0);
+  });
 });

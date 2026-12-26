@@ -25,6 +25,13 @@ export interface MessageGroup<M extends DateGroupable> {
 
 const DAY_MS = 1000 * 60 * 60 * 24;
 
+/**
+ * Fallback pill for invalid timestamps (PR-Agent r1 on PR #423): the divider
+ * must never render empty. Grouping still buckets them separately via
+ * `older:invalid`, so one bad row cannot poison a real date group.
+ */
+const INVALID_LABEL = 'messages.older';
+
 export function getDateGroup(dateStr: string, now: Date): DateGroup {
   const d = new Date(dateStr);
   if (Number.isNaN(d.getTime())) return 'older';
@@ -48,7 +55,9 @@ function dayKey(dateStr: string): string {
 
 function formatOlderLabel(dateStr: string, locale: string, now: Date): string {
   const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return '';
+  // Invalid timestamp: fall back to the localized "Older" pill — never an
+  // empty divider (PR-Agent r1 on PR #423).
+  if (Number.isNaN(d.getTime())) return INVALID_LABEL;
   // SSR-safety pattern (see the hydration-safe clock comment in the page):
   // a bad timestamp / locale must never crash the thread render.
   try {
@@ -59,7 +68,7 @@ function formatOlderLabel(dateStr: string, locale: string, now: Date): string {
       ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' as const } : {}),
     });
   } catch {
-    return '';
+    return INVALID_LABEL;
   }
 }
 
