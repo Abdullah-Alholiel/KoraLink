@@ -324,7 +324,17 @@ export default function MatchesPage() {
         }
       />
 
-      <MatchEditDrawer match={editing} onClose={() => setEditing(null)} onSaved={reload} />
+      <MatchEditDrawer
+        match={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          // P2-522 r7 (PR-Agent MINOR): a successful edit save contradicts a
+          // stale cancel-failure banner ("no changes were saved") — clear it
+          // so the footer never contradicts the just-completed save.
+          setActionError(null);
+          reload();
+        }}
+      />
     </div>
   );
 }
