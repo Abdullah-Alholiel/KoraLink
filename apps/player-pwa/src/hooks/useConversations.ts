@@ -20,6 +20,17 @@ import {
 import type { MessageStatus } from '@/hooks/useMessages';
 import type { DiscussionsResponse } from '@/hooks/useMessages';
 
+/**
+ * P2-520 (run #299): REST read-cursor fallback for when the socket is down.
+ * PATCH /conversations/:id/read → { ok: true }.
+ */
+function markReadOverRest(conversationId: string): Promise<unknown> {
+  return fetcher(`/conversations/${conversationId}/read`, {
+    method: 'PATCH',
+    body: JSON.stringify({}),
+  });
+}
+
 export interface ConversationSummary {
   id: string;
   otherParticipant: {
@@ -369,10 +380,34 @@ export function useConversationMessages(conversationId: string | null) {
   // ── Read receipts ─────────────────────────────────────────────────────────
   // Advance my own read cursor when: the thread opens, or a message from the
   // OTHER user lands while it's open (join-conversation only covers entry).
+  // P2-520: the ref doubles as the stale-guard for the offline REST fallback.
+  const conversationIdRef = useRef<string | null>(conversationId);
+  conversationIdRef.current = conversationId;
   useEffect(() => {
     if (!conversationId) return;
     if (unreadIncomingIds.size === 0) return;
-    if (!rt.isConnected()) return;
+    if (!rt.isConnected()) {
+      // P2-520 (run #299): socket down — persist the read cursor over REST so
+      // the badge doesn't resurrect if the thread closes before reconnect.
+      // Idempotent: markRead sets last_read_at = now, so a repeat is harmless.
+      // On failure keep unreadIncomingIds so the next effect run retries; no
+      // toast (background persistence; the offline banner owns offline UX).
+      const id = conversationId;
+      void markReadOverRest(id)
+        .then(() => {
+          // Stale-guard (PR-Agent r1): if the user switched threads while
+          // this PATCH was in flight, do NOTHING — clearing the pending
+          // unread set would silence the NEW thread's mark-read effect (the
+          // exact resurrection bug this fallback fixes). The old thread's
+          // badge refreshes via the next conversations fetch.
+          if (conversationIdRef.current !== id) return;
+          setUnreadIncomingIds(new Set());
+          zeroCachedUnread(queryClient, id);
+          queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        })
+        .catch(() => undefined);
+      return;
+    }
     rt.emit('mark-read', { conversationId });
     setUnreadIncomingIds(new Set());
     zeroCachedUnread(queryClient, conversationId);
@@ -382,13 +417,15 @@ export function useConversationMessages(conversationId: string | null) {
   // The user is leaving the thread — persist the final read cursor AND zero
   // the cached unread badge so the list doesn't show a stale dot for messages
   // they just saw (the common case: message was already in the history).
-  const conversationIdRef = useRef<string | null>(conversationId);
-  conversationIdRef.current = conversationId;
+  // (conversationIdRef declared above the read effect — P2-520 stale-guard.)
   useEffect(
     () => () => {
       const id = conversationIdRef.current;
       if (rt.isConnected() && id) {
         rt.emit('mark-read', { conversationId: id });
+      } else if (id) {
+        // P2-520: fire-and-forget REST fallback — never blocks unmount.
+        void markReadOverRest(id).catch(() => undefined);
       }
       zeroCachedUnread(queryClient, id);
     },
