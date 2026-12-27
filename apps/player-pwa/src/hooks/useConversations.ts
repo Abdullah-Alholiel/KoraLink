@@ -20,6 +20,17 @@ import {
 import type { MessageStatus } from '@/hooks/useMessages';
 import type { DiscussionsResponse } from '@/hooks/useMessages';
 
+/**
+ * P2-520 (run #299): REST read-cursor fallback for when the socket is down.
+ * PATCH /conversations/:id/read → { ok: true }.
+ */
+function markReadOverRest(conversationId: string): Promise<unknown> {
+  return fetcher(`/conversations/${conversationId}/read`, {
+    method: 'PATCH',
+    body: JSON.stringify({}),
+  });
+}
+
 export interface ConversationSummary {
   id: string;
   otherParticipant: {
@@ -372,7 +383,22 @@ export function useConversationMessages(conversationId: string | null) {
   useEffect(() => {
     if (!conversationId) return;
     if (unreadIncomingIds.size === 0) return;
-    if (!rt.isConnected()) return;
+    if (!rt.isConnected()) {
+      // P2-520 (run #299): socket down — persist the read cursor over REST so
+      // the badge doesn't resurrect if the thread closes before reconnect.
+      // Idempotent: markRead sets last_read_at = now, so a repeat is harmless.
+      // On failure keep unreadIncomingIds so the next effect run retries; no
+      // toast (background persistence; the offline banner owns offline UX).
+      const id = conversationId;
+      void markReadOverRest(id)
+        .then(() => {
+          setUnreadIncomingIds(new Set());
+          zeroCachedUnread(queryClient, id);
+          queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        })
+        .catch(() => undefined);
+      return;
+    }
     rt.emit('mark-read', { conversationId });
     setUnreadIncomingIds(new Set());
     zeroCachedUnread(queryClient, conversationId);
@@ -389,6 +415,9 @@ export function useConversationMessages(conversationId: string | null) {
       const id = conversationIdRef.current;
       if (rt.isConnected() && id) {
         rt.emit('mark-read', { conversationId: id });
+      } else if (id) {
+        // P2-520: fire-and-forget REST fallback — never blocks unmount.
+        void markReadOverRest(id).catch(() => undefined);
       }
       zeroCachedUnread(queryClient, id);
     },
