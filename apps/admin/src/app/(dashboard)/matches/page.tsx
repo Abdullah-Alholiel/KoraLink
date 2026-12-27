@@ -229,7 +229,13 @@ export default function MatchesPage() {
               columns={columns}
               rows={data?.matches ?? []}
               rowKey={(m) => m.id}
-              onRowClick={(m) => setSelected(m)}
+              onRowClick={(m) => {
+                // P2-522 r2 (PR-Agent MINOR): a stale cancel-failure alert must
+                // never render in a DIFFERENT record's drawer — clear it on
+                // every new selection.
+                setActionError(null);
+                setSelected(m);
+              }}
               empty={<EmptyState message={tc('noData')} />}
             />
           </div>
