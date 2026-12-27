@@ -270,7 +270,7 @@ export default function MatchesPage() {
             : []
         }
         actions={
-          selected && !TERMINAL.has(selected.status) && (canEditMatch || canCancelMatch) ? (
+          selected && (canEditMatch || canCancelMatch) ? (
             busyId === selected.id ? (
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
@@ -280,12 +280,17 @@ export default function MatchesPage() {
                     RecordDrawer open its overlay covers the page body, so a
                     page-level alert would be visually obscured (partial
                     silent-failure regression). Cancel only fires from this
-                    footer, so the drawer is always open when this matters. */}
+                    footer, so the drawer is always open when this matters.
+                    r5: the alert sits OUTSIDE the !TERMINAL conditional — a
+                    live refresh flipping the match terminal right after a
+                    failed cancel must not swallow the message. */}
                 {actionError && (
                   <p role="alert" className="w-full text-xs text-red-600">
                     {actionError}
                   </p>
                 )}
+                {!TERMINAL.has(selected.status) && (
+                <>
                 {canEditMatch && (
                 <button
                   onClick={() => setEditing(selected)}
@@ -307,6 +312,8 @@ export default function MatchesPage() {
                 >
                   <Ban className="h-3.5 w-3.5" /> {t('cancelAction')}
                 </button>
+                )}
+                </>
                 )}
               </div>
             )

@@ -277,7 +277,12 @@ export default function AdminPitchesPage() {
               columns={columns}
               rows={data?.pitches ?? []}
               rowKey={(p) => p.id}
-              onRowClick={(p) => setSelected(p)}
+              onRowClick={(p) => {
+                // P2-522 r5 (PR-Agent MINOR): same stale-alert class as matches
+                // r2 — clear a failed toggle's banner on every new selection.
+                setActionError(null);
+                setSelected(p);
+              }}
               empty={<EmptyState message={t('empty')} className="px-4 py-12 text-center" />}
             />
             {data && <Pagination page={data.page} perPage={data.perPage} total={data.total} onPage={setPage} />}
@@ -287,7 +292,13 @@ export default function AdminPitchesPage() {
 
       <RecordDrawer
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => {
+          // P2-522 r5 (PR-Agent MINOR): closing the drawer clears a stale
+          // toggle-failure banner so it can never re-render in another
+          // record's footer.
+          setActionError(null);
+          setSelected(null);
+        }}
         page="admin.pitches"
         title={selected?.name ?? t('thPitch')}
         recordId={selected?.id}
