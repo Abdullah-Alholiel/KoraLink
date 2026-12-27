@@ -2,7 +2,6 @@ import {
   Controller,
   Delete,
   Get,
-  Patch,
   Post,
   Param,
   Body,
@@ -109,21 +108,5 @@ export class ConversationsController {
     @Param('messageId', ParseUuidShapePipe) messageId: string,
   ) {
     return this.conversationsService.deleteMessage(user.sub, id, messageId);
-  }
-
-  // P2-520 (run #299): REST read-cursor fallback (WS `mark-read` is primary)
-  // for reads that happen while the socket is down. Membership is asserted
-  // first; an unknown-but-UUID-shaped id 403s (uniform with the WS check).
-  @Patch(':id/read')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Mark conversation read (REST fallback; WS is primary)' })
-  @ApiOkResponse({ description: '{ ok: true } — read cursor advanced to now.' })
-  async markRead(
-    @CurrentUser() user: { sub: string },
-    @Param('id', ParseUuidShapePipe) id: string,
-  ): Promise<{ ok: true }> {
-    await this.conversationsService.assertParticipant(user.sub, id);
-    await this.conversationsService.markRead(user.sub, id);
-    return { ok: true };
   }
 }
