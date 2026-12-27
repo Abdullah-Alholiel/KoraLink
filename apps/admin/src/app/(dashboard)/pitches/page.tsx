@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
 import EmptyState from '@/components/EmptyState';
-import { api, type Role } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
 import { can, getRole } from '@/lib/rbac';
 import type { AdminPitchList, AdminPitchRow, AdminVenueListRow, PartnerSlot } from '@/lib/types';
 import { formatMoney } from '@/lib/utils';
@@ -38,6 +38,12 @@ export default function AdminPitchesPage() {
   const ts = useTranslations('status');
   const tc = useTranslations('common');
   const online = useOnline();
+  // P2-522 (Reviewer A run #298): root translator for apiErrorToMessage — the
+  // classifier fallback key lives in the `errors` namespace.
+  const tr = useTranslations();
+  // P2-522: mutation failures previously vanished (bare try/finally —
+  // unhandled rejection, busy reset, zero feedback). Surfaced via role=alert.
+  const [actionError, setActionError] = useState<string | null>(null);
   // hq namespace reuse for CSV export headers that adminPitches doesn't define
   // (city/phone/ID — run #243). Same pattern as venues page using ts() for the
   // approved column header.
@@ -110,10 +116,15 @@ export default function AdminPitchesPage() {
   }
 
   async function toggleActive(p: AdminPitchRow) {
+    setActionError(null);
     setBusyId(p.id);
     try {
       await api.patch(`/admin/pitches/${p.id}`, { is_active: !p.is_active });
       await reload();
+    } catch (e) {
+      // P2-522 (Reviewer A run #298, P2-451 class): a failed is_active PATCH
+      // must surface classified copy — never a silent unhandled rejection.
+      setActionError(apiErrorToMessage(e, tr, 'adminPitches.failed'));
     } finally {
       setBusyId(null);
     }
@@ -266,7 +277,12 @@ export default function AdminPitchesPage() {
               columns={columns}
               rows={data?.pitches ?? []}
               rowKey={(p) => p.id}
-              onRowClick={(p) => setSelected(p)}
+              onRowClick={(p) => {
+                // P2-522 r5 (PR-Agent MINOR): same stale-alert class as matches
+                // r2 — clear a failed toggle's banner on every new selection.
+                setActionError(null);
+                setSelected(p);
+              }}
               empty={<EmptyState message={t('empty')} className="px-4 py-12 text-center" />}
             />
             {data && <Pagination page={data.page} perPage={data.perPage} total={data.total} onPage={setPage} />}
@@ -276,7 +292,13 @@ export default function AdminPitchesPage() {
 
       <RecordDrawer
         open={!!selected}
-        onClose={() => setSelected(null)}
+        onClose={() => {
+          // P2-522 r5 (PR-Agent MINOR): closing the drawer clears a stale
+          // toggle-failure banner so it can never re-render in another
+          // record's footer.
+          setActionError(null);
+          setSelected(null);
+        }}
         page="admin.pitches"
         title={selected?.name ?? t('thPitch')}
         recordId={selected?.id}
@@ -317,6 +339,16 @@ export default function AdminPitchesPage() {
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
+                {/* P2-522 r4 (PR-Agent MINOR): the toggle failure alert renders
+                    HERE — inside the drawer footer — not at page top: with the
+                    RecordDrawer open its overlay covers the page body, so a
+                    page-level alert would be visually obscured (the same
+                    r1-class placement fix as the matches cancel alert). */}
+                {actionError && (
+                  <p role="alert" className="w-full text-xs text-red-600">
+                    {actionError}
+                  </p>
+                )}
                 <button
                   onClick={() => openSchedule(selected.id)}
                   className="inline-flex items-center gap-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"

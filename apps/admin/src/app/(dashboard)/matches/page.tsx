@@ -8,7 +8,7 @@ import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api, type Role } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
 import { can, getRole } from '@/lib/rbac';
 import type { AdminMatch, ListResponse } from '@/lib/types';
 import { formatDate, formatMoney } from '@/lib/utils';
@@ -35,6 +35,12 @@ export default function MatchesPage() {
   const tl = useTranslations('list');
   const tc = useTranslations('common');
   const online = useOnline();
+  // P2-522 (Reviewer A run #298): root translator for apiErrorToMessage — the
+  // classifier fallback key lives in the `errors` namespace.
+  const tr = useTranslations();
+  // P2-522: mutation failures previously vanished (bare try/finally —
+  // unhandled rejection, busy reset, zero feedback). Surfaced via role=alert.
+  const [actionError, setActionError] = useState<string | null>(null);
   // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
   // storage). null = not permitted, so write buttons never flash.
   const [role, setRole] = useState<Role | null>(null);
@@ -62,11 +68,18 @@ export default function MatchesPage() {
   const { data, loading, error, reload, live, stale } = useLiveAdminData<MatchesResponse>(`/admin/matches?${qs.toString()}`);
 
   async function cancel(id: string) {
+    setActionError(null);
     setBusyId(id);
     try {
       await api.post(`/admin/matches/${id}/cancel`);
       reload();
       setSelected(null);
+    } catch (e) {
+      // P2-522 (Reviewer A run #298, P2-451 class): a failed cancel must
+      // surface classified copy — the dialog stays open, the row stays put.
+      // errors.failed = "no changes were saved" — truthful for a cancel that
+      // never landed. The money sweep runs server-side in the same tx.
+      setActionError(apiErrorToMessage(e, tr, 'errors.failed'));
     } finally {
       setBusyId(null);
     }
@@ -216,7 +229,13 @@ export default function MatchesPage() {
               columns={columns}
               rows={data?.matches ?? []}
               rowKey={(m) => m.id}
-              onRowClick={(m) => setSelected(m)}
+              onRowClick={(m) => {
+                // P2-522 r2 (PR-Agent MINOR): a stale cancel-failure alert must
+                // never render in a DIFFERENT record's drawer — clear it on
+                // every new selection.
+                setActionError(null);
+                setSelected(m);
+              }}
               empty={<EmptyState message={tc('noData')} />}
             />
           </div>
@@ -251,11 +270,30 @@ export default function MatchesPage() {
             : []
         }
         actions={
-          selected && !TERMINAL.has(selected.status) && (canEditMatch || canCancelMatch) ? (
+          selected &&
+          (busyId === selected.id ||
+            !!actionError ||
+            (!TERMINAL.has(selected.status) && (canEditMatch || canCancelMatch))) ? (
             busyId === selected.id ? (
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
+                {/* P2-522 r1 (PR-Agent MINOR): the cancel failure alert renders
+                    HERE — inside the drawer footer — not at page top: with the
+                    RecordDrawer open its overlay covers the page body, so a
+                    page-level alert would be visually obscured (partial
+                    silent-failure regression). Cancel only fires from this
+                    footer, so the drawer is always open when this matters.
+                    r5: the alert sits OUTSIDE the !TERMINAL conditional — a
+                    live refresh flipping the match terminal right after a
+                    failed cancel must not swallow the message. */}
+                {actionError && (
+                  <p role="alert" className="w-full text-xs text-red-600">
+                    {actionError}
+                  </p>
+                )}
+                {!TERMINAL.has(selected.status) && (
+                <>
                 {canEditMatch && (
                 <button
                   onClick={() => setEditing(selected)}
@@ -278,13 +316,25 @@ export default function MatchesPage() {
                   <Ban className="h-3.5 w-3.5" /> {t('cancelAction')}
                 </button>
                 )}
+                </>
+                )}
               </div>
             )
           ) : undefined
         }
       />
 
-      <MatchEditDrawer match={editing} onClose={() => setEditing(null)} onSaved={reload} />
+      <MatchEditDrawer
+        match={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          // P2-522 r7 (PR-Agent MINOR): a successful edit save contradicts a
+          // stale cancel-failure banner ("no changes were saved") — clear it
+          // so the footer never contradicts the just-completed save.
+          setActionError(null);
+          reload();
+        }}
+      />
     </div>
   );
 }
