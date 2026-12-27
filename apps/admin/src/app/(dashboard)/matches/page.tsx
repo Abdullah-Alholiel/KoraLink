@@ -183,11 +183,6 @@ export default function MatchesPage() {
   return (
     <div>
       <PageHeader title={t('matchesTitle')} subtitle={t('matchesSubtitle')} actions={<LiveBadge live={live} stale={stale} />} />
-      {actionError && (
-        <p role="alert" className="mx-8 mt-2 text-xs text-red-600">
-          {actionError}
-        </p>
-      )}
 
       <div className="flex flex-wrap items-center gap-3 px-8 py-4">
         <select
@@ -274,6 +269,17 @@ export default function MatchesPage() {
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
+                {/* P2-522 r1 (PR-Agent MINOR): the cancel failure alert renders
+                    HERE — inside the drawer footer — not at page top: with the
+                    RecordDrawer open its overlay covers the page body, so a
+                    page-level alert would be visually obscured (partial
+                    silent-failure regression). Cancel only fires from this
+                    footer, so the drawer is always open when this matters. */}
+                {actionError && (
+                  <p role="alert" className="w-full text-xs text-red-600">
+                    {actionError}
+                  </p>
+                )}
                 {canEditMatch && (
                 <button
                   onClick={() => setEditing(selected)}

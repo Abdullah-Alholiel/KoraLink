@@ -51,7 +51,11 @@ describe('P2-522 admin mutation error-surfacing', () => {
   });
 
   it('every mutating UI file carries a catch (classified error state)', () => {
-    const bare = mutators.filter((f) => !readFileSync(f, 'utf8').includes('catch'));
+    // P2-522 r1 (PR-Agent MINOR): the real control-flow shapes — `} catch (`
+    // AND the optional-binding `} catch {` (venues/[id] uses it) — not a bare
+    // substring a comment could satisfy.
+    const CATCH_RE = /}\s*catch\s*[({]/;
+    const bare = mutators.filter((f) => !CATCH_RE.test(readFileSync(f, 'utf8')));
     expect(bare).toEqual([]);
   });
 
