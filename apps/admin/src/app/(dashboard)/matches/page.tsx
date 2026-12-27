@@ -270,7 +270,10 @@ export default function MatchesPage() {
             : []
         }
         actions={
-          selected && (canEditMatch || canCancelMatch) ? (
+          selected &&
+          (busyId === selected.id ||
+            !!actionError ||
+            (!TERMINAL.has(selected.status) && (canEditMatch || canCancelMatch))) ? (
             busyId === selected.id ? (
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
