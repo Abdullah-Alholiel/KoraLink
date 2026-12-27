@@ -54,6 +54,12 @@ describe('P2-522 admin mutation error-surfacing', () => {
     // P2-522 r1+r2 (PR-Agent MINORs): the real control-flow shapes —
     // `} catch (` / `} catch {` (optional binding) AND promise-chained
     // `.catch(` / `.catch({` — none satisfiable by a comment alone.
+    // r3 DISPOSITION (accepted limitation, recorded deliberately): the census
+    // pins the FILE-LEVEL defect signature (no catch anywhere = the bare
+    // try/finally class this row fixed). A file with an unrelated catch plus a
+    // bare mutation call would slip — AST-grade per-call-site verification
+    // needs a parser dependency and is deliberately out of scope; the
+    // per-surface idiom pins below + PR review cover the actual bug sites.
     const CATCH_RE = /}\s*catch\s*[({]|\.\s*catch\s*[({]/;
     const bare = mutators.filter((f) => !CATCH_RE.test(readFileSync(f, 'utf8')));
     expect(bare).toEqual([]);

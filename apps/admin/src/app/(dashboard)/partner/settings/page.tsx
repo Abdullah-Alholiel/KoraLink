@@ -108,6 +108,10 @@ export default function PartnerSettingsPage() {
                 id="partner-settings-venue"
                 value={selectedRow?.venue_id ?? ''}
                 onChange={(e) => {
+                  // P2-522 r3 (PR-Agent MINOR): switching venues must clear the
+                  // previous venue's failure banner — same stale-alert class
+                  // fixed on the matches page (onRowClick).
+                  setSaveError(null);
                   setSelected(e.target.value);
                   fillFromExisting(data.find((r) => r.venue_id === e.target.value));
                 }}
