@@ -237,11 +237,6 @@ export default function AdminPitchesPage() {
   return (
     <div>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      {actionError && (
-        <p role="alert" className="mx-8 mt-2 text-xs text-red-600">
-          {actionError}
-        </p>
-      )}
 
       <div className="p-8">
         <div className="mb-4 max-w-md">
@@ -333,6 +328,16 @@ export default function AdminPitchesPage() {
               <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
             ) : (
               <div className="flex flex-wrap items-center gap-2">
+                {/* P2-522 r4 (PR-Agent MINOR): the toggle failure alert renders
+                    HERE — inside the drawer footer — not at page top: with the
+                    RecordDrawer open its overlay covers the page body, so a
+                    page-level alert would be visually obscured (the same
+                    r1-class placement fix as the matches cancel alert). */}
+                {actionError && (
+                  <p role="alert" className="w-full text-xs text-red-600">
+                    {actionError}
+                  </p>
+                )}
                 <button
                   onClick={() => openSchedule(selected.id)}
                   className="inline-flex items-center gap-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
