@@ -211,4 +211,72 @@ describe('useConversationMessages — offline REST read fallback (P2-520)', () =
     expect(patchCalls()).toHaveLength(1);
     expect(sock.emitted.some((e) => e.event === 'mark-read')).toBe(false);
   });
+
+  // PR-Agent r1 (PR #426): the hook instance PERSISTS across thread switches
+  // (App Router reuses the page component across dynamic-param navigation), so
+  // an offline PATCH fired for thread A can resolve AFTER the user switched to
+  // thread B. Without the stale-guard, the resolution cleared B's pending
+  // unread set — B's mark-read effect then early-returned and B never got
+  // marked read server-side (the exact resurrection bug this fallback fixes).
+  it('stale-guard: PATCH resolving after a thread switch leaves the NEW thread pending', async () => {
+    setup(false);
+    let resolvePatch: (v: unknown) => void = () => {};
+    vi.mocked(fetcher).mockImplementation(((url: string, init?: RequestInit) => {
+      if (url === '/conversations/conv-1/read' && init?.method === 'PATCH') {
+        return new Promise((resolve) => {
+          resolvePatch = resolve;
+        });
+      }
+      if (url === '/conversations/conv-2/read' && init?.method === 'PATCH') {
+        return Promise.resolve({ ok: true });
+      }
+      if (url.startsWith('/conversations/conv-') && url.endsWith('/messages')) {
+        return Promise.resolve({ messages: [] });
+      }
+      return Promise.resolve({});
+    }) as never);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    seedCaches(queryClient);
+
+    const { result, rerender } = renderHook(
+      ({ convId }: { convId: string }) => useConversationMessages(convId),
+      {
+        initialProps: { convId: 'conv-1' },
+        wrapper: wrapper(queryClient),
+      },
+    );
+    await waitFor(() => expect(result.current.messages).toBeDefined());
+
+    // Incoming on conv-1 while offline → PATCH fires but hangs (in flight).
+    act(() => sock.socket.__fireServerEvent('new-dm', OTHER_MESSAGE));
+    await waitFor(() => expect(patchCalls()).toHaveLength(1));
+
+    // User switches to conv-2 while conv-1's PATCH is still in flight.
+    seedCaches(queryClient);
+    rerender({ convId: 'conv-2' });
+    await waitFor(() => expect(result.current.messages).toBeDefined());
+
+    // conv-1's PATCH now resolves — the stale-guard must make it a no-op,
+    // then conv-2's own read path runs cleanly (fires conv-2's PATCH).
+    act(() => resolvePatch({ ok: true }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(patchCalls()).toHaveLength(1); // only conv-1's; conv-2 fires via its own effect below
+    // A new incoming on conv-2 must still trigger the mark-read effect (the
+    // set was NOT wrongly cleared by conv-1's stale resolution).
+    act(() =>
+      sock.socket.__fireServerEvent('new-dm', {
+        ...OTHER_MESSAGE,
+        id: 'msg-conv2',
+        conversationId: 'conv-2',
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetcher)
+          .mock.calls.some(([url]) => url === '/conversations/conv-2/read'),
+      ).toBe(true),
+    );
+  });
 });

@@ -380,6 +380,9 @@ export function useConversationMessages(conversationId: string | null) {
   // ── Read receipts ─────────────────────────────────────────────────────────
   // Advance my own read cursor when: the thread opens, or a message from the
   // OTHER user lands while it's open (join-conversation only covers entry).
+  // P2-520: the ref doubles as the stale-guard for the offline REST fallback.
+  const conversationIdRef = useRef<string | null>(conversationId);
+  conversationIdRef.current = conversationId;
   useEffect(() => {
     if (!conversationId) return;
     if (unreadIncomingIds.size === 0) return;
@@ -392,6 +395,12 @@ export function useConversationMessages(conversationId: string | null) {
       const id = conversationId;
       void markReadOverRest(id)
         .then(() => {
+          // Stale-guard (PR-Agent r1): if the user switched threads while
+          // this PATCH was in flight, do NOTHING — clearing the pending
+          // unread set would silence the NEW thread's mark-read effect (the
+          // exact resurrection bug this fallback fixes). The old thread's
+          // badge refreshes via the next conversations fetch.
+          if (conversationIdRef.current !== id) return;
           setUnreadIncomingIds(new Set());
           zeroCachedUnread(queryClient, id);
           queryClient.invalidateQueries({ queryKey: ['conversations'] });
@@ -408,8 +417,7 @@ export function useConversationMessages(conversationId: string | null) {
   // The user is leaving the thread — persist the final read cursor AND zero
   // the cached unread badge so the list doesn't show a stale dot for messages
   // they just saw (the common case: message was already in the history).
-  const conversationIdRef = useRef<string | null>(conversationId);
-  conversationIdRef.current = conversationId;
+  // (conversationIdRef declared above the read effect — P2-520 stale-guard.)
   useEffect(
     () => () => {
       const id = conversationIdRef.current;
