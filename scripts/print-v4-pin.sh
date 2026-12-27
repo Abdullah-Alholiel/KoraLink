@@ -25,7 +25,7 @@ PIN="$(git rev-parse --short=8 origin/release/v4-rc 2>/dev/null)" || {
 TIP="$(git rev-parse --short=8 origin/staging)"
 AHEAD="$(git rev-list --count origin/main..origin/staging)"
 MIGS="$(ls apps/api/drizzle/*.sql 2>/dev/null | sed -E 's#.*/([0-9]{4})_.*#\1#' | sort -n | tail -1)"
-RIDES="see PR #341 title"
+RIDES="see PR #388 title"
 
 LINE="v4 pin: ${PIN} (${AHEAD} ahead of main, staging tip ${TIP}, rides migrations up to ${MIGS:-?} — ${RIDES})"
 if [ "${1:-}" = "--quiet" ]; then
