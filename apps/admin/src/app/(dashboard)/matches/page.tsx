@@ -8,7 +8,7 @@ import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api, type Role } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
 import { can, getRole } from '@/lib/rbac';
 import type { AdminMatch, ListResponse } from '@/lib/types';
 import { formatDate, formatMoney } from '@/lib/utils';
@@ -35,6 +35,12 @@ export default function MatchesPage() {
   const tl = useTranslations('list');
   const tc = useTranslations('common');
   const online = useOnline();
+  // P2-522 (Reviewer A run #298): root translator for apiErrorToMessage — the
+  // classifier fallback key lives in the `errors` namespace.
+  const tr = useTranslations();
+  // P2-522: mutation failures previously vanished (bare try/finally —
+  // unhandled rejection, busy reset, zero feedback). Surfaced via role=alert.
+  const [actionError, setActionError] = useState<string | null>(null);
   // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
   // storage). null = not permitted, so write buttons never flash.
   const [role, setRole] = useState<Role | null>(null);
@@ -62,11 +68,18 @@ export default function MatchesPage() {
   const { data, loading, error, reload, live, stale } = useLiveAdminData<MatchesResponse>(`/admin/matches?${qs.toString()}`);
 
   async function cancel(id: string) {
+    setActionError(null);
     setBusyId(id);
     try {
       await api.post(`/admin/matches/${id}/cancel`);
       reload();
       setSelected(null);
+    } catch (e) {
+      // P2-522 (Reviewer A run #298, P2-451 class): a failed cancel must
+      // surface classified copy — the dialog stays open, the row stays put.
+      // errors.failed = "no changes were saved" — truthful for a cancel that
+      // never landed. The money sweep runs server-side in the same tx.
+      setActionError(apiErrorToMessage(e, tr, 'errors.failed'));
     } finally {
       setBusyId(null);
     }
@@ -170,6 +183,11 @@ export default function MatchesPage() {
   return (
     <div>
       <PageHeader title={t('matchesTitle')} subtitle={t('matchesSubtitle')} actions={<LiveBadge live={live} stale={stale} />} />
+      {actionError && (
+        <p role="alert" className="mx-8 mt-2 text-xs text-red-600">
+          {actionError}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-3 px-8 py-4">
         <select

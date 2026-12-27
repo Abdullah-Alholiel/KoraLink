@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import LiveBadge from '@/components/LiveBadge';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api, type Role } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
 import { can, getRole } from '@/lib/rbac';
 import type { PartnerVerificationRow } from '@/lib/types';
 import PageHeader from '@/components/PageHeader';
@@ -18,6 +18,9 @@ export default function PartnerSettingsPage() {
   const t = useTranslations('partner.settings');
   const tc = useTranslations('common');
   const online = useOnline();
+  // P2-522 (Reviewer A run #298): root translator for apiErrorToMessage — the
+  // classifier fallback key lives in the `errors` namespace.
+  const tr = useTranslations();
   // RBAC (P2-400): resolve the role once on mount (getRole() reads browser
   // storage). null = not permitted, so write buttons never flash.
   const [role, setRole] = useState<Role | null>(null);
@@ -29,6 +32,10 @@ export default function PartnerSettingsPage() {
   const [selected, setSelected] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  // P2-522: a failed verification submit previously vanished (bare
+  // try/finally — unhandled rejection, spinner reset, zero feedback while the
+  // partner believes the paperwork landed). Surfaced via role=alert banner.
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [form, setForm] = useState({
     legal_entity_name: '',
     commercial_reg: '',
@@ -59,12 +66,17 @@ export default function PartnerSettingsPage() {
 
   async function submit() {
     if (!selectedRow) return;
+    setSaveError(null);
     setSaving(true);
     setSaved(false);
     try {
       await api.put('/partner/verification', { venue_id: selectedRow.venue_id, ...form });
       setSaved(true);
       reload();
+    } catch (e) {
+      // P2-522 (Reviewer A run #298, P2-451 class): classified copy, never a
+      // silent rejection — errors.failed states no changes were saved.
+      setSaveError(apiErrorToMessage(e, tr, 'errors.failed'));
     } finally {
       setSaving(false);
     }
@@ -84,6 +96,11 @@ export default function PartnerSettingsPage() {
         ) : (
           <div className="space-y-5">
             {saved && <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">{t('submitted')}</p>}
+            {saveError && (
+              <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                {saveError}
+              </p>
+            )}
 
             <div>
               <label htmlFor="partner-settings-venue" className="mb-1 block text-sm font-medium text-gray-700">{t('venueLabel')}</label>
