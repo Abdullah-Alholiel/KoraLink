@@ -675,7 +675,8 @@ export class ConversationsService {
     return !!cp;
   }
 
-  private async assertParticipant(userId: string, conversationId: string): Promise<void> {
+  // P2-520: public so the PATCH :id/read route gets the uniform 403.
+  async assertParticipant(userId: string, conversationId: string): Promise<void> {
     const ok = await this.isParticipant(userId, conversationId);
     if (!ok) {
       throw new ForbiddenException('You are not a participant in this conversation.');
