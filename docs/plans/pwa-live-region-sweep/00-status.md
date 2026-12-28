@@ -29,27 +29,32 @@ silently; newly added cards are invisible to AT until manually focused).
 + retry affordance announced; as a screen-reader user on the play feed, when I tap "Load More"
 I hear "Loading…" then the result.
 
-**Scope:** IN — home feed error card gets `role="alert"`-equivalent semantics via `role="status"`
-(text-only wrapper, matching the ErrorState contract); play load-more gets an `aria-live="polite"`
-status region announcing loading → loaded-N. OUT — refactoring the home feed to use the shared
-ErrorState component (visual churn, not needed for the fix); new copy keys (reuse existing).
+**Scope:** IN — home feed error card gets `role="status"`
+(text-only wrapper, matching the ErrorState contract); play load-more gets a persistent
+`aria-live="polite"` sr-only announce region covering loading → loaded / all-loaded / failed.
+OUT — refactoring the home feed to use the shared
+ErrorState component (visual churn, not needed for the fix).
 
 ## Gate 2 — Architecture (compact)
 
 - `apps/player-pwa/src/app/[locale]/(main)/page.tsx` — wrap the error card's title+description
   block in `role="status"` (retry button stays OUTSIDE the region per the ErrorState contract).
-- `apps/player-pwa/src/app/[locale]/(main)/play/page.tsx` — add an `aria-live="polite"` +
-  `role="status"` region that renders "Loading…" while `isFetchingNextPage` and
-  "N more matches loaded" after a successful page fetch; visually-hidden (sr-only) to avoid
-  layout shift. `play.loadMoreAnnounce` new i18n key (ICU-style count placeholder, simple
-  interpolation) EN+AR.
-- Files changed: 2 TSX + 2 message files + 1 test file. No API/schema/adapter churn.
+- `apps/player-pwa/src/app/[locale]/(main)/play/page.tsx` — a PERSISTENT (always-mounted,
+  VoiceOver-safe per PR-Agent r2) `aria-live="polite"` + `role="status"` sr-only region driven
+  by a `loadMoreAnnounce` state: empty until the first user-initiated fetch settles (r1: no
+  false "loaded" on mount), then loading → loaded / all-loaded (`play.loadMoreEnd`, r1: the
+  final batch must still announce after `hasMore` flips) / failed (`play.loadMoreError`, r3:
+  `query.isFetchNextPageError` surfaced from the hook — never a false success callout).
+  New i18n keys: `play.loadMoreAnnounce` / `play.loadMoreEnd` / `play.loadMoreError` EN+AR.
+- Files changed: 2 TSX + 1 hook + 2 message files + 1 test file + this doc. No API/schema churn.
 
 ## Gate 3 — Contracts (compact)
 
 - i18n keys: `feed.*` ns already has `error` / `errorDescription` / `retry` (rendered inside the
-  new live region — no new keys); `play.loadMoreAnnounce` NEW key, EN "Loaded more matches" /
-  AR "تم تحميل المزيد من المباريات". Parity pinned 1431→1432 both files.
+  new live region — no new keys); THREE new keys `play.loadMoreAnnounce` (EN "More matches
+  loaded" / AR "تم تحميل المزيد من المباريات"), `play.loadMoreEnd` (EN "All matches loaded" /
+  AR "تم تحميل جميع المباريات"), `play.loadMoreError` (EN "Couldn't load more matches…" /
+  AR "تعذّر تحميل المزيد من المباريات…"). Parity pinned 1431→1434 both files.
 - Component contracts: live region is text-only (no interactive children) per the run-#160
   PR-Agent r2 contract (ErrorState/EmptyState comments).
 - Success criteria: build + vitest green; new spec pins the role/aria-live presence and the
