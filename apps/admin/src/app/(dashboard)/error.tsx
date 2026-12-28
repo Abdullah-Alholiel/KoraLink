@@ -32,7 +32,12 @@ export default function DashboardError({
     Sentry.captureException(error, { tags: { area: 'admin-dashboard-boundary' } });
   }, [error]);
 
-  const detail = error.digest ? `${error.message} (digest: ${error.digest})` : error.message;
+  // P2-523 (run #301): the raw `error.message` is English, potentially
+  // user-hostile, and untranslatable — it never renders in the console.
+  // Users get a localized title + hint (what happened + what to do next) and
+  // a short opaque correlation code; the full message stays with the
+  // unchanged Sentry capture above for engineers.
+  const digest = error.digest;
 
   return (
     <div
@@ -40,9 +45,17 @@ export default function DashboardError({
       className="flex flex-col items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-6 py-5"
     >
       <p className="text-sm font-semibold text-red-800">{t('pageErrorTitle')}</p>
-      {detail && (
-        <p dir="ltr" className="max-w-full text-xs break-words text-red-600/80">
-          {detail}
+      {digest && (
+        <p className="max-w-full text-xs break-words text-red-600/80">
+          {/* PR-Agent r1 (run #301): dir=ltr belongs on the digest ONLY — the
+              paragraph keeps the card's base direction so the AR label
+              (المرجع التقني:) lays out RTL. next-intl mixed form: the <code>
+              tag scopes the LTR span; {digest} is the plain placeholder
+              value (same-name tag+placeholder renders the span empty). */}
+          {t.rich('pageErrorRef', {
+            digest,
+            code: (chunks) => <span dir="ltr">{chunks}</span>,
+          })}
         </p>
       )}
       <p className="text-sm text-red-700">{t('pageErrorHint')}</p>
