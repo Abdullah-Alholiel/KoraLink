@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -34,6 +34,11 @@ export default function PlayPage() {
     // server-side `neighborhood` filter (venue address ILIKE). Free text
     // never fights the pin — typing clears it, X/Esc dismisses the dropdown.
     const [suggestedNeighborhood, setSuggestedNeighborhood] = useState<string | null>(null);
+    // P2-525 r1: announce state for the sr-only load-more region. `null` until the
+    // user's FIRST fetch settles (no false "loaded" on initial mount), then
+    // 'loading' | 'loaded' | 'end' — 'end' announces the final batch (hasMore
+    // flipped false), fixing the PR-Agent r1 silence-on-last-page finding.
+    const [loadMoreAnnounce, setLoadMoreAnnounce] = useState<null | 'loading' | 'loaded' | 'end'>(null);
     // Debounce so a chip tap triggers ONE refetch, not one per render.
     const [debouncedNeighborhood, setDebouncedNeighborhood] = useState<string | null>(null);
     const [filters, setFilters] = useState<PlayFilters>({
@@ -80,6 +85,18 @@ export default function PlayPage() {
 
     const storeUser = useAppStore(selectUser);
     const currentUserId = storeUser?.id;
+
+    // P2-525 r1: settle the announce state when a load-more fetch resolves.
+    // Fires only after a user-initiated fetch (state starts null) — the
+    // transition true→false of isFetchingNextPage marks "done"; 'end' when the
+    // last page was consumed (hasMore flipped false in the same update).
+    const fetchingRef = useRef(isFetchingNextPage);
+    useEffect(() => {
+        if (fetchingRef.current && !isFetchingNextPage) {
+            setLoadMoreAnnounce(hasMore ? 'loaded' : 'end');
+        }
+        fetchingRef.current = isFetchingNextPage;
+    }, [isFetchingNextPage, hasMore]);
 
     /* ── Fully pinned header (Abdullah, 2026-09-03 r3): the app bar (icon +
        KoraLink + bell) AND the search/pill/calendar/filter group are ONE
@@ -278,18 +295,25 @@ export default function PlayPage() {
             {/* 6. Load More — server-side pagination (P1-19); hidden when the
                 last page is reached. The sr-only polite region (P2-525) announces
                 the loading → loaded transitions to screen readers; the button
-                text change alone is silent to AT. */}
+                text change alone is silent to AT. The region lives OUTSIDE the
+                hasMore gate (PR-Agent r1: the final batch must still announce
+                its completion) and starts empty (no false "loaded" on mount). */}
+            {!isLoading && !error && filteredMatches.length > 0 && loadMoreAnnounce !== null && (
+                <p aria-live="polite" role="status" className="sr-only">
+                    {loadMoreAnnounce === 'loading'
+                        ? t('common.loading')
+                        : loadMoreAnnounce === 'end'
+                          ? t('play.loadMoreEnd')
+                          : t('play.loadMoreAnnounce')}
+                </p>
+            )}
             {!isLoading && !error && filteredMatches.length > 0 && hasMore && (
                 <div className="flex justify-center py-6">
-                    <p
-                        aria-live="polite"
-                        role="status"
-                        className="sr-only"
-                    >
-                        {isFetchingNextPage ? t('common.loading') : t('play.loadMoreAnnounce')}
-                    </p>
                     <button
-                        onClick={fetchNextPage}
+                        onClick={() => {
+                            setLoadMoreAnnounce('loading');
+                            fetchNextPage();
+                        }}
                         disabled={isFetchingNextPage}
                         className="bg-brand-green text-white px-6 py-3 rounded-full text-sm font-bold active:scale-95 transition-transform disabled:opacity-50"
                     >

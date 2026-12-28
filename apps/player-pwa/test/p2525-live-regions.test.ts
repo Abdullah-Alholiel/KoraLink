@@ -61,20 +61,25 @@ describe('P2-525 — PWA live regions on async result areas', () => {
         expect(region).toContain("t('errorDescription')");
     });
 
-    it('play feed load-more announces loading/loaded via an sr-only polite region', () => {
-        expect(play).toMatch(/aria-live="polite"[\s\S]{0,80}role="status"[\s\S]{0,80}sr-only/);
-        // Announces the loading state…
-        expect(play).toMatch(
-            /isFetchingNextPage \? t\('common\.loading'\) : t\('play\.loadMoreAnnounce'\)/,
-        );
+    it('play feed load-more announces via an sr-only polite region', () => {
+        expect(play).toMatch(/aria-live="polite"[\s\S]{0,40}role="status"[\s\S]{0,40}sr-only/);
+        // The region is DRIVEN by the announce state — empty on mount (no false
+        // "loaded" announcement before the first user fetch settles, PR-Agent r1),
+        // and it lives OUTSIDE the hasMore gate so the final batch announces its
+        // completion ('end') instead of unmounting mid-announcement (r1 finding 2).
+        expect(play).toMatch(/loadMoreAnnounce !== null && \(/);
+        expect(play).toMatch(/loadMoreAnnounce === 'loading'[\s\S]{0,120}loadMoreAnnounce === 'end'[\s\S]{0,80}t\('play\.loadMoreEnd'\)/);
+        expect(play).toMatch(/setLoadMoreAnnounce\(hasMore \? 'loaded' : 'end'\)/);
     });
 
-    it('i18n carries play.loadMoreAnnounce in BOTH locales (parity-safe)', () => {
+    it('i18n carries the load-more announce keys in BOTH locales (parity-safe)', () => {
         const en = leafKeys(readFileSync(join(root, 'src/messages/en.json'), 'utf8'));
         const ar = leafKeys(readFileSync(join(root, 'src/messages/ar.json'), 'utf8'));
         expect(en.has('play.loadMoreAnnounce')).toBe(true);
         expect(ar.has('play.loadMoreAnnounce')).toBe(true);
-        // Leaf-key parity stays exact (1431 → 1432 with the new key).
+        expect(en.has('play.loadMoreEnd')).toBe(true);
+        expect(ar.has('play.loadMoreEnd')).toBe(true);
+        // Leaf-key parity stays exact (1431 → 1433 with the two new keys).
         expect(en.size).toBe(ar.size);
     });
 });
