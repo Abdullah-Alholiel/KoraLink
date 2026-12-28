@@ -13,7 +13,12 @@ import DashboardError from '@/app/(dashboard)/error';
 //     env-gated (no-ops without a client DSN), so a report claim would be
 //     false on any DSN-less deployment (admin production ships none);
 //  2. the reset affordance calls the Next-provided reset();
-//  3. the technical detail renders LTR; the digest rides the detail line.
+//  3. the technical correlation line renders LTR.
+//
+// P2-523 (run #301): the raw `error.message` NEVER reaches the DOM — the
+// technical line is a localized opaque correlation code (`pageErrorRef`)
+// built from the Next.js digest, not from the error text. The full message
+// stays with the Sentry capture for engineers.
 //
 // Sentry is mocked so the boundary's captureEffect can't touch the real SDK.
 
@@ -56,13 +61,33 @@ describe('(dashboard) route error boundary (P2-471)', () => {
     expect(ar.common.pageErrorHint).not.toMatch(/أُبلغ|أُبلِغ|تم إبلاغ|أبلغنا/);
   });
 
-  it('technical detail renders LTR and carries the digest', () => {
+  it('P2-523: technical line is the LOCALIZED digest ref, LTR — never the raw error message', () => {
     renderBoundary('en', 'abc123');
-    const detail = screen.getByText(/boom: render failed \(digest: abc123\)/);
-    expect(detail.getAttribute('dir')).toBe('ltr');
+    const ref = screen.getByText(en.common.pageErrorRef.replace('{digest}', 'abc123'));
+    expect(ref.textContent).toBe('Technical reference: abc123');
+    expect(ref.getAttribute('dir')).toBe('ltr');
+    // the raw, unlocalized error text must not appear anywhere in the card
+    expect(screen.queryByText(/boom: render failed/)).toBeNull();
   });
 
-  it('Sentry capture receives the boundary error', () => {
+  it('P2-523: AR renders its own localized ref (parity), raw message still hidden', () => {
+    renderBoundary('ar', 'xyz789');
+    expect(screen.getByText(ar.common.pageErrorRef.replace('{digest}', 'xyz789')).textContent).toBe(
+      ar.common.pageErrorRef.replace('{digest}', 'xyz789'),
+    );
+    expect(ar.common.pageErrorRef).toContain('{digest}');
+    expect(screen.queryByText(/boom: render failed/)).toBeNull();
+  });
+
+  it('P2-523: no-digest errors render no reference line and no raw message', () => {
+    renderBoundary('en');
+    expect(screen.queryByText(/Technical reference/)).toBeNull();
+    expect(screen.queryByText(/boom: render failed/)).toBeNull();
+    // the localized shell still renders
+    expect(screen.getByText(en.common.pageErrorTitle)).toBeTruthy();
+  });
+
+  it('Sentry capture receives the boundary error (full message preserved for engineers)', () => {
     const { error } = renderBoundary('en', 'd1');
     expect(captureException).toHaveBeenCalledWith(error, { tags: { area: 'admin-dashboard-boundary' } });
   });

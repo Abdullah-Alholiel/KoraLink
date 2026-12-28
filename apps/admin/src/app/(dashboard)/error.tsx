@@ -32,7 +32,12 @@ export default function DashboardError({
     Sentry.captureException(error, { tags: { area: 'admin-dashboard-boundary' } });
   }, [error]);
 
-  const detail = error.digest ? `${error.message} (digest: ${error.digest})` : error.message;
+  // P2-523 (run #301): the raw `error.message` is English, potentially
+  // user-hostile, and untranslatable — it never renders in the console.
+  // Users get a localized title + hint (what happened + what to do next) and
+  // a short opaque correlation code; the full message stays with the
+  // unchanged Sentry capture above for engineers.
+  const digest = error.digest;
 
   return (
     <div
@@ -40,9 +45,9 @@ export default function DashboardError({
       className="flex flex-col items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-6 py-5"
     >
       <p className="text-sm font-semibold text-red-800">{t('pageErrorTitle')}</p>
-      {detail && (
+      {digest && (
         <p dir="ltr" className="max-w-full text-xs break-words text-red-600/80">
-          {detail}
+          {t('pageErrorRef', { digest })}
         </p>
       )}
       <p className="text-sm text-red-700">{t('pageErrorHint')}</p>
