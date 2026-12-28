@@ -231,7 +231,8 @@
     "emptyMatches": "No matches yet",
     "emptyMatchesDescription": "Be the first to host a match in your area!",
     "hostMatch": "Host a Match",
-    "loadMore": "Load More"
+    "loadMore": "Load More",
+    "loadMoreAnnounce": "More matches loaded"
   },
   "refund": {
     "leftRefunded": "You left the match — your fee has been refunded to your wallet.",

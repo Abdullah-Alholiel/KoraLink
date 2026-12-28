@@ -276,9 +276,18 @@ export default function PlayPage() {
             )}
 
             {/* 6. Load More — server-side pagination (P1-19); hidden when the
-                last page is reached. */}
+                last page is reached. The sr-only polite region (P2-525) announces
+                the loading → loaded transitions to screen readers; the button
+                text change alone is silent to AT. */}
             {!isLoading && !error && filteredMatches.length > 0 && hasMore && (
                 <div className="flex justify-center py-6">
+                    <p
+                        aria-live="polite"
+                        role="status"
+                        className="sr-only"
+                    >
+                        {isFetchingNextPage ? t('common.loading') : t('play.loadMoreAnnounce')}
+                    </p>
                     <button
                         onClick={fetchNextPage}
                         disabled={isFetchingNextPage}
