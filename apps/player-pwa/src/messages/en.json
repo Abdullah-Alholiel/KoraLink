@@ -233,7 +233,8 @@
     "hostMatch": "Host a Match",
     "loadMore": "Load More",
     "loadMoreAnnounce": "More matches loaded",
-    "loadMoreEnd": "All matches loaded"
+    "loadMoreEnd": "All matches loaded",
+    "loadMoreError": "Couldn't load more matches. Check your connection and try again."
   },
   "refund": {
     "leftRefunded": "You left the match — your fee has been refunded to your wallet.",

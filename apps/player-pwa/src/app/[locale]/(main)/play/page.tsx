@@ -38,7 +38,7 @@ export default function PlayPage() {
     // user's FIRST fetch settles (no false "loaded" on initial mount), then
     // 'loading' | 'loaded' | 'end' — 'end' announces the final batch (hasMore
     // flipped false), fixing the PR-Agent r1 silence-on-last-page finding.
-    const [loadMoreAnnounce, setLoadMoreAnnounce] = useState<null | 'loading' | 'loaded' | 'end'>(null);
+    const [loadMoreAnnounce, setLoadMoreAnnounce] = useState<null | 'loading' | 'loaded' | 'end' | 'error'>(null);
     // Debounce so a chip tap triggers ONE refetch, not one per render.
     const [debouncedNeighborhood, setDebouncedNeighborhood] = useState<string | null>(null);
     const [filters, setFilters] = useState<PlayFilters>({
@@ -72,6 +72,7 @@ export default function PlayPage() {
         hasMore,
         fetchNextPage,
         isFetchingNextPage,
+        isFetchNextPageError,
     } = useMatches({
         date: selectedDate,
         lat: coords?.lat ?? null,
@@ -86,17 +87,19 @@ export default function PlayPage() {
     const storeUser = useAppStore(selectUser);
     const currentUserId = storeUser?.id;
 
-    // P2-525 r1: settle the announce state when a load-more fetch resolves.
+    // P2-525 r1/r3: settle the announce state when a load-more fetch resolves.
     // Fires only after a user-initiated fetch (state starts null) — the
     // transition true→false of isFetchingNextPage marks "done"; 'end' when the
-    // last page was consumed (hasMore flipped false in the same update).
+    // last page was consumed (hasMore flipped false in the same update); a
+    // FAILED fetch announces an error (r3 — never a false success callout).
     const fetchingRef = useRef(isFetchingNextPage);
     useEffect(() => {
         if (fetchingRef.current && !isFetchingNextPage) {
-            setLoadMoreAnnounce(hasMore ? 'loaded' : 'end');
+            if (isFetchNextPageError) setLoadMoreAnnounce('error');
+            else setLoadMoreAnnounce(hasMore ? 'loaded' : 'end');
         }
         fetchingRef.current = isFetchingNextPage;
-    }, [isFetchingNextPage, hasMore]);
+    }, [isFetchingNextPage, hasMore, isFetchNextPageError]);
 
     /* ── Fully pinned header (Abdullah, 2026-09-03 r3): the app bar (icon +
        KoraLink + bell) AND the search/pill/calendar/filter group are ONE
@@ -310,7 +313,9 @@ export default function PlayPage() {
                       ? t('play.loadMoreEnd')
                       : loadMoreAnnounce === 'loaded'
                         ? t('play.loadMoreAnnounce')
-                        : ''}
+                        : loadMoreAnnounce === 'error'
+                          ? t('play.loadMoreError')
+                          : ''}
             </p>
             {!isLoading && !error && filteredMatches.length > 0 && hasMore && (
                 <div className="flex justify-center py-6">

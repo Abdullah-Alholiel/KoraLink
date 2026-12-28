@@ -69,8 +69,11 @@ describe('P2-525 — PWA live regions on async result areas', () => {
         expect(play).toMatch(/<p aria-live="polite" role="status" className="sr-only">/);
         expect(play).not.toMatch(/loadMoreAnnounce !== null && \(/);
         // Driven by the announce state; final batch announces completion
-        // ('end') instead of going silent (r1 finding 2).
+        // ('end') instead of going silent (r1 finding 2); a FAILED fetch
+        // announces the error key instead of a false success (r3 IMPORTANT).
         expect(play).toMatch(/loadMoreAnnounce === 'loading'[\s\S]{0,160}loadMoreAnnounce === 'end'[\s\S]{0,80}t\('play\.loadMoreEnd'\)/);
+        expect(play).toMatch(/loadMoreAnnounce === 'error'[\s\S]{0,60}t\('play\.loadMoreError'\)/);
+        expect(play).toMatch(/if \(isFetchNextPageError\) setLoadMoreAnnounce\('error'\)/);
         expect(play).toMatch(/setLoadMoreAnnounce\(hasMore \? 'loaded' : 'end'\)/);
     });
 
@@ -81,7 +84,9 @@ describe('P2-525 — PWA live regions on async result areas', () => {
         expect(ar.has('play.loadMoreAnnounce')).toBe(true);
         expect(en.has('play.loadMoreEnd')).toBe(true);
         expect(ar.has('play.loadMoreEnd')).toBe(true);
-        // Leaf-key parity stays exact (1431 → 1433 with the two new keys).
+        expect(en.has('play.loadMoreError')).toBe(true);
+        expect(ar.has('play.loadMoreError')).toBe(true);
+        // Leaf-key parity stays exact (1431 → 1434 with the three new keys).
         expect(en.size).toBe(ar.size);
     });
 });
