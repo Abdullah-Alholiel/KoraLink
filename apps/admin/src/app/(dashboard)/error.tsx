@@ -46,8 +46,16 @@ export default function DashboardError({
     >
       <p className="text-sm font-semibold text-red-800">{t('pageErrorTitle')}</p>
       {digest && (
-        <p dir="ltr" className="max-w-full text-xs break-words text-red-600/80">
-          {t('pageErrorRef', { digest })}
+        <p className="max-w-full text-xs break-words text-red-600/80">
+          {/* PR-Agent r1 (run #301): dir=ltr belongs on the digest ONLY — the
+              paragraph keeps the card's base direction so the AR label
+              (المرجع التقني:) lays out RTL. next-intl mixed form: the <code>
+              tag scopes the LTR span; {digest} is the plain placeholder
+              value (same-name tag+placeholder renders the span empty). */}
+          {t.rich('pageErrorRef', {
+            digest,
+            code: (chunks) => <span dir="ltr">{chunks}</span>,
+          })}
         </p>
       )}
       <p className="text-sm text-red-700">{t('pageErrorHint')}</p>
