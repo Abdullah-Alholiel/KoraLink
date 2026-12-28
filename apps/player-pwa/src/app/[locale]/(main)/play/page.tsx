@@ -298,15 +298,20 @@ export default function PlayPage() {
                 text change alone is silent to AT. The region lives OUTSIDE the
                 hasMore gate (PR-Agent r1: the final batch must still announce
                 its completion) and starts empty (no false "loaded" on mount). */}
-            {!isLoading && !error && filteredMatches.length > 0 && loadMoreAnnounce !== null && (
-                <p aria-live="polite" role="status" className="sr-only">
-                    {loadMoreAnnounce === 'loading'
-                        ? t('common.loading')
-                        : loadMoreAnnounce === 'end'
-                          ? t('play.loadMoreEnd')
-                          : t('play.loadMoreAnnounce')}
-                </p>
-            )}
+            {/* P2-525 r2: PERSISTENTLY mounted sr-only region (PR-Agent r2 — live
+                regions that mount together with their first message are missed by
+                VoiceOver). Empty until the first user-initiated load-more fetch
+                settles, so there is still no false "loaded" callout on mount
+                (r1 finding 1 stays fixed). */}
+            <p aria-live="polite" role="status" className="sr-only">
+                {loadMoreAnnounce === 'loading'
+                    ? t('common.loading')
+                    : loadMoreAnnounce === 'end'
+                      ? t('play.loadMoreEnd')
+                      : loadMoreAnnounce === 'loaded'
+                        ? t('play.loadMoreAnnounce')
+                        : ''}
+            </p>
             {!isLoading && !error && filteredMatches.length > 0 && hasMore && (
                 <div className="flex justify-center py-6">
                     <button

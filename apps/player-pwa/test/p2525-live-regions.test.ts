@@ -61,14 +61,16 @@ describe('P2-525 — PWA live regions on async result areas', () => {
         expect(region).toContain("t('errorDescription')");
     });
 
-    it('play feed load-more announces via an sr-only polite region', () => {
+    it('play feed load-more announces via a persistent sr-only polite region', () => {
         expect(play).toMatch(/aria-live="polite"[\s\S]{0,40}role="status"[\s\S]{0,40}sr-only/);
-        // The region is DRIVEN by the announce state — empty on mount (no false
-        // "loaded" announcement before the first user fetch settles, PR-Agent r1),
-        // and it lives OUTSIDE the hasMore gate so the final batch announces its
-        // completion ('end') instead of unmounting mid-announcement (r1 finding 2).
-        expect(play).toMatch(/loadMoreAnnounce !== null && \(/);
-        expect(play).toMatch(/loadMoreAnnounce === 'loading'[\s\S]{0,120}loadMoreAnnounce === 'end'[\s\S]{0,80}t\('play\.loadMoreEnd'\)/);
+        // PERSISTENT region (PR-Agent r2: VoiceOver misses regions mounted with
+        // their first message) — rendered unconditionally, empty until the
+        // announce state leaves null (no false "loaded" on mount, r1 finding 1).
+        expect(play).toMatch(/<p aria-live="polite" role="status" className="sr-only">/);
+        expect(play).not.toMatch(/loadMoreAnnounce !== null && \(/);
+        // Driven by the announce state; final batch announces completion
+        // ('end') instead of going silent (r1 finding 2).
+        expect(play).toMatch(/loadMoreAnnounce === 'loading'[\s\S]{0,160}loadMoreAnnounce === 'end'[\s\S]{0,80}t\('play\.loadMoreEnd'\)/);
         expect(play).toMatch(/setLoadMoreAnnounce\(hasMore \? 'loaded' : 'end'\)/);
     });
 
