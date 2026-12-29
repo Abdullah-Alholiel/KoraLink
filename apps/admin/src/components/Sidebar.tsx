@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Activity,
+  RefreshCcwDot,
   CreditCard,
   Flag,
   Goal,
@@ -37,6 +38,7 @@ const SECTION_META: Record<ConsoleSection, { href: string; labelKey: string; ico
   reports: { href: '/reports', labelKey: 'reports', icon: Flag },
   reviews: { href: '/reviews', labelKey: 'reviews', icon: Star },
   transactions: { href: '/transactions', labelKey: 'transactions', icon: CreditCard },
+  topups: { href: '/topups', labelKey: 'topups', icon: RefreshCcwDot },
   settlements: { href: '/settlements', labelKey: 'settlements', icon: Wallet },
   settings: { href: '/settings', labelKey: 'settings', icon: Settings },
   audit: { href: '/audit', labelKey: 'auditLog', icon: ScrollText },

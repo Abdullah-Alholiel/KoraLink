@@ -179,6 +179,39 @@ export interface AdminTransaction {
   user_phone: string | null;
 }
 
+/** Row returned by GET /admin/topup-intents (P2-529). Money = EXACT strings. */
+export interface AdminTopupIntent {
+  id: string;
+  userId: string;
+  userName: string | null;
+  userPhone: string | null;
+  amountHalalas: number;
+  /** Exact decimal string, e.g. "50.00" — never a float. */
+  amountSar: string;
+  currency: string;
+  status: 'pending' | 'credited' | 'failed';
+  paymentId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminVerifyTopupOutcome {
+  credited: boolean;
+  alreadyCredited: boolean;
+  intentId: string;
+  paymentId: string;
+  amountSar: string;
+}
+
+export interface AdminReconcileOutcome {
+  scanned: number;
+  credited: number;
+  skipped: number;
+  failed: number;
+  agedOut: number;
+  expired: number;
+}
+
 export interface VenueReview {
   id: string;
   venue_id: string;

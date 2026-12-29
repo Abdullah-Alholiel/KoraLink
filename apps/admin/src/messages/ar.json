@@ -102,7 +102,8 @@
     "roleHq": "المقر",
     "pitches": "الملاعب",
     "reviews": "التقييمات",
-    "broadcasts": "الإعلانات"
+    "broadcasts": "الإعلانات",
+    "topups": "شحن المحفظة"
   },
   "broadcasts": {
     "title": "الإعلانات",
@@ -144,19 +145,19 @@
     "switchToEnglish": "English"
   },
   "partner": {
-      "dashboard2": {
-        "upcomingTitle": "المباريات القادمة",
-        "upcomingEmpty": "لا توجد مباريات قادمة",
-        "trendTitle": "آخر ٧ أيام",
-        "trendBooked": "الحجوزات",
-        "trendRevenue": "الإيراد (ريال)",
-        "trendEmpty": "لا حجوزات في آخر ٧ أيام",
-        "quickActions": "إجراءات سريعة",
-        "addPitch": "إضافة ملعب",
-        "manageSchedules": "إدارة الجداول",
-        "venuesLabel": "المرافق",
-        "pitchesLabel": "الملاعب"
-      },
+    "dashboard2": {
+      "upcomingTitle": "المباريات القادمة",
+      "upcomingEmpty": "لا توجد مباريات قادمة",
+      "trendTitle": "آخر ٧ أيام",
+      "trendBooked": "الحجوزات",
+      "trendRevenue": "الإيراد (ريال)",
+      "trendEmpty": "لا حجوزات في آخر ٧ أيام",
+      "quickActions": "إجراءات سريعة",
+      "addPitch": "إضافة ملعب",
+      "manageSchedules": "إدارة الجداول",
+      "venuesLabel": "المرافق",
+      "pitchesLabel": "الملاعب"
+    },
     "matches": {
       "title": "المباريات",
       "subtitle": "المباريات المحجوزة على ملاعبك",
@@ -476,7 +477,8 @@
     "inactive": "غير نشط",
     "unknown": "غير معروف",
     "dismissed": "تم تجاهله",
-    "reviewing": "قيد المراجعة"
+    "reviewing": "قيد المراجعة",
+    "credited": "تم الإيداع"
   },
   "drawer": {
     "closeAria": "إغلاق اللوحة"
@@ -485,7 +487,11 @@
     "confirmTitle": "هل أنت متأكد؟",
     "cancelLabel": "إلغاء",
     "refundConfirmTitle": "هل تسترد هذه المعاملة؟",
-    "refundConfirmMessage": "سيُعاد المبلغ إلى محفظة المستخدم ولا يمكن التراجع عن هذه العملية."
+    "refundConfirmMessage": "سيُعاد المبلغ إلى محفظة المستخدم ولا يمكن التراجع عن هذه العملية.",
+    "topupVerifyConfirmTitle": "إيداع هذا الشحن؟",
+    "topupVerifyConfirmMessage": "سيتم التحقق من دفعة مويسر مقابل هذا الطلب وإيداع المبلغ في محفظة اللاعب. جميع ضوابط الدفع تعمل كالمعتاد.",
+    "topupReconcileConfirmTitle": "تشغيل دورة التسوية الآن؟",
+    "topupReconcileConfirmMessage": "يعيد كورا لينك فحص الطلبات المعلّقة مقابل مويسر ويودع أي مدفوعات مؤكدة. هذه هي نفس الدورة التي تعمل تلقائياً كل 5 دقائق."
   },
   "toast": {
     "saved": "تم حفظ التغييرات",
@@ -918,7 +924,9 @@
     "filterByCoords": "تصفية حسب دبوس الخريطة",
     "coordsAll": "كل الدبابيس",
     "csvLat": "خط العرض",
-    "csvLng": "خط الطول"
+    "csvLng": "خط الطول",
+    "topupsTitle": "شحن المحفظة",
+    "topupsSubtitle": "طلبات شحن اللاعبين — تحقّق من طلب مدفوع أو شغّل دورة التسوية"
   },
   "list": {
     "sortLabel": "الترتيب",
@@ -1050,5 +1058,28 @@
     "captchaUnavailable": "خدمة التحقق غير متاحة مؤقتًا. يرجى المحاولة بعد قليل.",
     "smsUnavailable": "تسجيل الدخول عبر الرسائل النصية غير متاح حاليًا — استخدم تبويب البريد الإلكتروني لاستلام الرمز.",
     "opsRole": "هذا الحساب لا يملك صلاحية إدارية. سجّل الدخول بحساب مدير أو مالك منشأة."
+  },
+  "topups": {
+    "title": "شحن المحفظة",
+    "subtitle": "طلبات شحن اللاعبين — تحقّق من طلب مدفوع أو شغّل دورة التسوية",
+    "allStatuses": "كل الحالات",
+    "empty": "لا توجد طلبات شحن مطابقة لهذا العرض",
+    "loadingTopups": "جارٍ تحميل طلبات الشحن…",
+    "thUser": "المستخدم",
+    "thPhone": "الجوال",
+    "thStatus": "الحالة",
+    "thDate": "أُنشئ",
+    "thAmount": "المبلغ",
+    "thPayment": "دفع مويسر",
+    "thId": "الطلب",
+    "created": "أُنشئ",
+    "updated": "آخر تحديث",
+    "verifyAction": "تحقق",
+    "verifyPaymentLabel": "معرّف دفع مويسر",
+    "verifyPaymentPlaceholder": "مثال: 94924fcf-64c5-4b0f-9472-eed05cae5ee2",
+    "reconcileAction": "تشغيل التسوية",
+    "reconcileDone": "انتهت دورة التسوية",
+    "resultCredited": "تم إيداع {amount} ريال في محفظة اللاعب",
+    "resultAlready": "تم إيداع هذا الطلب مسبقاً"
   }
 }

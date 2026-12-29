@@ -25,6 +25,8 @@ const TOKEN_MAP: Record<ConsoleAction, true> = {
   'report.resolve': true,
   'report.reopen': true,
   'transaction.refund': true,
+  'topup.verify': true,
+  'topup.reconcile': true,
   'settlement.pay': true,
   'settlement.generate': true,
   'settings.edit': true,
@@ -65,7 +67,7 @@ describe('rbac parity', () => {
     expect(SECTION_BY_ROLE.Player).toEqual([]);
   });
 
-  it('sectionForPath resolves exactly the 13 HQ sections (derived from SECTION_BY_ROLE)', () => {
+  it('sectionForPath resolves exactly the 14 HQ sections (derived from SECTION_BY_ROLE)', () => {
     const hq = [
       'dashboard',
       'users',
@@ -76,6 +78,7 @@ describe('rbac parity', () => {
       'reports',
       'reviews',
       'transactions',
+      'topups',
       'settlements',
       'settings',
       'audit',
