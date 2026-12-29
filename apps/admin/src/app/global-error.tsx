@@ -77,8 +77,16 @@ export default function GlobalError({
   const locale = useAdminLocale();
 
   useEffect(() => {
-    initAdminLocale();
+    // capture FIRST (PR-Agent r3): a best-effort locale swap must never be
+    // able to suppress the crash report; initAdminLocale's own internals
+    // are storage-guarded, the guard here is belt-and-braces for a shell
+    // that must never blank.
     Sentry.captureException(error, { tags: { area: 'admin-global-boundary' } });
+    try {
+      initAdminLocale();
+    } catch {
+      // locale stays EN; the shell still renders localized-EN
+    }
   }, [error]);
 
   const messages = useMemo(() => MESSAGES[locale] ?? en, [locale]);
