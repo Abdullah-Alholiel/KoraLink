@@ -96,6 +96,7 @@ describe('rbac census', () => {
         'reviews/page.tsx',
         'settings/page.tsx',
         'settlements/page.tsx',
+        'topups/page.tsx',
         'transactions/page.tsx',
         'users/[id]/page.tsx',
         'users/page.tsx',

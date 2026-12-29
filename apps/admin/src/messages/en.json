@@ -102,7 +102,8 @@
     "roleHq": "HQ",
     "pitches": "Pitches",
     "reviews": "Reviews",
-    "broadcasts": "Broadcasts"
+    "broadcasts": "Broadcasts",
+    "topups": "Wallet top-ups"
   },
   "broadcasts": {
     "title": "Broadcasts",
@@ -144,19 +145,19 @@
     "switchToEnglish": "English"
   },
   "partner": {
-      "dashboard2": {
-        "upcomingTitle": "Upcoming matches",
-        "upcomingEmpty": "No upcoming matches",
-        "trendTitle": "Last 7 days",
-        "trendBooked": "Booked slots",
-        "trendRevenue": "Revenue (SAR)",
-        "trendEmpty": "No bookings in the last 7 days",
-        "quickActions": "Quick actions",
-        "addPitch": "Add pitch",
-        "manageSchedules": "Manage schedules",
-        "venuesLabel": "Venues",
-        "pitchesLabel": "Pitches"
-      },
+    "dashboard2": {
+      "upcomingTitle": "Upcoming matches",
+      "upcomingEmpty": "No upcoming matches",
+      "trendTitle": "Last 7 days",
+      "trendBooked": "Booked slots",
+      "trendRevenue": "Revenue (SAR)",
+      "trendEmpty": "No bookings in the last 7 days",
+      "quickActions": "Quick actions",
+      "addPitch": "Add pitch",
+      "manageSchedules": "Manage schedules",
+      "venuesLabel": "Venues",
+      "pitchesLabel": "Pitches"
+    },
     "matches": {
       "title": "Matches",
       "subtitle": "Games booked on your pitches",
@@ -476,7 +477,8 @@
     "inactive": "inactive",
     "unknown": "unknown",
     "dismissed": "dismissed",
-    "reviewing": "reviewing"
+    "reviewing": "reviewing",
+    "credited": "Credited"
   },
   "drawer": {
     "closeAria": "Close panel"
@@ -485,7 +487,11 @@
     "confirmTitle": "Are you sure?",
     "cancelLabel": "Cancel",
     "refundConfirmTitle": "Refund this transaction?",
-    "refundConfirmMessage": "This credits the amount back to the user's wallet and cannot be undone."
+    "refundConfirmMessage": "This credits the amount back to the user's wallet and cannot be undone.",
+    "topupVerifyConfirmTitle": "Credit this top-up?",
+    "topupVerifyConfirmMessage": "The Moyasar payment will be verified against this intent and the player's wallet credited. All payment guards run.",
+    "topupReconcileConfirmTitle": "Run the reconcile sweep now?",
+    "topupReconcileConfirmMessage": "KoraLink re-checks pending intents against Moyasar and credits any paid ones. This is the same sweep that runs automatically every 5 minutes."
   },
   "toast": {
     "saved": "Changes saved",
@@ -918,7 +924,9 @@
     "filterByCoords": "Filter by map pin",
     "coordsAll": "All pins",
     "csvLat": "Latitude",
-    "csvLng": "Longitude"
+    "csvLng": "Longitude",
+    "topupsTitle": "Wallet top-ups",
+    "topupsSubtitle": "Player top-up intents — verify a paid intent or run the reconcile sweep"
   },
   "list": {
     "sortLabel": "Sort",
@@ -1050,5 +1058,29 @@
     "captchaUnavailable": "The verification service is temporarily unavailable. Please try again shortly.",
     "smsUnavailable": "SMS sign-in is not available right now — use the Email tab to receive a code.",
     "opsRole": "This account has no admin access. Sign in with an Admin or Venue Owner account."
+  },
+  "topups": {
+    "title": "Wallet top-ups",
+    "subtitle": "Player top-up intents — verify a paid intent or run the reconcile sweep",
+    "allStatuses": "All statuses",
+    "empty": "No top-up intents match this view",
+    "loadingTopups": "Loading top-ups…",
+    "thUser": "User",
+    "thPhone": "Phone",
+    "thStatus": "Status",
+    "thDate": "Created",
+    "thAmount": "Amount",
+    "thPayment": "Moyasar payment",
+    "thId": "Intent",
+    "created": "Created",
+    "updated": "Updated",
+    "verifyAction": "Verify",
+    "verifyPaymentLabel": "Moyasar payment ID",
+    "verifyPaymentPlaceholder": "e.g. 94924fcf-64c5-4b0f-9472-eed05cae5ee2",
+    "reconcileAction": "Run reconcile",
+    "reconcileDone": "Reconcile sweep finished",
+    "resultCredited": "Credited {amount} SAR to the player's wallet",
+    "resultAlready": "This intent was already credited",
+    "thCurrency": "Currency"
   }
 }

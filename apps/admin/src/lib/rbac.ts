@@ -18,6 +18,7 @@ export type ConsoleSection =
   | 'reports'
   | 'reviews'
   | 'transactions'
+  | 'topups'
   | 'settlements'
   | 'settings'
   | 'audit'
@@ -43,6 +44,7 @@ export const SECTION_BY_ROLE: Record<Role, ConsoleSection[]> = {
     'reports',
     'reviews',
     'transactions',
+    'topups',
     'settlements',
     'settings',
     'audit',
@@ -129,6 +131,8 @@ export type ConsoleAction =
   | 'report.resolve'
   | 'report.reopen'
   | 'transaction.refund'
+  | 'topup.verify'
+  | 'topup.reconcile'
   | 'settlement.pay'
   | 'settlement.generate'
   | 'settings.edit'
@@ -153,6 +157,8 @@ const ACTIONS_BY_ROLE: Record<Role, ConsoleAction[]> = {
     'report.resolve',
     'report.reopen',
     'transaction.refund',
+    'topup.verify',
+    'topup.reconcile',
     'settlement.pay',
     'settlement.generate',
     'settings.edit',
