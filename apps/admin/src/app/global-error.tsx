@@ -28,7 +28,10 @@ const MESSAGES = { en, ar } as const;
  *  3. copy truth: no "has been reported" claim (the Sentry capture is
  *     env-gated and admin production ships no client DSN), and the hint
  *     never promises the sidebar (a shell-level error blanks it) —
- *     `pageErrorShellHint` states reload + report, localized EN+AR.
+ *     `pageErrorShellHint` states reload + contact support, localized
+ *     EN+AR with no positional reference words;
+ *  4. the self-owned <html> carries dir (rtl for ar) — PR-Agent r1: the
+ *     boundary replaces the root layout that normally owns the direction.
  */
 function GlobalErrorInner({ digest, reset }: { digest?: string; reset: () => void }) {
   const t = useTranslations('common');
@@ -39,7 +42,6 @@ function GlobalErrorInner({ digest, reset }: { digest?: string; reset: () => voi
       className="flex min-h-screen flex-col items-center justify-center gap-3 bg-gray-50 p-4 text-center"
     >
       <h1 className="text-2xl font-semibold text-gray-900">{t('pageErrorTitle')}</h1>
-      <p className="text-sm text-gray-500">{t('pageErrorShellHint')}</p>
       {digest && (
         <p className="max-w-full text-xs break-words text-gray-500">
           {/* dir=ltr belongs on the digest ONLY — the paragraph keeps the
@@ -53,6 +55,7 @@ function GlobalErrorInner({ digest, reset }: { digest?: string; reset: () => voi
           })}
         </p>
       )}
+      <p className="text-sm text-gray-500">{t('pageErrorShellHint')}</p>
       <button
         type="button"
         onClick={reset}
@@ -81,7 +84,7 @@ export default function GlobalError({
   const messages = useMemo(() => MESSAGES[locale] ?? en, [locale]);
 
   return (
-    <html lang={locale}>
+    <html lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'}>
       <body>
         <NextIntlClientProvider messages={messages} locale={locale}>
           <GlobalErrorInner digest={error.digest} reset={reset} />

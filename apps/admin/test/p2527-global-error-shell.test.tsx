@@ -50,9 +50,10 @@ describe('global error shell boundary (P2-527)', () => {
     expect(screen.getByText(en.common.pageErrorShellHint).textContent).toBe(
       en.common.pageErrorShellHint,
     );
-    // copy-truth: the env-gated capture must never be described as a report
-    // and the shell hint must not promise the sidebar (it is blanked here)
-    expect(en.common.pageErrorShellHint).not.toMatch(/sidebar|reported|notified/i);
+    // copy-truth: the env-gated capture must never be described as a report,
+    // the shell hint must not promise the sidebar (it is blanked here), and
+    // no positional reference word (the ref line may not render at all)
+    expect(en.common.pageErrorShellHint).not.toMatch(/sidebar|reported|notified|above|below/i);
     fireEvent.click(screen.getByRole('button', { name: en.common.retry }));
     expect(reset).toHaveBeenCalledTimes(1);
   });
@@ -65,7 +66,25 @@ describe('global error shell boundary (P2-527)', () => {
     expect(screen.getByText(ar.common.pageErrorShellHint).textContent).toBe(
       ar.common.pageErrorShellHint,
     );
-    expect(ar.common.pageErrorShellHint).not.toMatch(/القائمة الجانبية|أُبلغ|تم إبلاغ/);
+    expect(ar.common.pageErrorShellHint).not.toMatch(
+      /القائمة الجانبية|أُبلغ|تم إبلاغ|أعلاه|أدناه/,
+    );
+  });
+
+  it('PR-Agent r1: direction is owned — the document flips rtl for ar, and the self-owned <html> renders dir', () => {
+    // jsdom cannot host a nested <html> (attributes are stripped), so the
+    // static attribute is pinned at source level and the RUNTIME behavior
+    // via the mount effect (initAdminLocale -> applyDocumentLocale).
+    const src = readFileSync(join(__dirname, '../src/app/global-error.tsx'), 'utf8');
+    expect(src).toContain("dir={locale === 'ar' ? 'rtl' : 'ltr'}");
+    // runtime: mount effect applies the direction to the real document
+    renderShell('en');
+    expect(document.documentElement.dir).toBe('ltr');
+    cleanup();
+    document.documentElement.dir = '';
+    renderShell('ar');
+    expect(document.documentElement.dir).toBe('rtl');
+    expect(document.documentElement.lang).toBe('ar');
   });
 
   it('digest ref: localized, digest-scoped LTR — never the raw error message', () => {
