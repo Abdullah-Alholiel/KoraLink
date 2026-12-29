@@ -162,8 +162,9 @@ describe('P2-529 — AdminTopupIntentsService', () => {
   });
 
   it('verify delegates to verifyTopup with the OWNER id and audit-logs the actor', async () => {
+    // executeRows: [verify findOne, post-verify re-read, (none left)]
     const { svc, topupCalls, auditCalls } = makeService({
-      executeRows: [[intentRow]],
+      executeRows: [[intentRow], [{ ...intentRow, status: 'credited', payment_id: '94924fcf-64c5-4b0f-9472-eed05cae5ee2' }]],
     });
     const out = await svc.verify(
       intentRow.id,
@@ -185,6 +186,9 @@ describe('P2-529 — AdminTopupIntentsService', () => {
     expect((auditCalls[0] as { adminId: string }).adminId).toBe(
       'admin-33333333-3333-4333-8333-333333333333',
     );
+    // PR-Agent r3: after-state re-read AFTER the mutation — records the row's
+    // REAL post-verify status, not the stale pre-read assumption.
+    expect(((auditCalls[0] as { after: { status: string } }).after).status).toBe('credited');
   });
 
   it('reconcile returns the sweep outcome verbatim and audit-logs it', async () => {

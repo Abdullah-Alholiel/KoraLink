@@ -153,6 +153,11 @@ export class AdminTopupIntentsService {
       intentId: intent.id,
       paymentId: dto.paymentId,
     });
+    // PR-Agent r3 (PR #430): the pre-read `intent` can go stale between
+    // findOne and the guarded verify (concurrent admin verify or a reconcile
+    // sweep landing in between) — re-read AFTER the mutation so the audit
+    // after-state records what the row ACTUALLY became, not what we assumed.
+    const afterRow = await this.findOne(id);
     await this.audit.log({
       adminId,
       action: 'topup_intent.verify',
@@ -160,7 +165,7 @@ export class AdminTopupIntentsService {
       entityId: intent.id,
       before: { status: intent.status, paymentId: intent.paymentId },
       after: {
-        status: result.credited ? 'credited' : intent.status,
+        status: afterRow.status,
         paymentId: result.paymentId,
         amountSar: intent.amountSar,
       },

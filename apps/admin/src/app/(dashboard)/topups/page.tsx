@@ -25,7 +25,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import SortSelect from '@/components/SortSelect';
 import { trackEvent } from '@/providers/ObservabilityProvider';
 import * as Sentry from '@sentry/nextjs';
-import { csvDate, csvAmount } from '@/lib/csv-export';
+import { csvDate } from '@/lib/csv-export';
 import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
 import LoadingState from '@/components/LoadingState';
 import { Download } from 'lucide-react';
