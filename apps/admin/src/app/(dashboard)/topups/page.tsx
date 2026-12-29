@@ -9,7 +9,7 @@ import LiveBadge from '@/components/LiveBadge';
 import { useOnline } from '@/lib/use-online';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import LoadError from '@/components/LoadError';
-import { api, type Role } from '@/lib/api';
+import { api, apiErrorToMessage, type Role } from '@/lib/api';
 import { can, getRole } from '@/lib/rbac';
 import type {
   AdminTopupIntent,
@@ -50,6 +50,9 @@ export default function TopupsPage() {
   const cf = useTranslations('confirm');
   const tl = useTranslations('list');
   const tc = useTranslations('common');
+  // Root translator for classified error copy (apiErrorToMessage resolves
+  // `errors.<bucket>` from the root — venues-page pattern).
+  const tr = useTranslations();
   const ts = useTranslations('status');
   // RBAC (P2-400): resolve the role once on mount so money buttons never
   // flash for a role that would 403.
@@ -114,11 +117,9 @@ export default function TopupsPage() {
       trackEvent('admin_topup_verify_failed', { page: 'admin.topups' });
       setNoteSeq((s) => s + 1);
       setNote('error');
-      setNoteDetail(
-        err instanceof Error && err.message
-          ? err.message
-          : tc('errors.generic'),
-      );
+      // PR-Agent r1 MINOR (PR #430): classified localized copy — never the
+      // API's raw English string (error-message standard: what+why+next).
+      setNoteDetail(apiErrorToMessage(err, tr, 'errors.generic'));
     } finally {
       setBusyId(null);
       setConfirmTarget(null);
@@ -138,7 +139,7 @@ export default function TopupsPage() {
       Sentry.captureException(err, { tags: { area: 'admin-topup-reconcile' } });
       setNoteSeq((s) => s + 1);
       setNote('error');
-      setNoteDetail(err instanceof Error && err.message ? err.message : tc('errors.generic'));
+      setNoteDetail(apiErrorToMessage(err, tr, 'errors.generic'));
     } finally {
       setReconcileBusy(false);
       setReconcileConfirm(false);
