@@ -61,4 +61,19 @@ describe('P2-529 — admin topup-intent money-route throttles', () => {
     };
     expect(regexOf(adminDto)).toBe(regexOf(playerDto));
   });
+
+  it('controller carries the class-level AdminAuthGuard (PR-Agent r2 guard pin)', () => {
+    // Source tripwire: every /admin/topup-intents route sits behind
+    // AdminAuthGuard (role === 'Admin' is the server-side money boundary —
+    // rbac can() is UI-affordance only). Drift here would expose player
+    // names/phones and the verify/reconcile money ops to non-admins.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const fs = require('fs') as typeof import('fs');
+    const path = require('path') as typeof import('path');
+    const src = fs.readFileSync(
+      path.resolve(__dirname, './topup-intents.controller.ts'),
+      'utf8',
+    );
+    expect(src).toMatch(/@UseGuards\(AdminAuthGuard\)/);
+  });
 });
