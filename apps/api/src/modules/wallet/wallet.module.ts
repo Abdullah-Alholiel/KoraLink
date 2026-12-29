@@ -11,6 +11,6 @@ import { HeartbeatModule } from '../../common/observability/heartbeat.module';
   imports: [HeartbeatModule],
   controllers: [WalletController, WalletWebhookController],
   providers: [WalletService, WalletTopupService, WalletReceiptService, WalletReconcileService],
-  exports: [WalletService, WalletTopupService],
+  exports: [WalletService, WalletTopupService, WalletReconcileService],
 })
 export class WalletModule {}

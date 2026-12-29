@@ -30,9 +30,12 @@ import { PartnerModule } from '../partner/partner.module';
 import { GatewayModule } from '../gateway/gateway.module';
 import { ActivitiesModule } from '../activities/activities.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { WalletModule } from '../wallet/wallet.module';
+import { AdminTopupIntentsController } from './topup-intents.controller';
+import { AdminTopupIntentsService } from './topup-intents.service';
 
 @Module({
-  imports: [MatchesModule, PartnerModule, GatewayModule, ActivitiesModule, NotificationsModule],
+  imports: [MatchesModule, PartnerModule, GatewayModule, ActivitiesModule, NotificationsModule, WalletModule],
   controllers: [
     MetricsController,
     AdminUsersController,
@@ -47,6 +50,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     AdminPitchesController,
     AdminSlotsController,
     AdminReviewsController,
+    AdminTopupIntentsController,
   ],
   providers: [
     AuditService,
@@ -63,6 +67,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     AdminPitchesService,
     AdminReviewsService,
     AdminAuditListService,
+    AdminTopupIntentsService,
   ],
   exports: [AuditService],
 })

@@ -1,0 +1,197 @@
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { SQL, sql } from 'drizzle-orm';
+import { AdminTopupIntentsService, halalasToSarString } from './topup-intents.service';
+import { ListTopupIntentsDto } from './dto/list-topup-intents.dto';
+import { AuditService } from './audit.service';
+import { WalletTopupService } from '../wallet/wallet.topup.service';
+import { WalletReconcileService } from '../wallet/wallet.reconcile.service';
+
+/**
+ * P2-529 (run #303) service pins:
+ * - money reaches the console as EXACT decimal strings (P2-4 class);
+ * - the list SQL is additive-filtered, whitelist-sorted, and never leaks a
+ *   foreign sort key (drizzle renders values as $n placeholders — the params
+ *   array carries the bound values);
+ * - the verify path delegates to WalletTopupService.verifyTopup with the
+ *   INTENT OWNER's id (admin id never rides the ownership join) and audit-
+ *   logs actor + before/after;
+ * - reconcile delegates to the existing sweep (outcome verbatim) + audit.
+ */
+describe('P2-529 — AdminTopupIntentsService', () => {
+  const dialect = new PgDialect();
+  const render = (q: SQL) => dialect.sqlToQuery(q);
+
+  const intentRow = {
+    id: '11111111-1111-4111-8111-111111111111',
+    user_id: '22222222-2222-4222-8222-222222222222',
+    amount_halalas: 5000,
+    currency: 'SAR',
+    status: 'pending',
+    payment_id: null,
+    created_at: new Date('2026-12-29T10:00:00Z'),
+    updated_at: new Date('2026-12-29T10:00:00Z'),
+    user_name: 'Player One',
+    user_phone: '+966500000001',
+  };
+
+  function makeService(opts: {
+    executeRows?: unknown[][];
+    verifyResult?: {
+      credited: boolean;
+      alreadyCredited: boolean;
+      paymentId: string;
+      amountSar: number;
+    };
+    reconcileOutcome?: {
+      scanned: number;
+      credited: number;
+      skipped: number;
+      failed: number;
+      agedOut: number;
+      expired: number;
+    };
+  } = {}) {
+    const executed: Array<{ sql: string; params: unknown[] }> = [];
+    const db = {
+      execute: (q: SQL) => {
+        executed.push(render(q));
+        const next = opts.executeRows?.length ? opts.executeRows.shift()! : [];
+        return Promise.resolve(next);
+      },
+    };
+    const auditCalls: unknown[] = [];
+    const audit = {
+      log: (e: unknown) => {
+        auditCalls.push(e);
+        return Promise.resolve();
+      },
+    } as unknown as AuditService;
+
+    const topupCalls: unknown[][] = [];
+    const topup = {
+      verifyTopup: (...a: unknown[]) => {
+        topupCalls.push(a);
+        return Promise.resolve(
+          opts.verifyResult ?? {
+            credited: true,
+            alreadyCredited: false,
+            paymentId: '94924fcf-64c5-4b0f-9472-eed05cae5ee2',
+            amountSar: 50,
+          },
+        );
+      },
+    } as unknown as WalletTopupService;
+
+    const reconcile = {
+      reconcileOnce: () =>
+        Promise.resolve(
+          opts.reconcileOutcome ?? {
+            scanned: 3,
+            credited: 1,
+            skipped: 2,
+            failed: 0,
+            agedOut: 1,
+            expired: 1,
+          },
+        ),
+    } as unknown as WalletReconcileService;
+
+    const svc = new AdminTopupIntentsService(db as never, audit, topup, reconcile);
+    return { svc, executed, auditCalls, topupCalls };
+  }
+
+  it('halalasToSarString is exact integer math (no float artifacts)', () => {
+    expect(halalasToSarString(5000)).toBe('50.00');
+    expect(halalasToSarString(5)).toBe('0.05');
+    expect(halalasToSarString(0)).toBe('0.00');
+    expect(halalasToSarString(199999)).toBe('1999.99');
+    expect(halalasToSarString(123456789)).toBe('1234567.89');
+  });
+
+  it('list renders additive filters + whitelisted sort + pagination', async () => {
+    const { svc, executed } = makeService({
+      executeRows: [[intentRow], [{ total: 1 }]],
+    });
+    const dto = new ListTopupIntentsDto();
+    dto.status = 'pending';
+    dto.userId = '22222222-2222-4222-8222-222222222222';
+    dto.sortBy = 'amount';
+    dto.dir = 'asc';
+    dto.page = 2;
+    dto.perPage = 20;
+    const res = await svc.list(dto);
+    const listSql = executed[0].sql;
+    expect(listSql).toContain('FROM wallet_topup_intents i');
+    expect(listSql).toContain('LEFT JOIN users u');
+    expect(listSql).toContain('i.status =');
+    expect(listSql).toContain('i.user_id =');
+    // Drizzle renders bound values as $n placeholders — LIMIT/OFFSET ride
+    // params too ($3/$4).
+    expect(listSql).toMatch(/LIMIT \$\d+ OFFSET \$\d+/);
+    // Drizzle renders bound values as $n placeholders — the params array
+    // carries the filter values.
+    expect(executed[0].params).toContain('pending');
+    expect(executed[0].params).toContain('22222222-2222-4222-8222-222222222222');
+    // Whitelisted amount sort renders an ORDER BY on amount_halalas.
+    expect(listSql.toUpperCase()).toContain('ORDER BY');
+    expect(listSql).toContain('amount_halalas');
+    expect(res.total).toBe(1);
+    expect(res.hasMore).toBe(false);
+    expect(res.items[0].amountSar).toBe('50.00');
+    expect(res.items[0].amountHalalas).toBe(5000);
+    expect(res.items[0].userName).toBe('Player One');
+  });
+
+  it('unknown sort key falls back to the default order (whitelist enforced)', async () => {
+    const { svc, executed } = makeService({ executeRows: [[], [{ total: 0 }]] });
+    const dto = new ListTopupIntentsDto();
+    dto.sortBy = 'id; DROP TABLE users;--';
+    await svc.list(dto);
+    const listSql = executed[0].sql;
+    expect(listSql).not.toContain('DROP');
+    expect(listSql).toContain('i.created_at');
+  });
+
+  it('findOne maps the full row and 404s unknown ids', async () => {
+    const { svc } = makeService({ executeRows: [[intentRow]] });
+    const row = await svc.findOne(intentRow.id);
+    expect(row.status).toBe('pending');
+    expect(row.userPhone).toBe('+966500000001');
+    const missing = makeService({ executeRows: [[]] });
+    await expect(missing.svc.findOne(intentRow.id)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('verify delegates to verifyTopup with the OWNER id and audit-logs the actor', async () => {
+    const { svc, topupCalls, auditCalls } = makeService({
+      executeRows: [[intentRow]],
+    });
+    const out = await svc.verify(
+      intentRow.id,
+      'admin-33333333-3333-4333-8333-333333333333',
+      { paymentId: '94924fcf-64c5-4b0f-9472-eed05cae5ee2' },
+      '10.0.0.8',
+    );
+    expect(topupCalls.length).toBe(1);
+    // OWNER id — not the admin id — rides the ownership join.
+    expect(topupCalls[0][0]).toBe('22222222-2222-4222-8222-222222222222');
+    expect(topupCalls[0][1]).toEqual({
+      intentId: intentRow.id,
+      paymentId: '94924fcf-64c5-4b0f-9472-eed05cae5ee2',
+    });
+    expect(out.credited).toBe(true);
+    expect(out.amountSar).toBe('50.00');
+    expect(auditCalls.length).toBe(1);
+    expect((auditCalls[0] as { action: string }).action).toBe('topup_intent.verify');
+    expect((auditCalls[0] as { adminId: string }).adminId).toBe(
+      'admin-33333333-3333-4333-8333-333333333333',
+    );
+  });
+
+  it('reconcile returns the sweep outcome verbatim and audit-logs it', async () => {
+    const { svc, auditCalls } = makeService();
+    const out = await svc.reconcile('admin-33333333-3333-4333-8333-333333333333', null);
+    expect(out).toEqual({ scanned: 3, credited: 1, skipped: 2, failed: 0, agedOut: 1, expired: 1 });
+    expect(auditCalls.length).toBe(1);
+    expect((auditCalls[0] as { action: string }).action).toBe('topup_intents.reconcile');
+  });
+});
