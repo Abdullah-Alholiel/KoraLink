@@ -31,6 +31,7 @@
     "pageErrorTitle": "This page hit an unexpected error",
     "pageErrorRef": "Technical reference: <code>{digest}</code>",
     "pageErrorHint": "Try again, or open another section from the sidebar.",
+    "pageErrorShellHint": "Try reloading the page. If the problem keeps happening, contact KoraLink support.",
     "offlineBanner": "You're offline — live updates paused, showing last loaded data.",
     "dataLive": "Live",
     "dataStale": "Stale — reconnecting",
