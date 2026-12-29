@@ -76,7 +76,11 @@ describe('global error shell boundary (P2-527)', () => {
     // static attribute is pinned at source level and the RUNTIME behavior
     // via the mount effect (initAdminLocale -> applyDocumentLocale).
     const src = readFileSync(join(__dirname, '../src/app/global-error.tsx'), 'utf8');
-    expect(src).toContain("dir={locale === 'ar' ? 'rtl' : 'ltr'}");
+    // tolerant of reformat/quote-style (PR-Agent r2 MINOR) while still
+    // pinning the intent: the JSX <html> tag carries lang AND a
+    // locale-driven dir (bare-word/negative forms false-positive on this
+    // docblock, which quotes <html> as history)
+    expect(src).toMatch(/<html\s+lang=\{locale\}[^>]*dir=\{[^}]*'rtl'[^}]*\}/);
     // runtime: mount effect applies the direction to the real document
     renderShell('en');
     expect(document.documentElement.dir).toBe('ltr');
