@@ -1080,6 +1080,7 @@
     "reconcileAction": "تشغيل التسوية",
     "reconcileDone": "انتهت دورة التسوية",
     "resultCredited": "تم إيداع {amount} ريال في محفظة اللاعب",
-    "resultAlready": "تم إيداع هذا الطلب مسبقاً"
+    "resultAlready": "تم إيداع هذا الطلب مسبقاً",
+    "thCurrency": "العملة"
   }
 }

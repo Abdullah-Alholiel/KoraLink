@@ -1080,6 +1080,7 @@
     "reconcileAction": "Run reconcile",
     "reconcileDone": "Reconcile sweep finished",
     "resultCredited": "Credited {amount} SAR to the player's wallet",
-    "resultAlready": "This intent was already credited"
+    "resultAlready": "This intent was already credited",
+    "thCurrency": "Currency"
   }
 }

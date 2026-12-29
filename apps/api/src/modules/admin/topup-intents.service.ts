@@ -158,11 +158,11 @@ export class AdminTopupIntentsService {
       action: 'topup_intent.verify',
       entityType: 'wallet_topup_intent',
       entityId: intent.id,
-      before: { status: 'pending', paymentId: intent.paymentId },
+      before: { status: intent.status, paymentId: intent.paymentId },
       after: {
-        status: result.credited ? 'credited' : 'pending',
+        status: result.credited ? 'credited' : intent.status,
         paymentId: result.paymentId,
-        amountSar: result.amountSar,
+        amountSar: intent.amountSar,
       },
       ip,
     });

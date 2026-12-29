@@ -25,8 +25,10 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import SortSelect from '@/components/SortSelect';
 import { trackEvent } from '@/providers/ObservabilityProvider';
 import * as Sentry from '@sentry/nextjs';
+import { csvDate, csvAmount } from '@/lib/csv-export';
 import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
 import LoadingState from '@/components/LoadingState';
+import { Download } from 'lucide-react';
 
 type TopupResponse = {
   items: AdminTopupIntent[];
@@ -193,6 +195,34 @@ export default function TopupsPage() {
   ];
 
   const rows = data?.items ?? [];
+  const exportFeedback = useExportFeedback();
+  const exportDisabled = loading || !!error || rows.length === 0 || exportFeedback.exporting;
+
+  // P2-529 r2 (run #303): export the FULL filtered set (same filters/sort as
+  // the table), not just the rendered page — ops hands auditors the ledger.
+  async function onExport() {
+    const exported = await exportFeedback.runFullExport<TopupResponse, AdminTopupIntent>({
+      url: `/admin/topup-intents?${qs.toString()}`,
+      rowKey: 'items',
+      build: (allRows) => ({
+        columns: [
+          { key: 'user', header: hq('thUser'), value: (t: AdminTopupIntent) => t.userName ?? '' },
+          { key: 'phone', header: hq('thPhone'), value: (t: AdminTopupIntent) => t.userPhone ?? '' },
+          { key: 'status', header: hq('thStatus') },
+          { key: 'amount', header: hq('thAmount'), value: (t: AdminTopupIntent) => t.amountSar },
+          { key: 'currency', header: hq('thCurrency') },
+          { key: 'payment', header: hq('thPayment'), value: (t: AdminTopupIntent) => t.paymentId ?? '' },
+          { key: 'intentId', header: hq('thId'), value: (t: AdminTopupIntent) => t.id },
+          { key: 'created', header: hq('thDate'), value: (t: AdminTopupIntent) => csvDate(t.createdAt) },
+          { key: 'updated', header: hq('updated'), value: (t: AdminTopupIntent) => csvDate(t.updatedAt) },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-topups',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'admin.topups', rows: exported });
+  }
 
   const sortOptions = [
     { value: '', label: tl('sortNewest') },
@@ -259,7 +289,19 @@ export default function TopupsPage() {
             }
           }}
         />
+        <button
+          type="button"
+          onClick={onExport}
+          disabled={exportDisabled}
+          aria-label={tc('exportCsv')}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <Download className="h-4 w-4" />
+          {tc('exportCsv')}
+        </button>
       </div>
+
+      <ExportFeedbackNote feedback={exportFeedback} />
 
       {/* money-op feedback pair (P2-210 pattern): always mounted so SRs announce repeats */}
       <p
@@ -320,6 +362,11 @@ export default function TopupsPage() {
         page="admin.topups"
         title={selected?.userName ?? hq('thUser')}
         recordId={selected?.id}
+        footerLink={
+          selected
+            ? { href: `/users/${selected.userId}`, label: tl('openPage') }
+            : undefined
+        }
         fields={
           selected
             ? [

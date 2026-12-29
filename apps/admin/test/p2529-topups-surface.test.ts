@@ -25,9 +25,9 @@ function leaves(obj: unknown, prefix = ''): string[] {
 }
 
 describe('P2-529 — admin topups surface truth pins', () => {
-  it('topups namespace exists EN+AR with equal key counts (21 keys)', () => {
-    expect(Object.keys(EN.topups ?? {}).length).toBe(21);
-    expect(Object.keys(AR.topups ?? {}).length).toBe(21);
+  it('topups namespace exists EN+AR with equal key counts (22 keys)', () => {
+    expect(Object.keys(EN.topups ?? {}).length).toBe(22);
+    expect(Object.keys(AR.topups ?? {}).length).toBe(22);
     expect(Object.keys(EN.topups).sort()).toEqual(Object.keys(AR.topups).sort());
   });
 
