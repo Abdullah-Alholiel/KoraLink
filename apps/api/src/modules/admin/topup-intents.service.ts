@@ -86,7 +86,15 @@ export class AdminTopupIntentsService {
       }
       conds.push(sql`i.status = ${dto.status}`);
     }
-    if (dto.userId) conds.push(sql`i.user_id = ${dto.userId}`);
+    if (dto.userId) {
+      // Symmetric with the status recheck: the DTO wall (@IsUUID) is the real
+      // gate — this shape recheck keeps the SQL template safe even if a
+      // future in-process caller bypasses the DTO (PR-Agent r4 symmetry).
+      if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(dto.userId)) {
+        throw new ConflictException('userId must be a uuid');
+      }
+      conds.push(sql`i.user_id = ${dto.userId}`);
+    }
     const where = conds.length ? sql`WHERE ${and(...conds)}` : sql``;
     const orderBy = whitelistedOrderBy(
       dto.sortBy,
