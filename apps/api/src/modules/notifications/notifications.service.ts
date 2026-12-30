@@ -610,24 +610,39 @@ export class NotificationsService {
     // not abort the remaining chunks — later recipients would lose their
     // rows entirely. Each chunk is independent (unique-key conflict-tolerant
     // inserts); failures are counted and reported once with the totals.
+    //
+    // P2-513 (run #305): truthful counters — `.returning()` yields ONLY the
+    // rows actually inserted (postgres.js returns [] when every row of the
+    // chunk conflicted), so `written` no longer counts replayed rows that
+    // onConflictDoNothing silently skipped. The omitted rows are surfaced as
+    // `skipped` (unique activity+user conflicts) and the error log reports
+    // both, so "written=N skipped=M" is the real ledger delta.
     let written = 0;
+    let skipped = 0;
     let failed = 0;
     let firstError: string | null = null;
     for (let i = 0; i < rows.length; i += 2000) {
+      const chunk = rows.slice(i, i + 2000);
       try {
-        await this.db
+        const inserted = (await this.db
           .insert(broadcast_deliveries)
-          .values(rows.slice(i, i + 2000))
-          .onConflictDoNothing();
-        written += Math.min(2000, rows.length - i);
+          .values(chunk)
+          .onConflictDoNothing()
+          .returning({ userId: broadcast_deliveries.user_id })) as Array<{ userId: string }>;
+        written += inserted.length;
+        skipped += chunk.length - inserted.length;
       } catch (err) {
-        failed += Math.min(2000, rows.length - i);
+        failed += chunk.length;
         firstError ??= (err as Error).message;
       }
     }
     if (failed > 0) {
       this.logger.error(
-        `broadcast delivery ledger partially written (activity ${activityId}): written=${written} failed=${failed}: ${firstError}`,
+        `broadcast delivery ledger partially written (activity ${activityId}): written=${written} skipped=${skipped} failed=${failed}: ${firstError}`,
+      );
+    } else if (skipped > 0) {
+      this.logger.log(
+        `broadcast delivery ledger written with replayed-row skips (activity ${activityId}): written=${written} skipped=${skipped}`,
       );
     }
   }
