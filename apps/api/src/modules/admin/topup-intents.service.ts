@@ -58,6 +58,9 @@ export interface AdminVerifyOutcome {
  */
 @Injectable()
 export class AdminTopupIntentsService {
+  /** Riyadh is +03 fixed (no DST) — used for the P2-530 date-window boundary. */
+  private static readonly RIYADH_TZ = 'Asia/Riyadh';
+
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly audit: AuditService,
@@ -94,6 +97,28 @@ export class AdminTopupIntentsService {
         throw new ConflictException('userId must be a uuid');
       }
       conds.push(sql`i.user_id = ${dto.userId}`);
+    }
+    // ── P2-530 (run #304): created-at range forensics ──────────────────────
+    // ADDITIVE AND conditions only (venue-feed additive rule — never
+    // short-circuit the base predicate). Dates are ISO-8601 DATE strings
+    // (DTO-walled); the intent column is timestamptz. Riyadh is +03 fixed
+    // (no DST), so "Riyadh calendar day" boundaries are computed by casting
+    // the timestamptz to `date` in Riyadh local time: `(i.created_at AT TIME
+    // ZONE 'Asia/Riyadh')::date`. A bare DATE-literal comparison against a
+    // timestamptz would silently anchor to the SESSION timezone (UTC on the
+    // server) — the explicit AT TIME ZONE cast makes the day boundary
+    // deterministic regardless of server timezone. createdFrom is INCLUSIVE
+    // of its day; createdTo EXCLUSIVE (a same-day range returns exactly one
+    // Riyadh day).
+    if (dto.createdFrom) {
+      conds.push(
+        sql`(i.created_at AT TIME ZONE ${AdminTopupIntentsService.RIYADH_TZ})::date >= ${dto.createdFrom}::date`,
+      );
+    }
+    if (dto.createdTo) {
+      conds.push(
+        sql`(i.created_at AT TIME ZONE ${AdminTopupIntentsService.RIYADH_TZ})::date < ${dto.createdTo}::date`,
+      );
     }
     const where = conds.length ? sql`WHERE ${and(...conds)}` : sql``;
     const orderBy = whitelistedOrderBy(
@@ -191,13 +216,21 @@ export class AdminTopupIntentsService {
   }
 
   async reconcile(adminId: string, ip: string | null): Promise<ReconcileOutcome> {
+    // P2-530 (run #304): truthful pre-state parity with verify()'s audit
+    // (Reviewer B #304). The sweep moves pending rows (expire → 'failed');
+    // the audit's `before` records HOW MANY pending intents existed when the
+    // admin fired the sweep, so an audit reader can see what the sweep acted
+    // on. The count query is parameterized and additive-safe (no predicate).
+    const pendingBefore = (await this.db.execute(
+      sql`SELECT count(*)::int AS n FROM wallet_topup_intents WHERE status = ${'pending'}`,
+    )) as unknown as Array<{ n: number }>;
     const outcome = await this.reconcileService.reconcileOnce();
     await this.audit.log({
       adminId,
       action: 'topup_intents.reconcile',
       entityType: 'wallet_topup_intents',
       entityId: null,
-      before: null,
+      before: { pending: pendingBefore[0]?.n ?? 0 },
       after: outcome,
       ip,
     });

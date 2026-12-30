@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsIn,
+  IsISO8601,
   IsInt,
   IsOptional,
   IsString,
@@ -52,6 +53,22 @@ export class ListTopupIntentsDto {
   @Min(1)
   @Max(100)
   perPage: number = 20;
+
+  // ── P2-530 (run #304): created-at range forensics ──────────────────────
+  // "What aged out last night?" needs a date window on the ledger. ISO-8601
+  // DATE strings (YYYY-MM-DD); the DTO wall rejects any other format with a
+  // clean 400. Boundary semantics live in the service: createdFrom is
+  // INCLUSIVE of that day's Riyadh calendar day, createdTo EXCLUSIVE (so a
+  // same-day range returns exactly that one day).
+  @ApiPropertyOptional({ description: 'Inclusive created-from date (YYYY-MM-DD, Riyadh day)' })
+  @IsOptional()
+  @IsISO8601()
+  createdFrom?: string;
+
+  @ApiPropertyOptional({ description: 'Exclusive created-to date (YYYY-MM-DD, Riyadh day)' })
+  @IsOptional()
+  @IsISO8601()
+  createdTo?: string;
 }
 
 /**
