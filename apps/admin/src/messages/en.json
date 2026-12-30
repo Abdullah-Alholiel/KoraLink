@@ -1081,6 +1081,15 @@
     "reconcileDone": "Reconcile sweep finished",
     "resultCredited": "Credited {amount} SAR to the player's wallet",
     "resultAlready": "This intent was already credited",
-    "thCurrency": "Currency"
+    "thCurrency": "Currency",
+    "legendTitle": "Status legend",
+    "legendPending": "Pending — created, not yet verified; no money has landed",
+    "legendCredited": "Credited — payment verified and landed in the player's wallet",
+    "legendFailed": "Failed — expired or declined; no money moved. A proven paid payment can still credit it",
+    "dateFrom": "From",
+    "dateTo": "To",
+    "clearDates": "Clear dates",
+    "copyPaymentId": "Copy payment ID",
+    "paymentIdCopied": "Payment ID copied"
   }
 }

@@ -25,9 +25,9 @@ function leaves(obj: unknown, prefix = ''): string[] {
 }
 
 describe('P2-529 — admin topups surface truth pins', () => {
-  it('topups namespace exists EN+AR with equal key counts (22 keys)', () => {
-    expect(Object.keys(EN.topups ?? {}).length).toBe(22);
-    expect(Object.keys(AR.topups ?? {}).length).toBe(22);
+  it('topups namespace exists EN+AR with equal key counts (31 keys)', () => {
+    expect(Object.keys(EN.topups ?? {}).length).toBe(31);
+    expect(Object.keys(AR.topups ?? {}).length).toBe(31);
     expect(Object.keys(EN.topups).sort()).toEqual(Object.keys(AR.topups).sort());
   });
 
@@ -77,5 +77,49 @@ describe('P2-529 — admin topups surface truth pins', () => {
     const src = readFileSync(PAGE, 'utf8');
     expect(src.includes("can(role, 'topup.verify')")).toBe(true);
     expect(src.includes("can(role, 'topup.reconcile')")).toBe(true);
+  });
+});
+
+describe('P2-530 — topups surface polish pins (run #304)', () => {
+  it('status legend renders all three statuses with truthful i18n copy (both locales)', () => {
+    // Truth rules: pending = no money landed; failed = no money moved +
+    // re-heal possibility; credited = verified + landed. EN asserts English
+    // truth phrases; AR asserts the Arabic equivalents (own test below).
+    expect(EN.topups.legendPending).toContain('no money has landed');
+    expect(EN.topups.legendFailed).toContain('no money moved');
+    expect(EN.topups.legendFailed).toContain('credit');
+    expect(EN.topups.legendCredited).toContain('landed');
+    const src = readFileSync(PAGE, 'utf8');
+    expect(src.includes('legendPending')).toBe(true);
+    expect(src.includes('legendCredited')).toBe(true);
+    expect(src.includes('legendFailed')).toBe(true);
+  });
+
+  it('date-range filter rides the SAME query string as table AND CSV export', () => {
+    const src = readFileSync(PAGE, 'utf8');
+    expect(src.includes("qs.set('createdFrom', createdFrom)")).toBe(true);
+    expect(src.includes("qs.set('createdTo', createdTo)")).toBe(true);
+    // Native date inputs — no new picker dependency.
+    expect((src.match(/type="date"/g) ?? []).length).toBe(2);
+    // Filter changes reset pagination.
+    expect(src.includes('setPage(1)')).toBe(true);
+  });
+
+  it('drawer copy affordance exists with clipboard + fallback, i18n labels both locales', () => {
+    const src = readFileSync(PAGE, 'utf8');
+    expect(src.includes('copyPaymentId')).toBe(true);
+    expect(src.includes('navigator.clipboard?.writeText')).toBe(true);
+    expect(src.includes("document.execCommand('copy')")).toBe(true);
+    expect(typeof EN.topups.copyPaymentId).toBe('string');
+    expect(typeof AR.topups.copyPaymentId).toBe('string');
+    expect(typeof EN.topups.paymentIdCopied).toBe('string');
+    expect(typeof AR.topups.paymentIdCopied).toBe('string');
+  });
+
+  it('AR truth pins: legend carries the no-money-moved + re-heal semantics', () => {
+    expect(AR.topups.legendPending).toContain('لم يصل أي مبلغ');
+    expect(AR.topups.legendFailed).toContain('لم يُسحب أي مبلغ');
+    expect(AR.topups.legendFailed).toContain('إيداعه');
+    expect(AR.topups.legendCredited).toContain('أُودع');
   });
 });

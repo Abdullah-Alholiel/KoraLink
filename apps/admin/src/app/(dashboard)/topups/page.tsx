@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 
 import { useEffect, useState } from 'react';
-import { Loader2, RefreshCcw } from 'lucide-react';
+import { Loader2, RefreshCcw, Copy } from 'lucide-react';
 import EmptyState from '@/components/EmptyState';
 import LiveBadge from '@/components/LiveBadge';
 import { useOnline } from '@/lib/use-online';
@@ -66,6 +66,9 @@ export default function TopupsPage() {
   const canReconcile = can(role, 'topup.reconcile');
 
   const [status, setStatus] = useState('');
+  // P2-530 (run #304): created-at range forensics (YYYY-MM-DD from <input type=date>).
+  const [createdFrom, setCreatedFrom] = useState('');
+  const [createdTo, setCreatedTo] = useState('');
   const [sort, setSort] = useState('');
   const [page, setPage] = useState(1);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -86,6 +89,10 @@ export default function TopupsPage() {
 
   const qs = new URLSearchParams({ page: String(page), perPage: '20' });
   if (status) qs.set('status', status);
+  // P2-530: date range rides the SAME qs as the table AND the CSV export —
+  // the exported ledger always matches the filtered view.
+  if (createdFrom) qs.set('createdFrom', createdFrom);
+  if (createdTo) qs.set('createdTo', createdTo);
   if (sort) {
     const [field, dir] = sort.split(':');
     qs.set('sortBy', field);
@@ -199,6 +206,36 @@ export default function TopupsPage() {
   const exportFeedback = useExportFeedback();
   const exportDisabled = loading || !!error || rows.length === 0 || exportFeedback.exporting;
 
+  // P2-530 (run #304): copy the FULL payment id from the drawer (Reviewer B
+  // run #303 — the table truncates to 8 chars with no way back to the value).
+  // Clipboard API first; the execCommand fallback covers non-secure contexts
+  // (plain-http LAN hops where navigator.clipboard is undefined).
+  const [copied, setCopied] = useState(false);
+  async function copyPaymentId(value: string) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = value;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setCopied(true);
+      trackEvent('admin_topup_copy_payment_id', { page: 'admin.topups' });
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard-denied: no error surface here (the value stays visible and
+      // selectable in the drawer field below) — copy is an affordance, not a
+      // mutation. Sentry noise for a denied clipboard would be false-positive.
+    }
+  }
+
   // P2-529 r2 (run #303): export the FULL filtered set (same filters/sort as
   // the table), not just the rendered page — ops hands auditors the ledger.
   async function onExport() {
@@ -302,6 +339,68 @@ export default function TopupsPage() {
         </button>
       </div>
 
+      {/* P2-530 (run #304): status legend — truthful domain semantics for
+          onboarding ops (run-#303 Reviewer B). Static definitions; not a
+          live-state row. */}
+      <div className="mx-8 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm">
+        <p className="mb-1 font-medium text-gray-700">{hq('legendTitle')}</p>
+        <ul className="space-y-1">
+          <li className="flex flex-wrap items-center gap-2">
+            <StatusBadge status="pending" /> <span className="text-gray-600">{hq('legendPending')}</span>
+          </li>
+          <li className="flex flex-wrap items-center gap-2">
+            <StatusBadge status="credited" /> <span className="text-gray-600">{hq('legendCredited')}</span>
+          </li>
+          <li className="flex flex-wrap items-center gap-2">
+            <StatusBadge status="failed" /> <span className="text-gray-600">{hq('legendFailed')}</span>
+          </li>
+        </ul>
+      </div>
+
+      {/* P2-530: created-at range forensics — "what aged out last night".
+          Native date inputs (locale-native pickers, no new deps); empty =
+          unbounded on that side, exactly the API's absent-param semantics. */}
+      <div className="mx-8 mt-3 flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-gray-600">{hq('dateFrom')}</span>
+        <input
+          type="date"
+          aria-label={hq('dateFrom')}
+          value={createdFrom}
+          onChange={(e) => {
+            resetNote();
+            setCreatedFrom(e.target.value);
+            setPage(1);
+          }}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        />
+        <span className="text-gray-600">{hq('dateTo')}</span>
+        <input
+          type="date"
+          aria-label={hq('dateTo')}
+          value={createdTo}
+          onChange={(e) => {
+            resetNote();
+            setCreatedTo(e.target.value);
+            setPage(1);
+          }}
+          className="rounded-lg border border-gray-300 px-3 py-2 text-sm"
+        />
+        {(createdFrom || createdTo) && (
+          <button
+            type="button"
+            onClick={() => {
+              resetNote();
+              setCreatedFrom('');
+              setCreatedTo('');
+              setPage(1);
+            }}
+            className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          >
+            {hq('clearDates')}
+          </button>
+        )}
+      </div>
+
       <ExportFeedbackNote feedback={exportFeedback} />
 
       {/* money-op feedback pair (P2-210 pattern): always mounted so SRs announce repeats */}
@@ -387,7 +486,23 @@ export default function TopupsPage() {
                 { label: hq('thStatus'), value: <StatusBadge status={selected.status} /> },
                 {
                   label: hq('thPayment'),
-                  value: <span dir="ltr">{selected.paymentId ?? '—'}</span>,
+                  value: (
+                    <span className="flex items-center gap-2" dir="ltr">
+                      <span>{selected.paymentId ?? '—'}</span>
+                      {selected.paymentId && (
+                        <button
+                          type="button"
+                          onClick={() => copyPaymentId(selected.paymentId as string)}
+                          title={hq('copyPaymentId')}
+                          aria-label={hq('copyPaymentId')}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-300 px-2 py-0.5 text-xs font-medium text-gray-600 hover:bg-gray-50"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {copied ? hq('paymentIdCopied') : hq('copyPaymentId')}
+                        </button>
+                      )}
+                    </span>
+                  ),
                 },
                 { label: hq('created'), value: <span dir="ltr">{formatDate(selected.createdAt)}</span> },
                 { label: hq('updated'), value: <span dir="ltr">{formatDate(selected.updatedAt)}</span> },

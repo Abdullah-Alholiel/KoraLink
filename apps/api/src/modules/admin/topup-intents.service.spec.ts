@@ -16,6 +16,11 @@ import { WalletReconcileService } from '../wallet/wallet.reconcile.service';
  *   INTENT OWNER's id (admin id never rides the ownership join) and audit-
  *   logs actor + before/after;
  * - reconcile delegates to the existing sweep (outcome verbatim) + audit.
+ *
+ * P2-530 (run #304) adds:
+ * - createdFrom/createdTo render ADDITIVE Riyadh-day conditions
+ *   (AT TIME ZONE cast — never a session-TZ-anchored bare date compare);
+ * - reconcile's audit carries a truthful `before: { pending: n }`.
  */
 describe('P2-529 — AdminTopupIntentsService', () => {
   const dialect = new PgDialect();
@@ -31,7 +36,7 @@ describe('P2-529 — AdminTopupIntentsService', () => {
     created_at: new Date('2026-12-29T10:00:00Z'),
     updated_at: new Date('2026-12-29T10:00:00Z'),
     user_name: 'Player One',
-    user_phone: '+966500000001',
+    user_phone: '+966****0001',
   };
 
   function makeService(opts: {
@@ -152,11 +157,66 @@ describe('P2-529 — AdminTopupIntentsService', () => {
     expect(listSql).toContain('i.created_at');
   });
 
+  it('P2-530: date range renders ADDITIVE Riyadh-day conditions with bound params', async () => {
+    const { svc, executed } = makeService({ executeRows: [[], [{ total: 0 }]] });
+    const dto = new ListTopupIntentsDto();
+    dto.createdFrom = '2026-12-29';
+    dto.createdTo = '2026-12-30';
+    await svc.list(dto);
+    const listSql = executed[0].sql;
+    // Both boundaries present, each with the explicit AT TIME ZONE cast
+    // (never a bare timestamptz-vs-date compare — that anchors to the
+    // SESSION timezone, UTC on the server, and silently shifts the window).
+    expect(listSql).toContain('AT TIME ZONE');
+    expect(listSql).toContain('>= $');
+    expect(listSql).toContain('< $');
+    // Params carry the two date literals as bound values ($n), never inline.
+    expect(executed[0].params).toContain('2026-12-29');
+    expect(executed[0].params).toContain('2026-12-30');
+    expect(executed[0].params).toContain('Asia/Riyadh');
+    // No junk can ride the SQL text itself.
+    expect(listSql).not.toContain('2026-12-29');
+    expect(listSql).not.toContain('2026-12-30');
+    // Additive: the base predicate stays intact (no WHERE-less short-circuit,
+    // still one WHERE clause with the ANDed conditions).
+    expect(listSql).toContain('WHERE');
+    expect((listSql.match(/WHERE/g) ?? []).length).toBe(1);
+  });
+
+  it('P2-530: absent dates render the exact legacy SQL (no stray conditions)', async () => {
+    const { svc, executed } = makeService({ executeRows: [[], [{ total: 0 }]] });
+    const dto = new ListTopupIntentsDto();
+    await svc.list(dto);
+    const listSql = executed[0].sql;
+    expect(listSql).not.toContain('AT TIME ZONE');
+    expect(listSql).toContain('ORDER BY');
+  });
+
+  it('P2-530: calendar-invalid dates clean-409 instead of a PG ::date 500 (PR-Agent r1)', async () => {
+    // @IsISO8601() (non-strict) accepts `2026-02-30` — the service-level wall
+    // must reject it BEFORE the SQL template reaches Postgres. Status 409 =
+    // ConflictException, the file's convention for unsupported filter values
+    // (same as the status/userId rechecks).
+    const { svc } = makeService();
+    const dto = new ListTopupIntentsDto();
+    dto.createdFrom = '2026-02-30';
+    await expect(svc.list(dto)).rejects.toMatchObject({ status: 409 });
+    const dto2 = new ListTopupIntentsDto();
+    dto2.createdTo = '2026-13-01';
+    await expect(svc.list(dto2)).rejects.toMatchObject({ status: 409 });
+    // A real date passes the wall and renders the additive condition.
+    const ok = makeService({ executeRows: [[], [{ total: 0 }]] });
+    const dto3 = new ListTopupIntentsDto();
+    dto3.createdFrom = '2026-02-28';
+    await ok.svc.list(dto3);
+    expect(ok.executed[0].sql).toContain('AT TIME ZONE');
+  });
+
   it('findOne maps the full row and 404s unknown ids', async () => {
     const { svc } = makeService({ executeRows: [[intentRow]] });
     const row = await svc.findOne(intentRow.id);
     expect(row.status).toBe('pending');
-    expect(row.userPhone).toBe('+966500000001');
+    expect(row.userPhone).toBe('+966****0001');
     const missing = makeService({ executeRows: [[]] });
     await expect(missing.svc.findOne(intentRow.id)).rejects.toMatchObject({ status: 404 });
   });
@@ -192,10 +252,27 @@ describe('P2-529 — AdminTopupIntentsService', () => {
   });
 
   it('reconcile returns the sweep outcome verbatim and audit-logs it', async () => {
-    const { svc, auditCalls } = makeService();
+    // P2-530: the pre-count query runs FIRST, then the sweep — executeRows
+    // feeds them in order: [pending count, (sweep consumes none)].
+    const { svc, auditCalls, executed } = makeService({
+      executeRows: [[{ n: 4 }]],
+    });
     const out = await svc.reconcile('admin-33333333-3333-4333-8333-333333333333', null);
     expect(out).toEqual({ scanned: 3, credited: 1, skipped: 2, failed: 0, agedOut: 1, expired: 1 });
     expect(auditCalls.length).toBe(1);
     expect((auditCalls[0] as { action: string }).action).toBe('topup_intents.reconcile');
+    // P2-530: truthful pre-state — the audit's `before` carries the pending
+    // count measured BEFORE the sweep (parity with verify()'s before/after).
+    expect((auditCalls[0] as { before: { pending: number } }).before).toEqual({ pending: 4 });
+    // Pre-count SQL is a parameterized count on the intents table.
+    expect(executed[0].sql).toContain('count(*)');
+    expect(executed[0].sql).toContain('wallet_topup_intents');
+    expect(executed[0].params).toContain('pending');
+  });
+
+  it('P2-530: reconcile survives an empty count row with pending=0 (fail-safe)', async () => {
+    const { svc, auditCalls } = makeService({ executeRows: [[]] });
+    await svc.reconcile('admin-33333333-3333-4333-8333-333333333333', null);
+    expect((auditCalls[0] as { before: { pending: number } }).before).toEqual({ pending: 0 });
   });
 });
