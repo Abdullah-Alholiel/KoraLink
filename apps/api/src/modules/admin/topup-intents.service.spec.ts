@@ -192,6 +192,26 @@ describe('P2-529 — AdminTopupIntentsService', () => {
     expect(listSql).toContain('ORDER BY');
   });
 
+  it('P2-530: calendar-invalid dates clean-409 instead of a PG ::date 500 (PR-Agent r1)', async () => {
+    // @IsISO8601() (non-strict) accepts `2026-02-30` — the service-level wall
+    // must reject it BEFORE the SQL template reaches Postgres. Status 409 =
+    // ConflictException, the file's convention for unsupported filter values
+    // (same as the status/userId rechecks).
+    const { svc } = makeService();
+    const dto = new ListTopupIntentsDto();
+    dto.createdFrom = '2026-02-30';
+    await expect(svc.list(dto)).rejects.toMatchObject({ status: 409 });
+    const dto2 = new ListTopupIntentsDto();
+    dto2.createdTo = '2026-13-01';
+    await expect(svc.list(dto2)).rejects.toMatchObject({ status: 409 });
+    // A real date passes the wall and renders the additive condition.
+    const ok = makeService({ executeRows: [[], [{ total: 0 }]] });
+    const dto3 = new ListTopupIntentsDto();
+    dto3.createdFrom = '2026-02-28';
+    await ok.svc.list(dto3);
+    expect(ok.executed[0].sql).toContain('AT TIME ZONE');
+  });
+
   it('findOne maps the full row and 404s unknown ids', async () => {
     const { svc } = makeService({ executeRows: [[intentRow]] });
     const row = await svc.findOne(intentRow.id);

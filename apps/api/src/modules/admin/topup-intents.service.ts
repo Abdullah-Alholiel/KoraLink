@@ -98,6 +98,36 @@ export class AdminTopupIntentsService {
       }
       conds.push(sql`i.user_id = ${dto.userId}`);
     }
+    if (dto.createdFrom || dto.createdTo) {
+      // ── P2-530 (run #304): belt-and-braces DATE wall ─────────────────────
+      // PR-Agent r1 (PR #431) MINOR — REAL: `@IsISO8601()` (non-strict)
+      // accepts format-valid but CALENDAR-INVALID strings (`2026-02-30`),
+      // which pass the DTO and then 500 on Postgres' `::date` cast. Same
+      // posture AND status as the status/userId rechecks above
+      // (ConflictException = 409, this service's convention for unsupported
+      // filter values): the DTO wall is the primary gate; this recheck keeps
+      // the endpoint clean-4xx even if a caller bypasses the DTO or
+      // validation config drifts. Strict YYYY-MM-DD shape + a real-calendar
+      // round-trip (Date constructed from the parts must map back to the
+      // same Y/M/D) reject `2026-02-30` and full datetime strings alike.
+      const DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
+      const isRealCalendarDate = (value: string): boolean => {
+        if (!DATE_SHAPE.test(value)) return false;
+        const [y, m, d] = value.split('-').map(Number);
+        const parsed = new Date(Date.UTC(y, m - 1, d));
+        return (
+          parsed.getUTCFullYear() === y &&
+          parsed.getUTCMonth() === m - 1 &&
+          parsed.getUTCDate() === d
+        );
+      };
+      if (dto.createdFrom && !isRealCalendarDate(dto.createdFrom)) {
+        throw new ConflictException('createdFrom must be a real calendar date (YYYY-MM-DD)');
+      }
+      if (dto.createdTo && !isRealCalendarDate(dto.createdTo)) {
+        throw new ConflictException('createdTo must be a real calendar date (YYYY-MM-DD)');
+      }
+    }
     // ── P2-530 (run #304): created-at range forensics ──────────────────────
     // ADDITIVE AND conditions only (venue-feed additive rule — never
     // short-circuit the base predicate). Dates are ISO-8601 DATE strings
