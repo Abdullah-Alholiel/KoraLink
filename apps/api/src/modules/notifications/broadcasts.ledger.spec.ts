@@ -36,6 +36,8 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
       quiet_end_hour: number | null;
     }>;
     ledgerInsertShouldFail?: boolean;
+    /** P2-513: user_ids the unique index already holds — returning() omits them. */
+    ledgerInsertConflicts?: string[];
     /** Return a broadcast bell row for the drill-down is-a check (run #260 pin). */
     isBroadcast?: boolean;
   }) {
@@ -90,9 +92,29 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
             onConflictDoNothing: () => {
               call.conflict = true;
               if (opts.ledgerInsertShouldFail) {
-                return Promise.reject(new Error('ledger down'));
+                // Mirror drizzle: builder methods never reject early — the
+                // rejection surfaces at the awaited terminal (.returning).
+                // A bare rejected Promise here would leave the chain's
+                // `.returning` access undefined AND orphan the rejection
+                // (unhandled-rejection crash — hit live, run #305).
+                return {
+                  returning: () => Promise.reject(new Error('ledger down')),
+                };
               }
-              return Promise.resolve();
+              // P2-513 (run #305): the real chain ends in `.returning(...)`,
+              // so the stub must accept it — a bare promise here would crash
+              // the unit under test (`returning is not a function`) and hide
+              // the counter semantics from every ledger test.
+              return {
+                returning: () =>
+                  Promise.resolve(
+                    call.values
+                      .filter(
+                        (v) => !(opts.ledgerInsertConflicts ?? []).includes(String(v.user_id)),
+                      )
+                      .map((v) => ({ userId: v.user_id })),
+                  ),
+              };
             },
           };
         },
@@ -196,6 +218,48 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
     expect(rows.u1).toMatchObject({ status: 'skipped' });
     expect(String(rows.u1.detail)).toContain('muted');
     expect(rows.u2).toMatchObject({ status: 'skipped', detail: 'no subscription' });
+  });
+
+  it('P2-513: written counts only rows the ledger actually inserted (conflict-skipped rows excluded)', async () => {
+    const wp = webpushMock();
+    wp.sendNotification.mockResolvedValue(undefined);
+    // u2's (activity,user) row already exists (a replayed send) — the real
+    // INSERT ... ON CONFLICT DO NOTHING ... RETURNING omits it, so the
+    // truthful counter must report written=1 (u1) and NOT credit u2.
+    const { db, insertCalls } = makeDb({
+      allUserIds: ['u1', 'u2'],
+      subs: [SUB('u1'), SUB('u2')],
+      ledgerInsertConflicts: ['u2'],
+    });
+    const svc = makeBroadcastSvc(db);
+    // PR-Agent r1 (PR #433) MINOR — REAL: the counters are only observable
+    // through the journal line, so assert the VALUES there, not just the
+    // source shape (the source tripwire in the next test stays as
+    // belt-and-braces but is refactor-brittle on its own).
+    const notifications = (
+      svc as unknown as {
+        notifications: { logger: { log: jest.Mock; error: jest.Mock } };
+      }
+    ).notifications;
+    const logSpy = jest.spyOn(notifications.logger, 'log');
+    const errorSpy = jest.spyOn(notifications.logger, 'error');
+    const res = await svc.sendAdminBroadcast('admin-1', { title: 'T', body: 'B' } as never);
+    // The send itself still succeeds for both users (the ledger is best-effort).
+    expect(res.usersReached).toBe(2);
+    const ledger = insertCalls.find((c) => c.values.length === 2);
+    expect(ledger).toBeDefined();
+    expect(ledger!.conflict).toBe(true);
+    // The behavioral pin: written=1 (u1 inserted), skipped=1 (u2 conflicted),
+    // zero failures — the replayed row is excluded from `written`.
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('written=1 skipped=1'));
+    expect(errorSpy).not.toHaveBeenCalled();
+    // Structural consequence (PR-Agent r2 disposition): if a regression ever
+    // drops the `.returning({userId})` terminal, `inserted` is undefined →
+    // `inserted.length` throws → the chunk lands in the catch → the error
+    // line fires → the errorSpy assertion above fails. A chunk-size-counting
+    // regression yields written=2 skipped=0, which fails the line assertion.
+    // Both regression classes are therefore caught BEHAVIORALLY here — no
+    // fs.readFileSync source greps (r2 MINOR: they false-fail on reformat).
   });
 
   it('a ledger write failure never fails the send (logged, swallowed)', async () => {
