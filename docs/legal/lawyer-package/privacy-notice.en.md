@@ -2,7 +2,7 @@
 
 The privacy notice as users see it in the app (EN+AR).
 
-*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-10.*
+*Exported verbatim from `apps/player-pwa/src/messages/<locale>.json` (the `legal` namespace) on 2026-12-18.*
 *This file is a COPY of the product text — to change it, edit the app message files and re-run `scripts/build-lawyer-package.py`.*
 
 KoraLink Sports (“KoraLink”, “we”, “us”) operates the KoraLink app and website for booking padel and football pitches and organising matches in the Kingdom of Saudi Arabia. This notice explains what personal data we collect, why, how long we keep it, who we share it with, and your rights under the Saudi Personal Data Protection Law (PDPL) and its Implementing Regulations. This is a draft prepared for legal review — it is not legal advice or a final policy.
@@ -31,7 +31,7 @@ Transaction data: wallet balance and ledger, top-up and refund records, payment 
 
 Device and usage data: device identifiers, app version, push tokens, IP address, diagnostic and crash logs, and in-app events used to run and improve the service.
 
-Verification data: one-time codes sent by SMS for phone verification. Codes are short-lived and are not used for marketing or profiling.
+Verification data: one-time codes sent by email to verify your address at launch (phone codes may be added later and would be disclosed here first). Codes are short-lived and are not used for marketing or profiling.
 
 Support data: messages you send to support and records of actions taken on your requests.
 
@@ -41,7 +41,7 @@ Performing our contract with you: accounts, hosting and joining matches, wallet 
 
 Legitimate interests: platform safety (fraud and abuse prevention, dispute and no-show handling), securing our systems, and improving the service from aggregated usage patterns.
 
-Consent: push notifications, location-based discovery while the app is in use, and any marketing messages. You can withdraw consent at any time from settings or by contacting us; withdrawal does not affect processing already carried out.
+Consent: location-based discovery while the app is in use, and any marketing messages. Push notifications are not active at launch; if we ever enable them, they would be consent-based and disclosed here before they are switched on. You can withdraw consent at any time from settings or by contacting us; withdrawal does not affect processing already carried out.
 
 Legal obligations: records we must keep under Saudi law (for example payment records) and responding to lawful requests from competent authorities.
 
@@ -61,7 +61,7 @@ Complying with legal obligations and cooperating with competent authorities as r
 
 ## 6. Who we share data with
 
-Service providers under contract: Moyasar (card payment processing), Unifonic (SMS/OTP delivery), our push notification service, email delivery (Brevo), crash reporting (Sentry, EU region), and product analytics (PostHog, US cloud). Our production hosting, database and object storage run on servers inside the Kingdom (Riyadh). Where processing happens abroad, we rely on transfer safeguards permitted by PDPL.
+Service providers under contract: Moyasar (card payment processing) and email delivery (Brevo); SMS/OTP delivery (Unifonic) and push notifications are not active at launch, so no SMS or push service receives your data today; and crash reporting (Sentry, EU region). Product analytics are not active at launch; if we ever switch analytics on, they will run on PostHog's EU cloud and be collected only with your consent, and we will disclose it here before it is enabled. Our production hosting, database and object storage run on servers inside the Kingdom (Riyadh). Where processing happens abroad, we rely on transfer safeguards permitted by PDPL.
 
 Venue partners and hosts see the data needed to run their matches: your name, match participation, and ratings you choose to make public. The app does not show your phone number to other players; chat happens inside the app.
 
@@ -123,7 +123,7 @@ KoraLink is not directed at children under 13, and accounts require a phone numb
 
 ## 13. Cookies and device identifiers
 
-We use a small set of strictly necessary cookies and similar technologies: an authentication cookie that keeps you signed in (HttpOnly, and Secure in production), and local device storage for language preference and offline caching. We do not use advertising or cross-site tracking cookies. Push tokens are stored only after you enable notifications. Crash reports are handled by Sentry (EU region); product analytics run on PostHog (US cloud). No advertising or cross-site tracking.
+We use a small set of strictly necessary cookies and similar technologies: an authentication cookie that keeps you signed in (HttpOnly, and Secure in production), and local device storage for language preference and offline caching. We do not use advertising or cross-site tracking cookies. Push tokens are stored only after you enable notifications. Crash reports are handled by Sentry (EU region). Product analytics are not active at launch; if we ever switch analytics on, they will run on PostHog's EU cloud, be collected only with your consent, and we will disclose it here before it is enabled. No advertising or cross-site tracking.
 
 ## 14. Contact and requests
 

@@ -100,6 +100,34 @@ jobs:
           push: false
           build-args: |
             GIT_SHA=${{ github.sha }}
+            SENTRY_RELEASE=${{ github.sha }}
           tags: koralink-${{ matrix.app }}:ci
           cache-from: type=gha,scope=buildx-${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=buildx-${{ matrix.app }}
+
+  # t_c5024f74 (owner release-hygiene brief, 2026-12-17): Coolify builds the
+  # PRODUCTION API from the ROOT Dockerfile (root context), which nothing in
+  # CI built — a broken root Dockerfile (bad COPY path, bad manifest merge,
+  # broken npm ci from the ROOT lockfile) only exploded at deploy time, AFTER
+  # prod migrations had run. Same proof as docker-builds: build, no push,
+  # arg-less except the identity args (api/Dockerfile alone stays in the
+  # matrix above for the per-app lock install proof).
+  root-docker-build:
+    runs-on: ubuntu-latest
+    needs: per-app-lock-dry-run
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the ROOT Dockerfile (the one Coolify deploys the API from)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            SENTRY_RELEASE=${{ github.sha }}
+          tags: koralink-api-root:ci
+          cache-from: type=gha,scope=buildx-root-api
+          cache-to: type=gha,mode=max,scope=buildx-root-api

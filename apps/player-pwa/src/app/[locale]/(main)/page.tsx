@@ -129,8 +129,12 @@ export default function CommunityFeedPage() {
         {isError && (
           <div className="mx-4 rounded-2xl bg-white shadow-card p-6 text-center">
             <AlertCircle className="w-10 h-10 text-brand-red mx-auto mb-3" />
-            <h2 className="text-sm font-bold text-brand-black">{t('error')}</h2>
-            <p className="text-sm text-gray-500 mt-1">{t('errorDescription')}</p>
+            {/* Live region SCOPED to text-only content (ErrorState/EmptyState contract,
+                P2-525): SRs announce the error WITHOUT re-announcing the retry button. */}
+            <div role="status">
+              <h2 className="text-sm font-bold text-brand-black">{t('error')}</h2>
+              <p className="text-sm text-gray-500 mt-1">{t('errorDescription')}</p>
+            </div>
             <button
               onClick={() => refetch()}
               aria-label={t('retry')}

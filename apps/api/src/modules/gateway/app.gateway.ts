@@ -19,7 +19,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { match_players, match_messages, match_waitlist, users } from '../../database/schema';
 import { isChatClosed, CHAT_CLOSED_ERROR_CODE } from '../matches/chat-status.predicate';
-import { CHAT_PATH_RE } from '../../common/storage/storage.service';
+import { CHAT_PATH_RE, DM_PATH_RE } from '../../common/storage/storage.service';
 import { ConversationsService } from '../conversations/conversations.service';
 import { ActivitiesService } from '../activities/activities.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -74,6 +74,25 @@ function normalizeAttachmentPath(v: unknown): string | undefined {
   if (!trimmed) return undefined;
   if (!CHAT_PATH_RE.test(trimmed)) {
     throw new WsException('attachmentPath must be a managed /media/chat/ path.');
+  }
+  return trimmed;
+}
+
+/**
+ * P2-482 (run #294): DM-surface twin of normalizeAttachmentPath — pins the
+ * /media/dm/<conversationId>/<sha256>.<ext> managed shape. The
+ * conversation-ownership comparison lives in handleDm (the conversation id is
+ * in scope there, mirroring how handleMessage does the match comparison).
+ */
+function normalizeDmAttachmentPath(v: unknown): string | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'string') {
+    throw new WsException('attachmentPath must be a string.');
+  }
+  const trimmed = v.trim();
+  if (!trimmed) return undefined;
+  if (!DM_PATH_RE.test(trimmed)) {
+    throw new WsException('attachmentPath must be a managed /media/dm/ path.');
   }
   return trimmed;
 }
@@ -939,18 +958,33 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
 
   @SubscribeMessage('send-dm')
   async handleDm(
-    @MessageBody() data: { conversationId: string; content: string; clientMessageId?: string },
+    @MessageBody() data: { conversationId: string; content: string; clientMessageId?: string; attachmentPath?: string },
     @ConnectedSocket() client: AuthenticatedSocket,
   ): Promise<void> {
     if (!client.userId) throw new WsException('Unauthenticated');
     if (!isUuidShape(data.conversationId)) throw new WsException('Invalid id format.');
     // P1-48 (run #57): mid-session moderation gate (see requireActiveUser).
     await this.requireActiveUser(client.userId);
-    if (!data.content?.trim()) throw new WsException('Message cannot be empty.');
 
-    const content = data.content.trim();
-    // Same cap as send-message (REST send-message.dto.ts parity) — the service
-    // trims again itself, so only the length check lives here.
+    // ── P2-482 (run #294): WS payload parity with the REST DTO ──
+    // Same shape-check-then-guard order as handleMessage (run #275).
+    const attachmentPath = normalizeDmAttachmentPath(data.attachmentPath);
+    // The path must name THIS conversation — REST sendMessage enforces the
+    // same comparison (conversations.service.ts).
+    if (
+      attachmentPath &&
+      attachmentPath.split('/')[3].toLowerCase() !== data.conversationId.toLowerCase()
+    ) {
+      throw new WsException('attachmentPath does not belong to this conversation.');
+    }
+    const hasContent = typeof data.content === 'string' && data.content.trim().length > 0;
+    // A photo-only DM is valid — empty content only rejects with no attachment
+    // (REST sendMessage shares this predicate; REST/WS one-predicate rule).
+    if (!hasContent && !attachmentPath) {
+      throw new WsException('Message cannot be empty.');
+    }
+    const content = hasContent ? data.content.trim() : '';
+
     const clientMessageId = normalizeClientMessageId(data.clientMessageId);
     if (clientMessageId && clientMessageId.length > WS_CLIENT_MESSAGE_ID_MAX_LENGTH) {
       throw new WsException(
@@ -1005,8 +1039,9 @@ export class AppGateway implements OnGatewayConnection, OnGatewayDisconnect, OnG
     const message = await this.conversationsService.sendMessage(
       client.userId,
       data.conversationId,
-      data.content,
+      content,
       data.clientMessageId,
+      attachmentPath,
     );
 
     this.server.to(`conv:${data.conversationId}`).emit('new-dm', message);

@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "NODE_OPTIONS='--max-old-space-size=4096' next dev -p 3000",
     "build": "next build",
+    "prebuild": "node scripts/snapshot-standalone.mjs",
     "postbuild": "node scripts/sync-standalone.mjs",
     "restart": "systemctl --user restart koralink-pwa.service",
     "build-deploy": "next build && node scripts/sync-standalone.mjs",

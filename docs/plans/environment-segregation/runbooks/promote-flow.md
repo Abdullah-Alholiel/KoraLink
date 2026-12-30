@@ -10,6 +10,15 @@
 
 - [ ] `kanban/LOCK.json` absent (no factory run mid-flight)
 - [ ] staging deploy green: `bash scripts/deploy-staging.sh` exit 0, matrix H1/H2/H3/H5/H6 ok
+      > **The deploy SITE (t_23169400, 2026-12-17):** `deploy-staging.sh` needs
+      > (a) branch `staging` and (b) `apps/api/.env` (the migration step reads
+      > DATABASE_URL from it). The shared factory tree `/home/ubuntu/projects/koralink`
+      > is usually on a FEATURE branch with sibling WIP, and `/home/ubuntu/worktrees/koralink-staging`
+      > has no `.env` (it was never a deploy site). The deploy runs from
+      > `/home/ubuntu/worktrees/koralink-deploy-staging` (branch `staging`), with
+      > `apps/api/.env` + the app `.env.local` files copied in (never committed).
+      > A deploy from the shared tree would ship sibling WIP; a deploy from the
+      > worktree without `.env` dies at STEP 4 with "migration step failed".
 - [ ] working tree committed and pushed on `staging` (`git status` clean of YOUR work)
 - [ ] CI green on the PR (ci.yml builds + type-checks)
 - [ ] `scripts/release-preflight.sh --env-file <production-api-env>` PASSes on the
@@ -24,9 +33,13 @@
       staging redis). Since PR #335 the cache/OTP store is fail-loud in
       prod-like runtimes: OTP codes, cooldowns, and lockout counters live in
       redis — a shared staging redis would cross tenant state between
-      environments. Provision the instance, set REDIS_HOST / REDIS_PORT /
-      REDIS_PASSWORD on the production API app (Coolify environment), and
-      include it in the release preflight above.
+      environments. **DONE 2026-12-16 (B9 closed): prod uses the dedicated
+      `koralink-prod-redis` (Coolify resource `muwqey9hefnddblj9wnsx4te`,
+      private network). Staging moved to its own `koralink-staging-redis`
+      (127.0.0.1:6380) on 2026-12-17 — each environment owns its redis;
+      `coolify-redis` is platform-internal and must never become an app
+      dependency (standing rule, t_87370e45).** The precondition remains in
+      the list so future re-provisioning keeps the isolation rule.
 - [ ] If migrations ship in this promotion: staging DB has them journaled AND the prod
       migration runbook (`prod-migrations.md`) has been EXECUTED on the PRODUCTION
       DATABASE (Coolify `koralink-prod-pg` container `pueuhjtpfzarvotzbpqtude4`,
@@ -46,11 +59,32 @@ Preferred: `gh pr create --base main --head staging` and merge via the PR (CI ga
 If migrations ship: tag `release/v<N>` on the merge commit AFTER prod migrations are
 verified applied to `koralink-prod-pg`.
 
+### Post-merge bookkeeping (do not skip)
+
+`main` sits one squash ahead of `staging` after every promote. Fold it back the same day:
+
+```bash
+git fetch origin && git checkout staging && git pull --ff-only
+git merge -s ours main -m "merge: reconcile main post-#<PR> release/v<N> squash (<sha>) into staging (bookkeeping only — result tree = staging tip)"
+git push origin staging
+git rev-list --count origin/staging..origin/main   # must print 0
+```
+
+Done after every release so far (#178, #276, #317, #332 → `32900c84`, #341 → `13753071`).
+
 ## Production deploy (EXPLICIT, post-merge — nothing is automatic)
 
 Deploy the three Coolify apps (`koralink-api`, `koralink-pwa`, `koralink-admin`) from
 the new tag — Claude's session or the owner in the Coolify panel. Takes ~3–5 min per
-app. The `release-verify` workflow on main sleeps 120 s before probing and has a
+app. **No `GIT_SHA` Build Variable needed anymore (t_c5024f74 PR, 2026-12-17): once
+the Dockerfiles from that PR are deployed, the PWA/admin images fall back to
+`SOURCE_COMMIT` — set each app's "Source commit availability" to "Available during
+build" ONCE in Coolify (Advanced → Build) and delete the hand-set `GIT_SHA` build
+variables. Until that PR's images are actually deployed, keep setting `GIT_SHA`.**
+The `release-verify` workflow on main now waits for the full sequential deploy
+window before giving up: 300 s grace sleep + SHA/build-id polls spaced 60 s apart
+(t_c5024f74), and it can be re-started from the Actions UI (Run workflow) if a
+deploy lands after the run finished. It still has a
 retry budget on SHA mismatch (per run #217), so a deploy landing a few minutes late is
 still verified; if it goes red, re-run the workflow after the apps come up
 (workflow → release-verify → Re-run).

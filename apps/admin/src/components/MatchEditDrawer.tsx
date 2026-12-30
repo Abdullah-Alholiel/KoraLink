@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import Drawer from '@/components/Drawer';
 import FormField from '@/components/FormField';
 import { api, apiErrorToMessage } from '@/lib/api';
+import { useOnline } from '@/lib/use-online';
 import type { AdminMatch } from '@/lib/types';
 
 interface MatchEditDrawerProps {
@@ -24,6 +25,7 @@ export default function MatchEditDrawer({ match, onClose, onSaved }: MatchEditDr
   const t = useTranslations('matchEdit');
   const tc = useTranslations('common');
   const tr = useTranslations();
+  const online = useOnline();
   // Local const so closures narrow properly (the early render-return is below).
   const m = match;
 
@@ -95,7 +97,9 @@ export default function MatchEditDrawer({ match, onClose, onSaved }: MatchEditDr
           </button>
           <button
             onClick={submit}
-            disabled={saving}
+            disabled={saving || !online}
+            title={!online ? tc('offlineActionTitle') : undefined}
+            aria-disabled={!online}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}

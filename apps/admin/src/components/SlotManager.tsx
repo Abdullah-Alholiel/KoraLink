@@ -5,6 +5,7 @@ import { CalendarDays, Loader2, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { api, apiErrorToMessage } from '@/lib/api';
 import type { PartnerSlot } from '@/lib/types';
+import { useOnline } from '@/lib/use-online';
 // P2-124 (run #86): shared TZ-correct week helpers (PR-Agent finding on #51 —
 // toISOString() shifted a Riyadh Sunday-midnight to Saturday UTC, seeding the
 // grid one day early; lib/week.ts serializes back in local calendar fields).
@@ -31,6 +32,7 @@ export default function SlotManager({ pitchId, pitchName, slots, loading, onChan
   const t = useTranslations('slotManager');
   const tc = useTranslations('common');
   const tr = useTranslations();
+  const online = useOnline();
   // P2-124 (run #86): the initializer used to run new Date() during SSR, where
   // the container clock (UTC) can disagree with the client's Asia/Riyadh
   // weekday — an SSR/client divergence in the slot-week grid (hydration
@@ -253,7 +255,9 @@ export default function SlotManager({ pitchId, pitchName, slots, loading, onChan
           </div>
           <button
             onClick={generate}
-            disabled={busyAction || pattern.days_of_week.length === 0}
+            disabled={busyAction || pattern.days_of_week.length === 0 || !online}
+            title={!online ? tc('offlineActionTitle') : undefined}
+            aria-disabled={!online}
             className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-xs font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           >
             {busyAction ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
@@ -285,7 +289,9 @@ export default function SlotManager({ pitchId, pitchName, slots, loading, onChan
           </div>
           <button
             onClick={addOne}
-            disabled={busyAction || !oneSlot.slot_date}
+            disabled={busyAction || !oneSlot.slot_date || !online}
+            title={!online ? tc('offlineActionTitle') : undefined}
+            aria-disabled={!online}
             className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-xs font-medium text-white hover:bg-gray-700 disabled:opacity-50"
           >
             {busyAction ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
@@ -327,7 +333,9 @@ export default function SlotManager({ pitchId, pitchName, slots, loading, onChan
                       {!s.is_booked && (
                         <button
                           onClick={() => remove(s.id)}
-                          disabled={busyId === s.id}
+                          disabled={busyId === s.id || !online}
+                          title={!online ? tc('offlineActionTitle') : undefined}
+                          aria-disabled={!online}
                           // P2-54 (run #42): focus-reveal + 24px min hit target —
                           // the delete action was opacity-0 and invisible to
                           // keyboard focus (WCAG 2.4.7), and 12px glyphs sat

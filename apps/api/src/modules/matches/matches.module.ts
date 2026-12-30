@@ -9,9 +9,10 @@ import { GatewayModule } from '../gateway/gateway.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { ActivitiesModule } from '../activities/activities.module';
 import { MailerModule } from '../mailer/mailer.module';
+import { HeartbeatModule } from '../../common/observability/heartbeat.module';
 
 @Module({
-  imports: [WalletModule, GatewayModule, NotificationsModule, ActivitiesModule, MailerModule],
+  imports: [WalletModule, GatewayModule, NotificationsModule, ActivitiesModule, MailerModule, HeartbeatModule],
   controllers: [MatchesController, MatchWaitlistController],
   providers: [MatchesService, MatchesScheduler, MatchWaitlistService],
   exports: [MatchesService],

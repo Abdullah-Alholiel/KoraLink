@@ -679,7 +679,7 @@ export class AdminDisputesService {
 
       await tx
         .update(disputes)
-        .set({ evidence: evidence as never })
+        .set(withTimestamp({ evidence: evidence as never }) as never)
         .where(eq(disputes.id, disputeId));
     });
   }

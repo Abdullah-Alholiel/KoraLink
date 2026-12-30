@@ -221,7 +221,14 @@ log "RESTORE OK: $TABLES public tables restored in throwaway DB (dropped by trap
 # retry after a mid-push failure re-pushes only the missing parts.
 # Path derives from the DUMP's date (in its filename), not the run date — a
 # month-boundary retry must land on the same path the original push used.
-YYYY="${BASE:12:4}"; MM="${BASE:16:2}"
+# P2-470 (run #281): the old fixed-offset substring arithmetic was off by
+# two — EVERY real dump name missed ('koralink-prod-20261218-…' has a 14-char
+# prefix, 'koralink-staging-…' 16), the case-validation below silently fell
+# back to the RUN date, and this documented guarantee never engaged.
+# Extract the 8-digit stamp by regex instead of arithmetic (prefix-length
+# agnostic); the validated run-date fallback stays as the guard.
+YM_STAMP="$(printf '%s' "$BASE" | grep -oE '20[0-9]{6}' | head -1 || true)"
+YYYY="${YM_STAMP:0:4}"; MM="${YM_STAMP:4:2}"
 case "$YYYY$MM" in [0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) YYYY="$(date -u +%Y)"; MM="$(date -u +%m)" ;; esac
 
 # GitHub Contents PUT takes a JSON body whose `content` field is the file

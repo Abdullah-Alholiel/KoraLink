@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Trophy, Loader2 } from 'lucide-react';
 import type { PomCandidate } from '@/hooks/usePom';
 import Portal from '@/components/layout/Portal';
+import { avatarUrl } from '@/lib/media-url';
 
 interface PomConfirmModalProps {
   open: boolean;
@@ -34,6 +35,8 @@ export default function PomConfirmModal({
   isPending,
 }: PomConfirmModalProps) {
   const t = useTranslations('pom');
+  // t_a473d50a: managed avatar path → full API URL (null when absent/foreign).
+  const avatarSrc = avatarUrl(candidate?.avatarUrl ?? null);
 
   if (!open || !candidate) return null;
 
@@ -67,11 +70,11 @@ export default function PomConfirmModal({
 
           {/* Candidate info */}
           <div className="flex items-center gap-3 bg-gray-50 rounded-2xl p-3 mb-4">
-            {candidate.avatarUrl ? (
+            {avatarSrc ? (
               <div className="w-12 h-12 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden flex-shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={candidate.avatarUrl}
+                  src={avatarSrc}
                   alt={candidate.fullName}
                   className="w-full h-full object-cover"
                 />

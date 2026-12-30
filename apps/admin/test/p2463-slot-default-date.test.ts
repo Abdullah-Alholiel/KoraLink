@@ -32,7 +32,9 @@ describe('P2-463 slot default date is local-calendar, not UTC', () => {
 
   it('add button is disabled until slot_date exists', () => {
     const src = readFileSync(COMP, 'utf8');
-    expect(src.includes('disabled={busyAction || !oneSlot.slot_date}')).toBe(true);
+    // P2-499 (run #286): the guard grew the offline term — the slot_date
+    // emptiness term stays load-bearing (disabled until a date exists).
+    expect(src.includes('disabled={busyAction || !oneSlot.slot_date || !online}')).toBe(true);
   });
 
   it('lib/week.ts exports localDateKey (local calendar, not toISOString)', () => {

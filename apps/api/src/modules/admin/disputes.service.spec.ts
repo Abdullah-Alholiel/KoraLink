@@ -205,3 +205,52 @@ describe('AdminDisputesService — run #24', () => {
     );
   });
 });
+
+/**
+ * P2-505b (run #293): the admin evidence append must refresh updated_at —
+ * the SLA queries read d.updated_at, and every sibling writer in this file
+ * wraps its .set() payload in withTimestamp().
+ */
+describe('AdminDisputesService — appendDisputeEvidenceAtomically (P2-505b)', () => {
+  it('wraps the evidence .set() payload in withTimestamp (evidence + updated_at)', async () => {
+    const locked = { id: 'test-id', evidence: [{ action: 'prev', reason: 'r', at: 'x' }] };
+    const selectChain: Record<string, unknown> = {};
+    selectChain.from = jest.fn(() => selectChain);
+    selectChain.where = jest.fn(() => selectChain);
+    selectChain.for = jest.fn(() => Promise.resolve([locked]));
+
+    const set = jest.fn();
+    const updateChain: Record<string, unknown> = {
+      set,
+      where: jest.fn(() => Promise.resolve([])),
+    };
+    set.mockReturnValue(updateChain);
+
+    const tx = {
+      select: jest.fn(() => selectChain),
+      update: jest.fn(() => updateChain),
+    };
+    const db = {
+      transaction: jest.fn(async (cb: (t: unknown) => Promise<unknown>) => cb(tx)),
+    };
+    const service = new AdminDisputesService(
+      db as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const entry = { action: 'x', reason: 'y', at: new Date().toISOString() };
+    await (
+      service as unknown as {
+        appendDisputeEvidenceAtomically: (id: string, e: typeof entry) => Promise<void>;
+      }
+    ).appendDisputeEvidenceAtomically('test-id', entry);
+
+    expect(tx.update).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith({
+      evidence: [...locked.evidence, entry],
+      updated_at: expect.any(Date),
+    });
+  });
+});

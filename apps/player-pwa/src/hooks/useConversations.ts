@@ -20,6 +20,17 @@ import {
 import type { MessageStatus } from '@/hooks/useMessages';
 import type { DiscussionsResponse } from '@/hooks/useMessages';
 
+/**
+ * P2-520 (run #299): REST read-cursor fallback for when the socket is down.
+ * PATCH /conversations/:id/read → { ok: true }.
+ */
+function markReadOverRest(conversationId: string): Promise<unknown> {
+  return fetcher(`/conversations/${conversationId}/read`, {
+    method: 'PATCH',
+    body: JSON.stringify({}),
+  });
+}
+
 export interface ConversationSummary {
   id: string;
   otherParticipant: {
@@ -39,6 +50,10 @@ export interface PersonalMessage {
   conversationId: string;
   sender: { id: string; fullName: string | null; handle: string | null; avatarUrl: string | null };
   content: string;
+  /** P2-482 (run #294): managed /media/dm/… path; null/undefined = text-only. */
+  attachmentPath?: string | null;
+  /** P2-514 (run #295): tombstone stamp — non-null renders the deleted line. */
+  deletedAt?: string | null;
   createdAt: string;
   /** Client-generated idempotency key (present on optimistic + echoed messages). */
   clientMessageId?: string | null;
@@ -65,6 +80,10 @@ interface MessageApi {
   conversation_id: string;
   sender: OtherParticipantApi;
   content: string;
+  /** P2-482 (run #294): managed /media/dm/… path; null = text-only message. */
+  attachment_path?: string | null;
+  /** P2-514 (run #295): tombstone stamp. */
+  deleted_at?: string | null;
   created_at: string;
   client_message_id?: string | null;
 }
@@ -97,6 +116,8 @@ function mapMessage(r: MessageApi): PersonalMessage {
       avatarUrl: r.sender.avatar_url,
     },
     content: r.content,
+    attachmentPath: r.attachment_path ?? null,
+    deletedAt: r.deleted_at ?? null,
     createdAt: r.created_at,
     clientMessageId: r.client_message_id ?? undefined,
   };
@@ -359,10 +380,34 @@ export function useConversationMessages(conversationId: string | null) {
   // ── Read receipts ─────────────────────────────────────────────────────────
   // Advance my own read cursor when: the thread opens, or a message from the
   // OTHER user lands while it's open (join-conversation only covers entry).
+  // P2-520: the ref doubles as the stale-guard for the offline REST fallback.
+  const conversationIdRef = useRef<string | null>(conversationId);
+  conversationIdRef.current = conversationId;
   useEffect(() => {
     if (!conversationId) return;
     if (unreadIncomingIds.size === 0) return;
-    if (!rt.isConnected()) return;
+    if (!rt.isConnected()) {
+      // P2-520 (run #299): socket down — persist the read cursor over REST so
+      // the badge doesn't resurrect if the thread closes before reconnect.
+      // Idempotent: markRead sets last_read_at = now, so a repeat is harmless.
+      // On failure keep unreadIncomingIds so the next effect run retries; no
+      // toast (background persistence; the offline banner owns offline UX).
+      const id = conversationId;
+      void markReadOverRest(id)
+        .then(() => {
+          // Stale-guard (PR-Agent r1): if the user switched threads while
+          // this PATCH was in flight, do NOTHING — clearing the pending
+          // unread set would silence the NEW thread's mark-read effect (the
+          // exact resurrection bug this fallback fixes). The old thread's
+          // badge refreshes via the next conversations fetch.
+          if (conversationIdRef.current !== id) return;
+          setUnreadIncomingIds(new Set());
+          zeroCachedUnread(queryClient, id);
+          queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        })
+        .catch(() => undefined);
+      return;
+    }
     rt.emit('mark-read', { conversationId });
     setUnreadIncomingIds(new Set());
     zeroCachedUnread(queryClient, conversationId);
@@ -372,13 +417,15 @@ export function useConversationMessages(conversationId: string | null) {
   // The user is leaving the thread — persist the final read cursor AND zero
   // the cached unread badge so the list doesn't show a stale dot for messages
   // they just saw (the common case: message was already in the history).
-  const conversationIdRef = useRef<string | null>(conversationId);
-  conversationIdRef.current = conversationId;
+  // (conversationIdRef declared above the read effect — P2-520 stale-guard.)
   useEffect(
     () => () => {
       const id = conversationIdRef.current;
       if (rt.isConnected() && id) {
         rt.emit('mark-read', { conversationId: id });
+      } else if (id) {
+        // P2-520: fire-and-forget REST fallback — never blocks unmount.
+        void markReadOverRest(id).catch(() => undefined);
       }
       zeroCachedUnread(queryClient, id);
     },
@@ -396,6 +443,37 @@ export function useConversationMessages(conversationId: string | null) {
       reconcile(mapMessage(payload as MessageApi));
     };
     const offNewDm = rt.on('new-dm', onNewDm);
+
+    // P2-514 (run #295): a sender (here or on their other device) deleted a
+    // message — tombstone every matching row in the local view AND the cached
+    // history (match by server id, or by clientMessageId when the optimistic
+    // row hasn't reconciled yet). Content is gone server-side; nothing to
+    // refetch.
+    const onDmDeleted = (
+      payload: { conversationId?: string; messageId?: string; deletedAt?: string; clientMessageId?: string | null },
+    ) => {
+      if (payload?.conversationId !== conversationId || !payload.messageId) return;
+      // PR-Agent r6 (PR #422): stamp with the SERVER's deletedAt from the
+      // payload — a client-clock value would drift from server truth.
+      const stamp = payload.deletedAt ?? new Date().toISOString();
+      const tombstone = (m: PersonalMessage) =>
+        m.id === payload.messageId ||
+        (payload.clientMessageId && m.clientMessageId === payload.clientMessageId)
+          ? { ...m, deletedAt: stamp, content: '', attachmentPath: null }
+          : m;
+      setLocalMessages((prev) => prev.map(tombstone));
+      queryClient.setQueryData<PersonalMessage[]>(
+        ['conversation', conversationId, 'messages'],
+        (history) => history?.map(tombstone),
+      );
+      // PR-Agent r3 (PR #422): the chat-list previews (last message +
+      // unread) recompute server-side — the RECIPIENT's device lands here
+      // too, so the lists must refresh or they keep rendering the deleted
+      // content until an unrelated refetch.
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
+    };
+    const offDmDeleted = rt.on('dm-deleted', onDmDeleted);
 
     // P2-225: peer typing signals — add the userId, re-arm the 4s expiry on
     // every signal, ignore the own-user echo (server skips the sender;
@@ -432,6 +510,7 @@ export function useConversationMessages(conversationId: string | null) {
 
     return () => {
       offNewDm();
+      offDmDeleted();
       offConvTyping();
       rt.leaveRoom('conversation', conversationId);
       rt.disconnect();
@@ -449,24 +528,27 @@ export function useConversationMessages(conversationId: string | null) {
   const sendMessage = useMutation<
     PersonalMessage | undefined,
     Error,
-    { content: string; clientMessageId: string }
+    { content: string; clientMessageId: string; attachmentPath?: string }
   >({
-    mutationFn: async ({ content, clientMessageId }) => {
+    mutationFn: async ({ content, clientMessageId, attachmentPath }) => {
       // P2-224: an offline send never reaches the wire — the onError branch
       // parks it in the persisted DM queue; flushOfflineDmQueue replays it
       // with the SAME clientMessageId on reconnect (server dedupes replays).
+      // P2-482 (run #294): the PHOTO is uploaded BEFORE the send (upload-
+      // then-reference), so the queue entry carries only the stable managed
+      // path — a replay never re-uploads bytes.
       if (!isNetworkOnline()) throw new OfflineDmSendSignal();
       if (rt.isConnected()) {
-        rt.emit('send-dm', { conversationId, content, clientMessageId });
+        rt.emit('send-dm', { conversationId, content, clientMessageId, attachmentPath });
         // Authoritative message arrives via the `new-dm` echo.
         return undefined;
       }
       return fetcher<MessageApi>(`/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ content, clientMessageId }),
+        body: JSON.stringify({ content, clientMessageId, attachmentPath }),
       }).then(mapMessage);
     },
-    onMutate: ({ content, clientMessageId }) => {
+    onMutate: ({ content, clientMessageId, attachmentPath }) => {
       const optimistic: PersonalMessage = {
         id: `local-${clientMessageId}`,
         conversationId: conversationId ?? '',
@@ -477,6 +559,7 @@ export function useConversationMessages(conversationId: string | null) {
           avatarUrl: currentUser?.avatarUrl ?? '',
         },
         content,
+        attachmentPath: attachmentPath ?? null,
         createdAt: new Date().toISOString(),
         clientMessageId,
         status: 'sending',
@@ -513,7 +596,7 @@ export function useConversationMessages(conversationId: string | null) {
       queryClient.invalidateQueries({ queryKey: ['conversation', conversationId, 'messages'] });
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
     },
-    onError: (err, { content, clientMessageId }) => {
+    onError: (err, { content, clientMessageId, attachmentPath }) => {
       // P2-224: offline send — park the message in the persisted queue and
       // keep the bubble `queued` (no failure UX). The flusher replays it with
       // the SAME clientMessageId on reconnect.
@@ -538,6 +621,10 @@ export function useConversationMessages(conversationId: string | null) {
         const entry: QueuedDmMessage = {
           conversationId: conversationId ?? '',
           content,
+          // P2-482 (run #294): the managed path rides the queue — the photo
+          // was already uploaded (upload-then-reference), so the flusher's
+          // replay references the same stable object without re-uploading.
+          attachmentPath,
           clientMessageId,
           queuedAt: new Date().toISOString(),
           // Owner binding: entries replay only under the authoring session —
@@ -578,11 +665,94 @@ export function useConversationMessages(conversationId: string | null) {
   });
 
   const retryMessage = useCallback(
-    (clientMessageId: string, content: string) => {
-      sendMessage.mutate({ content, clientMessageId });
+    (clientMessageId: string, content: string, attachmentPath?: string) => {
+      sendMessage.mutate({ content, clientMessageId, attachmentPath });
     },
     [sendMessage],
   );
+
+  // ── P2-514 (run #295): delete own delivered message ──────────────────────
+  // Sender-only soft delete. Optimistic tombstone on mutate; the REST 200 (or
+  // the dm-deleted room echo) confirms; failure reverts + surfaces the
+  // authored errors copy via the returned error state.
+  const deleteMessage = useMutation<
+    { conversationId: string; messageId: string; deletedAt: string },
+    Error,
+    { conversationId: string; messageId: string },
+    { conversationId: string; messageId: string; prev: PersonalMessage | null }
+  >({
+    mutationFn: async ({ conversationId, messageId }) =>
+      fetcher<{ conversation_id: string; id: string; deleted_at: string }>(
+        `/conversations/${conversationId}/messages/${messageId}`,
+        { method: 'DELETE' },
+      ).then((r) => ({
+        conversationId: r.conversation_id,
+        messageId: r.id,
+        deletedAt: r.deleted_at,
+      })),
+    // PR-Agent r2 ghost-content trap (see onError): the snapshot is no
+    // longer needed — errors recover by refetch, never by restore.
+    onMutate: ({ conversationId, messageId }) => {
+      // Snapshot for the page-level error revert (PR-Agent r2 on PR #422:
+      // an OFFLINE device never receives the error-path refetch, so the
+      // optimistic tombstone must be undoable locally). The hook's own
+      // onError ALSO refetches — authoritative state wins over the restore
+      // whenever the network answers (a race-deleted message snaps back to
+      // its tombstone via the refetch or the dm-deleted echo).
+      const local = localMessages.find((m) => m.id === messageId) ?? null;
+      const history = queryClient.getQueryData<PersonalMessage[]>([
+        'conversation',
+        conversationId,
+        'messages',
+      ]);
+      const prevRow =
+        local ??
+        history?.find((m) => m.id === messageId) ??
+        null;
+      const tombstone = (m: PersonalMessage) =>
+        m.id === messageId
+          ? { ...m, deletedAt: new Date().toISOString(), content: '', attachmentPath: null }
+          : m;
+      setLocalMessages((current) => current.map(tombstone));
+      queryClient.setQueryData<PersonalMessage[]>(
+        ['conversation', conversationId, 'messages'],
+        (current) => current?.map(tombstone),
+      );
+      return { conversationId, messageId, prev: prevRow };
+    },
+    onSuccess: (_data, { conversationId }) => {
+      trackEvent('dm_message_deleted', { conversationId });
+      // Lists (last-message previews + unread counts) recompute server-side.
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
+    },
+    onError: (err, { conversationId }, ctx) => {
+      captureError(err, { scope: 'dmDelete', conversationId });
+      // PR-Agent r2 (PR #422) ghost-content trap + false-tombstone trap,
+      // resolved together: (1) undo the optimistic tombstone so an OFFLINE
+      // failure doesn't render a not-deleted message as deleted (the refetch
+      // alone would never arrive); (2) then REFETCH — when the network
+      // answers, authoritative state wins over the restore, so a
+      // server-committed delete (lost response) snaps back to its tombstone
+      // instead of resurrecting content. Restore-then-refetch = correct in
+      // both worlds.
+      if (ctx?.prev) {
+        const prev: PersonalMessage = ctx.prev;
+        const restore = (m: PersonalMessage): PersonalMessage =>
+          m.id === ctx.messageId ? prev : m;
+        setLocalMessages((current) => current.map(restore));
+        queryClient.setQueryData<PersonalMessage[]>(
+          ['conversation', conversationId, 'messages'],
+          (history) => history?.map(restore),
+        );
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ['conversation', conversationId, 'messages'],
+      });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      queryClient.invalidateQueries({ queryKey: ['user', 'me', 'discussions'] });
+    },
+  });
 
   // ── P2-224: offline-queue backfill + flush reconciliation ────────────────
   // Queued DMs from a PREVIOUS session (page closed before reconnect)
@@ -609,6 +779,7 @@ export function useConversationMessages(conversationId: string | null) {
               avatarUrl: currentUser?.avatarUrl ?? null,
             },
             content: q.content,
+            attachmentPath: q.attachmentPath ?? null,
             createdAt: q.queuedAt,
             clientMessageId: q.clientMessageId,
             status: (q.retiredAt ? 'failed' : 'queued') as 'failed' | 'queued',
@@ -734,6 +905,7 @@ export function useConversationMessages(conversationId: string | null) {
     messages,
     sendMessage,
     retryMessage,
+    deleteMessage,
     // P2-224 offline-queue surface: queued toast flag + THIS user's entries
     // still parked for THIS conversation (the authoritative retry backlog).
     queuedToast,

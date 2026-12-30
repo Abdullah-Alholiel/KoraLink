@@ -8,6 +8,12 @@ name: Release Verify
 on:
   push:
     branches: [main]
+  # t_c5024f74 (owner release-hygiene brief, 2026-12-17): a merge-time run
+  # gave up while the three sequential Coolify deploys were still building
+  # (f04392b3). The factory token cannot re-run a workflow, so an operator
+  # (owner/Claude) must be able to start a fresh matrix AFTER the deploys
+  # land — from the Actions UI: Release Verify → Run workflow (main).
+  workflow_dispatch: {}
 
 # Least-privilege: read the repo, stamp the verify result as a commit
 # status. Without `statuses: write` the stamp step 403s
@@ -24,16 +30,22 @@ permissions:
 #
 # Deploy-timing behavior: Coolify auto-deploy is OFF — a merge to main does
 # NOT deploy anything. The three apps are deployed by hand (Claude or the
-# owner in the panel) and take ~3-5 min per app. The probes below retry the
-# SHA match for up to ~2 min (5 x 20s in release-verify.sh step 1), which
-# covers a deploy already in flight but NOT a deploy triggered later — if
-# the run goes red with "SERVING STALE BUILD", re-run the failed workflow
-# from Actions after deploying the three apps (runbook:
+# owner in the panel) SEQUENTIALLY, ~3-5 min per app (~12 min total).
+# t_c5024f74 (2026-12-17): the merge-time run now WAITS for that window —
+# 5-min grace sleep + SHA/build-id polls spaced 60s apart (RV_PROBE_RETRY_WAIT,
+# read by release-verify.sh) — instead of giving up after ~4 min while the
+# builds were still running (f04392b3). No check was weakened: same probes,
+# same pass criteria, more patience between tries. workflow_dispatch (below)
+# also lets an operator start a fresh matrix after fixing a deploy (the
+# factory token cannot re-run a failed run; runbook:
 # docs/plans/environment-segregation/runbooks/promote-flow.md).
 env:
   API_BASE: https://api.145.241.109.213.sslip.io/api/v1
   PWA_BASE: https://app.145.241.109.213.sslip.io
   ADMIN_BASE: https://admin.145.241.109.213.sslip.io
+  # 5 tries x 60s per SHA/build-id poll (t_c5024f74): with the grace sleep
+  # this covers the ~12 min of sequential deploys from ONE run.
+  RV_PROBE_RETRY_WAIT: "60"
 
 jobs:
   verify:
@@ -41,11 +53,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Grace window for a Coolify deploy already in flight
+      - name: Grace window for the sequential Coolify deploys
         run: |
-          # Hand-triggered Coolify deploys take ~3-5 min per app; the script's
-          # own retry budget (~2 min) then keeps polling the SHA up to ~2 min.
-          sleep 120
+          # t_c5024f74: the three Coolify apps deploy SEQUENTIALLY by hand
+          # (~3-5 min each, ~12 min total); the merge-time run on f04392b3
+          # gave up after ~4 min while they were still building. The probes
+          # below are NOT weakened — each poll keeps its 5 tries; they are
+          # spaced 60s apart (RV_PROBE_RETRY_WAIT above), so the matrix
+          # stays patient for ~15+ min total before going red. Still red
+          # after that = the deploy is genuinely missing or broken.
+          sleep 300
 
       - name: Cutover matrix (public probes)
         run: |

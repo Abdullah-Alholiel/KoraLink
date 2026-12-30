@@ -279,6 +279,38 @@ case "$code" in
   *) say "FAIL prod admin got $code (expected final 200 after redirects) — ${PROD_ADMIN}"; FAIL=1 ;;
 esac
 
+# 7. SERVED-CHUNK reachability (t_c5024f74, 2026-12-17): the 2026-12-16
+# staging outage class — an old process serving /login HTML whose chunk URLs
+# point at files a newer in-tree build deleted (HTTP 400 on the JS) — kept
+# every probe above green for ~35h because none fetched the client chunks.
+# Cheap fix: sample 8 chunk URLs per surface (CHUNKCHECK_MAX_CHUNKS) and fail
+# if any answer non-200. Staging-only (the prod sslip surfaces are checked in
+# §6 with their own page probes; prod builds run in Coolify containers whose
+# files cannot be wiped by an in-tree build).
+#
+# t_23169400: the served tree now lives in the stable deploy dir
+# (~/koralink-deploy/<app>/current → releases/<id>), which NO build writes to.
+# The mid-build chunk-404 window is therefore GONE — a build cannot wipe the
+# served chunks any more. So the old coarse deferral (a 20-minute LOCK.json
+# freshness window, which suppressed this check for the WHOLE build and
+# blind-sided the 35h outage) is REMOVED: the check now runs on every fire.
+#
+# The only remaining window is the sub-second restart inside the publish
+# itself, which the publish script marks with
+# ~/koralink-deploy/.in-progress/<app>. That marker is precise (seconds,
+# not minutes) and is only honoured while it is FRESH (<120s).
+DEPLOY_IN_PROGRESS=/home/ubuntu/koralink-deploy/.in-progress
+SWAP_MARKER_MAX_AGE_S=120
+# The marker is PER APP (the publish writes one file per app), so the check is
+# skipped only while ANY of them is fresh.
+if ls "$DEPLOY_IN_PROGRESS"/* >/dev/null 2>&1 \
+   && [ "$(( $(date +%s) - $(stat -c%Y "$(ls -t "$DEPLOY_IN_PROGRESS"/* 2>/dev/null | head -1)" 2>/dev/null || echo 0) ))" -lt "$SWAP_MARKER_MAX_AGE_S" ]; then
+  say "OK served-chunk check deferred (publish swap in progress — marker fresher than ${SWAP_MARKER_MAX_AGE_S}s)"
+else
+  CHUNKCHECK_MAX_CHUNKS=8 bash "$(dirname "$0")/check-served-chunks.sh" \
+    || { say "FAIL served-chunk check: a staging login page references chunk files that answer non-200 (restart the stale service or redeploy)"; FAIL=1; }
+fi
+
 if [ "$FAIL" -eq 1 ]; then
   say "=== WATCHDOG: FAILURES DETECTED ==="
   exit 1

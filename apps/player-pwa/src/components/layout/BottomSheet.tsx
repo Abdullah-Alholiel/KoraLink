@@ -3,6 +3,11 @@
 import { useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
+// t_8f0e96d8: while a sheet is open, passive bottom chrome yields (see below).
+import {
+  modalTakeoverOpened,
+  modalTakeoverClosed,
+} from '@/lib/modal-visibility';
 
 interface BottomSheetProps {
   open: boolean;
@@ -66,6 +71,28 @@ export default function BottomSheet({
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
+
+  // t_8f0e96d8: while this sheet is open, passive bottom chrome (the consent
+  // banner z-[80], the install banner z-[70]) yields — it unmounts for the
+  // duration so a bottom-anchored CTA can never sit under the banner
+  // (fresh-device tap-block, the measured defect). The counter in
+  // modal-visibility is ref-counted (overlapping sheets keep the gate closed
+  // until the LAST sheet closes) and the open/close pair here is the ONE gate
+  // for all 31 sheet consumers — the class is closed ladder-wide.
+  //
+  // Transition semantics (each path must pair exactly one open with one close):
+  //   false→true   : effect body runs opened()          (+1)
+  //   true→false   : PREVIOUS effect's cleanup runs closed() (-1), then the
+  //                  new effect early-returns (no cleanup registered)
+  //   unmount open : the open effect's cleanup runs closed() (-1)
+  //   StrictMode   : opened → closed → opened (balanced)
+  // The cleanup is only ever registered on an effect run that called opened(),
+  // so a close can never be skipped by a render-order race.
+  useEffect(() => {
+    if (!open) return undefined;
+    modalTakeoverOpened();
+    return () => modalTakeoverClosed();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

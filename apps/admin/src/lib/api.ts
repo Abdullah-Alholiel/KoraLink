@@ -62,17 +62,65 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * P2-424(a) (Strix MEDIUM `koralink-src_a28e`, parent-verified run #285):
+ * paths the admin console is ALLOWED to attach its Bearer credential to —
+ * the /admin, /auth and /partner route families this console consumes
+ * (Reviewer A run #285 verified every apiFetch call-site prefix across the
+ * console is exactly one of these three). Anything outside the list keeps
+ * working via the host-wide auth cookie but never receives the long-lived
+ * admin JWT — narrowing the blast radius of an XSS'd bundle or a leaked
+ * token to the routes the console actually uses.
+ */
+export const MANAGED_API_PATH_RE = /^\/(admin|auth|partner)(\/|\?|#|$)/;
+
+/**
+ * P2-424(a) dot-segment check (PR-Agent r2–r4, run #285): TRUE when the
+ * request path carries a double-dot segment after decoding — the browser
+ * normalizes `/admin/../x` AND encoded variants (`%2e%2e`, `.%2e`, `%2e.`)
+ * to a player-scoped path before sending, so the credential check must test
+ * the DECODED form. Malformed encoding rejects FAIL-CLOSED (returns true =
+ * treat as a dot-segment hit); the query string is excluded.
+ */
+function pathHasDotSegment(path: string): boolean {
+  const p = path.split('?')[0];
+  try {
+    return /(?:^|\/)\.\.(?:\/|$)/.test(decodeURIComponent(p));
+  } catch {
+    return true;
+  }
+}
+
 async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getToken();
+  // P2-424(a) (Strix MEDIUM, parent-verified run #285): the admin credential
+  // rides ONLY managed API paths (the /admin, /auth and /partner route
+  // families this console consumes). Everything else gets cookie-only
+  // credentials — a stale allowlist list can never leak the long-lived JWT to
+  // a player-scoped endpoint, and an unmanaged path keeps working via the
+  // host-wide cookie (no silent breakage: the API's strategy still authenticates).
+  const attachBearer =
+    token != null &&
+    token !== '' &&
+    MANAGED_API_PATH_RE.test(path) &&
+    !pathHasDotSegment(path);
   const headers: Record<string, string> = {
     // FormData bodies must NOT get a JSON Content-Type — the browser supplies
     // the multipart boundary header itself (P1-38 venue-photo uploads).
     ...(options.body && !(options.body instanceof FormData)
       ? { 'Content-Type': 'application/json' }
       : {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(attachBearer ? { Authorization: `Bearer ${token}` } : {}),
     ...((options.headers as Record<string, string>) ?? {}),
   };
+  // PR-Agent r6+r7 MINOR (run #285): a caller-supplied Authorization header
+  // in options.headers would ride ANY path past the attach guard (the spread
+  // above runs after it) — so the strip uses the FULL condition (not managed
+  // OR dot-segment), keeping the invariant absolute: the JWT never leaves
+  // for a path the browser would normalize to a player-scoped route.
+  if (!MANAGED_API_PATH_RE.test(path) || pathHasDotSegment(path)) {
+    delete headers.Authorization;
+  }
 
   const writes = options.method != null && options.method !== 'GET';
   // P2-412: offline guard for WRITE submits — an offline POST/PATCH/PUT/DELETE
@@ -201,6 +249,47 @@ export const api = {
   upload: <T>(path: string, form: FormData) =>
     apiFetch<T>(path, { method: 'POST', body: form }),
 };
+
+/** GET /health body — only the login-enablement signals the console reads. */
+export interface HealthSignalsBody {
+  turnstile?: { enabled: boolean; siteKey: string | null };
+  sms?: { enabled?: boolean };
+}
+
+/**
+ * P2-436: the console's ONE unauthenticated probe (GET /health), consumed by
+ * `useHealthSignals`. It lives here so every admin network call goes through
+ * this module, but it deliberately does NOT go through `apiFetch`:
+ *
+ *  (a) no Authorization header, ever — /health is unauthenticated, and the
+ *      P2-424(a) bearer-allowlist invariant (the admin JWT rides ONLY
+ *      /admin|/auth|/partner paths) must stay absolute;
+ *  (b) no 401 self-heal — a health probe must NEVER trigger the
+ *      clearToken → /login redirect;
+ *  (c) no 30s timeout wrapper — the hook owns its own 3.5s AbortController
+ *      budget with per-probe supersession (pass its `signal` here);
+ *  (d) no Sentry breadcrumbs — deliberate, mirrors the PWA's documented
+ *      use-health-signals exception class.
+ *
+ * The base URL is resolved at CALL time (env, else the current host on :3001)
+ * exactly as the hook always did. Returns the parsed body on 2xx, null on a
+ * non-2xx response; network errors / aborts THROW so the hook's catch path
+ * (timeout/abort/offline → unknown-signal settle) keeps receiving them.
+ *
+ * CLIENT-ONLY (PR-Agent r2, run #290): the env-less fallback reads
+ * `window.location` — a server-runtime caller (RSC / route handler) without
+ * NEXT_PUBLIC_API_URL throws by design (loud failure, never a wrong base).
+ */
+export async function fetchHealthSignals(
+  signal?: AbortSignal,
+): Promise<HealthSignalsBody | null> {
+  const base =
+    process.env.NEXT_PUBLIC_API_URL ??
+    `http://${window.location.hostname}:3001/api/v1`;
+  const res = await fetch(`${base}/health`, { signal });
+  if (!res.ok) return null;
+  return (await res.json()) as HealthSignalsBody;
+}
 
 function decodeJwt(token: string): Record<string, unknown> | null {
   try {

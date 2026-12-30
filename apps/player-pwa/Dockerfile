@@ -36,6 +36,13 @@ ARG NEXT_PUBLIC_SENTRY_DSN
 ARG NEXT_PUBLIC_SENTRY_ENV
 ARG NEXT_PUBLIC_VAPID_PUBLIC_KEY
 ARG NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR
+# t_21195f09 (owner P1 observability): Sentry release for the whole bundle —
+# server/edge read it at build time via the SDK's value-injection loader, the
+# client config via the injected SENTRY_RELEASE global + process.env.
+# Docker per-app contexts have NO .git, so without this arg every error lands
+# on one un-versioned release. Unset → nothing is injected (option omits
+# itself). CI/Coolify: pass --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)".
+ARG SENTRY_RELEASE
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_MAPBOX_TOKEN=$NEXT_PUBLIC_MAPBOX_TOKEN \
     NEXT_PUBLIC_MOYASAR_KEY=$NEXT_PUBLIC_MOYASAR_KEY \
@@ -46,10 +53,17 @@ ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_SENTRY_ENV=$NEXT_PUBLIC_SENTRY_ENV \
     NEXT_PUBLIC_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_VAPID_PUBLIC_KEY \
     NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR=$NEXT_PUBLIC_DISABLE_DEV_LOGIN_BAR \
+    SENTRY_RELEASE=$SENTRY_RELEASE \
     NEXT_TELEMETRY_DISABLED=1
 
 # KORALINK_NO_RESTART: the postbuild hook (sync-standalone.mjs) restarts the
 # systemd service on the VPS; inside Docker there is no systemd unit.
+
+# t_21195f09 (owner P1 observability): Sentry release injection — the
+# ARG/ENV pair ABOVE (lines 42/53) already carries SENTRY_RELEASE into the
+# build; nothing further needed here. Kept as a comment anchor: CI/Coolify
+# passes --build-arg SENTRY_RELEASE="$(git rev-parse HEAD)" alongside GIT_SHA.
+
 RUN KORALINK_NO_RESTART=1 npm run build
 
 # Guard: this image builds from a PER-APP context, so the workspace-root
@@ -61,18 +75,25 @@ RUN test -f .next/standalone/server.js || \
     { echo "FATAL: expected flat .next/standalone/server.js (per-app build context)"; \
       ls -R .next/standalone 2>/dev/null | head -40; exit 1; }
 
-# Build identity (D-20261211-01, run #267): the SHA this image was built from,
-# passed by Coolify/CI as --build-arg GIT_SHA=$(git rev-parse HEAD). Baked to
-# public/build-id.txt AFTER the expensive build step (api/Dockerfile places
-# ARG GIT_SHA last for the same layer-cache reason: SHA changes every commit,
-# so everything after this RUN rebuilds every time) and BEFORE the runner
+# Build identity (D-20261211-01, run #267; t_c5024f74 2026-12-17): the SHA this
+# image was built from, baked to public/build-id.txt AFTER the expensive build
+# step (per-commit value would bust every layer below) and BEFORE the runner
 # stage's COPY public. release-verify.sh §8 fetches it over HTTP: a FAILED or
 # rolled-back PWA build can no longer hide behind a green API health probe
-# (run-#216 class, PWA side). ARG only — builder-stage ENV would be dead in
-# the runner stage (admin Dockerfile comment, Reviewer A + PR-Agent r1 #372).
-# Arg-less local builds write an empty file, which
-# §8 reports as "identity not baked" only when asked to pin a SHA.
-ARG GIT_SHA
+# (run-#216 class, PWA side).
+#
+# Coolify needs NO hand-set variable: Docker resolves a later ARG from an
+# earlier ARG on the SAME stage, so GIT_SHA falls through to SOURCE_COMMIT —
+# the commit Coolify itself provides when the app's "Source commit availability"
+# is set to "Available during build" (verified in coollabsio/coolify
+# ApplicationDeploymentJob::generate_env_variables — include_source_commit_in_build
+# puts SOURCE_COMMIT on the --build-arg list; v4.0.0-beta.450+, this VPS runs .462).
+# CI keeps passing GIT_SHA=$(git rev-parse HEAD) explicitly (app-docker-builds.yml);
+# arg-less local builds write an empty file, which §8 reports as "identity not
+# baked" only when asked to pin a SHA. ARG only — builder-stage ENV would be
+# dead in the runner stage (admin Dockerfile comment, Reviewer A + PR-Agent r1 #372).
+ARG SOURCE_COMMIT
+ARG GIT_SHA=$SOURCE_COMMIT
 RUN mkdir -p public && printf '%s' "$GIT_SHA" > public/build-id.txt
 
 # The postbuild sync script copies public/static into the NESTED

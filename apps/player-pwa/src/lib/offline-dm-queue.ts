@@ -29,6 +29,13 @@ export class OfflineDmSendSignal extends Error {
 export interface QueuedDmMessage {
   conversationId: string;
   content: string;
+  /**
+   * P2-482 (run #294): managed /media/dm/… path. The photo is uploaded
+   * BEFORE the send (upload-then-reference), so the queue carries only the
+   * stable path — a flush replay references the same object without
+   * re-uploading bytes. Absent/undefined = text-only message.
+   */
+  attachmentPath?: string;
   clientMessageId: string;
   queuedAt: string;
   /**
@@ -187,6 +194,8 @@ export interface QueuedDmDelivery {
   /** Carried so a backfilled (previous-session) entry can render its bubble
    * without refetching — the queue entry is discarded on delivery. */
   content: string;
+  /** P2-482 (run #294): managed photo path (absent = text-only). */
+  attachmentPath?: string;
   queuedAt: string;
 }
 
@@ -235,6 +244,9 @@ export async function flushOfflineDmQueue(): Promise<void> {
           method: 'POST',
           body: JSON.stringify({
             content: entry.content,
+            // P2-482 (run #294): the managed path replays with the send —
+            // upload-then-reference means no bytes move on a retry.
+            attachmentPath: entry.attachmentPath,
             clientMessageId: entry.clientMessageId,
           }),
         });
@@ -244,6 +256,7 @@ export async function flushOfflineDmQueue(): Promise<void> {
             conversationId: entry.conversationId,
             clientMessageId: entry.clientMessageId,
             content: entry.content,
+            attachmentPath: entry.attachmentPath,
             queuedAt: entry.queuedAt,
           });
         }

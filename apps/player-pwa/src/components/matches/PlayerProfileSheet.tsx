@@ -13,6 +13,7 @@ import { selectUser, useAppStore } from '@/store/useAppStore';
 import { captureError, trackEvent } from '@/providers/ObservabilityProvider';
 import BottomSheet from '@/components/layout/BottomSheet';
 import ReportSheet from '@/components/matches/ReportSheet';
+import { avatarUrl } from '@/lib/media-url';
 import type { RosterPlayer } from '@/types';
 
 interface PlayerProfileSheetProps {
@@ -40,6 +41,8 @@ export default function PlayerProfileSheet({ player, onClose, showRemove = false
     const showToast = useAppStore((s) => s.showToast);
     const storeUser = useAppStore(selectUser);
     const isSelf = player?.userId === storeUser?.id;
+    // t_a473d50a: managed avatar path → full API URL (null → initials fallback).
+    const avatarSrc = avatarUrl(player?.avatarUrl ?? null);
     const [showReport, setShowReport] = useState(false);
     const [confirmingRemove, setConfirmingRemove] = useState(false);
     // P1-53: two-tap confirm mirrors the roster-remove pattern (reset effect
@@ -96,9 +99,9 @@ export default function PlayerProfileSheet({ player, onClose, showRemove = false
                 <div className="bg-white rounded-2xl shadow-card p-5 mb-4">
                     <div className="flex flex-col items-center">
                         <div className="w-20 h-20 rounded-full bg-gray-200 flex items-center justify-center overflow-hidden">
-                            {player.avatarUrl ? (
+                            {avatarSrc ? (
                                 // eslint-disable-next-line @next/next/no-img-element
-                                <img src={player.avatarUrl} alt={player.name} className="w-full h-full object-cover" />
+                                <img src={avatarSrc} alt={player.name} className="w-full h-full object-cover" />
                             ) : (
                                 <span className="text-2xl font-bold text-gray-400">{player.name.charAt(0).toUpperCase()}</span>
                             )}

@@ -90,20 +90,26 @@ describe('NotificationsService P2-43 stale-subscription sweep (run #37)', () => 
   });
 
   it('scheduler tick calls the sweep and never rethrows on failure', async () => {
+    // t_21195f09: heartbeat double — success fires the ping, failure must not.
+    const heartbeat = { fire: jest.fn().mockResolvedValue(true) } as unknown as import('../../common/observability/heartbeat.service').HeartbeatService;
     // Success path: sweep invoked exactly once.
     let calls = 0;
     const okService = { sweepStaleSubscriptions: async () => { calls += 1; return 3; } } as unknown as NotificationsService;
-    const sched = new NotificationsScheduler(okService);
+    const sched = new NotificationsScheduler(okService, heartbeat);
     await sched.handleSweepStaleSubscriptions();
     expect(calls).toBe(1);
+    expect(heartbeat.fire).toHaveBeenCalledTimes(1);
+    expect(heartbeat.fire).toHaveBeenCalledWith('PUSH_SWEEP');
 
-    // Failure path: error captured (Sentry), NOT rethrown.
+    // Failure path: error captured (Sentry), NOT rethrown, NO heartbeat —
+    // the missed check-in IS the alert.
     const boomService = {
       sweepStaleSubscriptions: async () => {
         throw new Error('db down');
       },
     } as unknown as NotificationsService;
-    const sched2 = new NotificationsScheduler(boomService);
+    const sched2 = new NotificationsScheduler(boomService, heartbeat);
     await expect(sched2.handleSweepStaleSubscriptions()).resolves.toBeUndefined();
+    expect(heartbeat.fire).toHaveBeenCalledTimes(1); // unchanged — failure path silent
   });
 });

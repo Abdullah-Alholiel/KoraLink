@@ -1,6 +1,6 @@
 # KoraLink — PDPL rights, refund and no-show extracts (EN)
 
-*Extracted verbatim from `apps/player-pwa/src/messages/en.json` (the `legal` namespace) on 2026-12-10.*
+*Extracted verbatim from `apps/player-pwa/src/messages/en.json` (the `legal` namespace) on 2026-12-18.*
 *This is a COPY of the product text — edit the app message files and re-run `scripts/build-lawyer-package.py` to refresh.*
 
 ## Part A — PDPL data rights, complaints, contact, children, lawful basis, breach
@@ -43,7 +43,7 @@ Performing our contract with you: accounts, hosting and joining matches, wallet 
 
 Legitimate interests: platform safety (fraud and abuse prevention, dispute and no-show handling), securing our systems, and improving the service from aggregated usage patterns.
 
-Consent: push notifications, location-based discovery while the app is in use, and any marketing messages. You can withdraw consent at any time from settings or by contacting us; withdrawal does not affect processing already carried out.
+Consent: location-based discovery while the app is in use, and any marketing messages. Push notifications are not active at launch; if we ever enable them, they would be consent-based and disclosed here before they are switched on. You can withdraw consent at any time from settings or by contacting us; withdrawal does not affect processing already carried out.
 
 Legal obligations: records we must keep under Saudi law (for example payment records) and responding to lawful requests from competent authorities.
 
@@ -85,4 +85,4 @@ Card payments run through our licensed processor (Moyasar); KoraLink does not st
 
 The in-app wallet can be topped up; every transaction is recorded in the wallet ledger with a viewable receipt. Top-ups and card payments in the current beta use the Moyasar sandbox — test money only, nothing real is charged until go-live. Your wallet balance is in-app credit that can be used only for bookings inside KoraLink; it is not cash and cannot be withdrawn or transferred, and withdrawals are not available at launch.
 
-No interest or hidden charges. The per-player price includes the platform margin (a fixed amount per joiner), shown as its own line before you pay.
+No interest or hidden charges. The per-player price includes the platform margin (a fixed amount per joiner), shown as its own line before you pay. DRAFT (beta): during the free invite beta, venues are paid directly outside the app — KoraLink is not the payment intermediary for the venue’s pitch fee. Beta data may be reset; test or invite data is not promised to be retained.

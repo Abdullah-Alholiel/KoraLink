@@ -2,11 +2,20 @@
 // KoraLink prod-API keep-warm + Sentry Cron Monitor
 // Runs every 10 min via systemd user timer (koralink-keepwarm.timer).
 //
+// t_21195f09 RETARGET (2026-12-16, D-20261129-06: Render is being retired):
+// prod now runs on the Coolify box (api.145.241.109.213.sslip.io), so the
+// health ping points THERE. The keep-warm/spin-down purpose is gone (Coolify
+// containers don't idle-spin) — what remains is valuable and kept: an
+// OUTSIDE-the-box probe every 10 min + a Sentry Cron Monitor check-in, i.e.
+// the only monitor that still works when the VPS itself is unreachable.
+// The script name keeps "-render" for systemd unit-name continuity; a
+// rename would orphan the installed timer (unit ExecStart path).
+//
 // Two responsibilities:
-//   1. GET /api/v1/health on Render FREE so the instance never idles into
-//      spin-down (the original keep-warm purpose).
+//   1. GET /api/v1/health on the PROD API (Coolify) from the staging VPS —
+//      an external availability check independent of prod's own box.
 //   2. Sentry captureCheckIn() so the run is recorded as a Cron Monitor
-//      check-in. Missed check-ins (job didn't run, OR Render was down)
+//      check-in. Missed check-ins (job didn't run, OR prod API was down)
 //      trigger Sentry's "missed check-in" alert → email to Abdullah.
 //
 // The Sentry DSN is read from apps/api/.env (gitignored). The
@@ -37,9 +46,11 @@ const LOG = `${STATE_DIR}/koralink-keepwarm.log`;
 const MAXLOG = 262144; // 256 KiB
 
 // Source-of-truth config
-const URL = 'https://koralink-api.onrender.com/api/v1/health';
+// t_21195f09: RETARGETED off the dead Render URL to the Coolify prod API
+// (verified live 2026-12-16: /api/v1/health → 200 with commit f04392b3).
+const URL = 'https://api.145.241.109.213.sslip.io/api/v1/health';
 const HEALTH_TIMEOUT_MS = 25_000;
-const MONITOR_SLUG = 'koralink-render-keepwarm';
+const MONITOR_SLUG = 'koralink-prod-keepwarm';
 const MONITOR_SCHEDULE = 'interval';  // Sentry "interval" type = fixed cadence
 const MONITOR_INTERVAL = 'every-10-minutes';
 // Sentry will mark the check-in "missed" if the next `in_progress` is

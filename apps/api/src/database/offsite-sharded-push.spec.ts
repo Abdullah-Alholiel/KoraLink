@@ -217,3 +217,145 @@ describe('P2-452 offsite sharded push (run #268)', () => {
     expect(firstUse).toBeGreaterThan(def);
   });
 });
+
+describe('P2-470 offsite month-dir stamp anchoring (run #281)', () => {
+  // The month dir MUST derive from the artifact's OWN stamp (embedded in the
+  // filename), never the run date — a month-boundary retry (archive stamped
+  // 12-31 23:59, push landing 01-01) must land on the SAME path the original
+  // push used, or restore lookups by name miss the parts and the stale-part
+  // prune (scoped to one month dir) leaves the old parts forever.
+  // History: db's fixed-offset extraction was off by two for EVERY real dump
+  // name ('koralink-prod-…' = 14-char prefix, 'koralink-staging-…' = 16), so
+  // the case-guard silently fell back to the run date EVERY run — the
+  // documented guarantee never engaged. Regex extraction is prefix-length
+  // agnostic; offsets silently break when a prefix changes length.
+
+  it('both: no fixed-offset stamp arithmetic — regex extraction only', () => {
+    // Ban the whole class, not just the historical literals (PR-Agent r1 MINOR,
+    // run #281): ANY substring arithmetic on the artifact-name vars recreates
+    // the run-date-fallback bug the next time a name prefix changes length.
+    // (Substring arithmetic on YM_STAMP itself is fine — it operates on the
+    // regex-extracted stamp, not the filename.)
+    expect(UPLOADS).not.toMatch(/\$\{(?:BASE|ARCHIVE_BASE):[0-9]+:[0-9]+\}/);
+    expect(DB).not.toMatch(/\$\{(?:BASE|ARCHIVE_BASE|ENC):[0-9]+:[0-9]+\}/);
+    for (const src of [UPLOADS, DB]) {
+      expect(src).toContain("grep -oE '20[0-9]{6}'");
+      expect(src).toContain('YM_STAMP=');
+    }
+  });
+
+  it('both: the validated run-date fallback guard is retained (defense in depth)', () => {
+    for (const src of [UPLOADS, DB]) {
+      expect(src).toMatch(
+        /case "\$YYYY\$MM" in \[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\[0-9\]\) ;; \*\) YYYY="\$\(date -u \+%Y\)"; MM="\$\(date -u \+%m\)" ;; esac/,
+      );
+    }
+  });
+
+  it('db: stamp extraction sits inside the dump-date section (after the P2-452 comment, before push_part_fresh)', () => {
+    const anchor = DB.indexOf('month-boundary retry must land on the same path the original push used');
+    const extraction = DB.indexOf('YM_STAMP=');
+    const pusher = DB.indexOf('push_part_fresh() {');
+    expect(anchor).toBeGreaterThan(-1);
+    expect(extraction).toBeGreaterThan(anchor);
+    expect(pusher).toBeGreaterThan(extraction);
+  });
+
+  it('uploads: stamp extraction sits at the month-dir assignment (after the live skip-push exit, before ARCHIVE_PATH)', () => {
+    const skipExit = UPLOADS.indexOf('if [ "$SKIP_PUSH" = "1" ]; then');
+    const extraction = UPLOADS.indexOf('YM_STAMP=');
+    const archivePath = UPLOADS.indexOf('ARCHIVE_PATH="${REMOTE_DIR}/${YYYY}/${MM}/');
+    expect(skipExit).toBeGreaterThan(-1);
+    expect(extraction).toBeGreaterThan(skipExit);
+    expect(archivePath).toBeGreaterThan(extraction);
+  });
+
+  it('uploads: EXACTLY ONE skip-push exit block (dead duplicate block removed — run #281 Reviewer A)', () => {
+    expect(UPLOADS.split('if [ "$SKIP_PUSH" = "1" ]; then').length - 1).toBe(1);
+  });
+
+  it('uploads: the live skip-push exit carries the part count (operator sees the sharded shape)', () => {
+    expect(UPLOADS).toContain('$N_PARTS part(s), remote push skipped');
+  });
+});
+
+describe('P2-498 uploads push ladder + stale-set prune (run #283)', () => {
+  // The db script's push ladder (remote_sha_of → byte-identical SKIP →
+  // RECOVERY OVERWRITE with the current remote sha → sha-less fresh PUT) was
+  // never ported when uploads went sharded in PR #373: push_blob() did a blind
+  // Contents PUT with no `sha`, so ANY retry of an already-pushed blob
+  // (network blip mid-run, timer retry, operator re-run) 422'd with
+  // "sha wasn't supplied" and the nightly failed hard. Reviewer A run #282
+  // CRITICAL, parent-verified, ported run #283 — same pins as the db block.
+
+  it('uploads: push_blob carries the recovery-overwrite sha (idempotent PUT body)', () => {
+    expect(UPLOADS).toContain('EXISTING_SHA="${3:-}"');
+    expect(UPLOADS).toContain("'{message: $msg, sha: $sha, content: $content}'");
+  });
+
+  it('uploads: push_verified walks the ladder — sha-probe → SKIP (return 0) → RECOVERY OVERWRITE → fresh PUT', () => {
+    const fnStart = UPLOADS.indexOf('push_verified()');
+    expect(fnStart).toBeGreaterThan(-1);
+    // PR-Agent r1 on PR #407: a renamed/removed 'IDX=0' anchor would make
+    // indexOf return -1 and slice(fnStart, -1) silently span the whole file,
+    // degenerating this boundary assertion into an unbounded whole-file match
+    // — fail loud on the anchor instead.
+    const bodyEnd = UPLOADS.indexOf('IDX=0', fnStart);
+    expect(bodyEnd).toBeGreaterThan(fnStart);
+    const body = UPLOADS.slice(fnStart, bodyEnd);
+    expect(body).toContain('remote_sha_of');
+    expect(body).toContain('RECOVERY OVERWRITE');
+    // the skip path must NEVER fall through to a PUT — return 0 on byte-identical
+    expect(body).toMatch(
+      /if \[ -n "\$EXISTING_SHA" \] && verify_remote_raw "\$EXISTING_SHA" "\$LOCAL_ENC"; then\n    log "SKIP[^\n]*"\n    return 0\n  fi/,
+    );
+  });
+
+  it('uploads: remote_sha_of is fail-safe — transient API failure never reads as absent (r6 port)', () => {
+    expect(UPLOADS).toContain('remote sha lookup FAILED twice');
+    expect(UPLOADS).toContain("printf ''   # file genuinely absent");
+    // no bare `|| true` on the probe capture
+    expect(UPLOADS).not.toMatch(/--jq \.sha 2>\/dev\/null \|\| true/);
+  });
+
+  it('uploads: the skip probe fetches through the git/blobs endpoint (charset-safe, D-20261207-03)', () => {
+    expect(UPLOADS).toContain('git/blobs/$1');
+  });
+
+  it('uploads: stale-set prune sits BEFORE the push loop with a fail-safe listing (r2+r4 port)', () => {
+    const guard = UPLOADS.indexOf('stale-set prune, ported from the db script');
+    const loop = UPLOADS.indexOf('for PART in "${PARTS[@]}"');
+    expect(guard).toBeGreaterThan(-1);
+    expect(loop).toBeGreaterThan(guard);
+    // lists the month dir, matches only THIS archive's part names, keeps the current -of-N set
+    expect(UPLOADS).toContain('.name + " " + .sha');
+    expect(UPLOADS).toContain('"${ARCHIVE_BASE}.tar.gz.age.part-"*');
+    expect(UPLOADS).toContain('*"-of-${N_PARTS}") ;;');
+    // a failed prune must fail LOUD (mixed set = corrupt restore glob)
+    expect(UPLOADS).toContain('stale-part prune FAILED');
+    // 404 (month dir not created yet) = legitimately nothing to prune;
+    // anything else retries once, then fails loud
+    expect(UPLOADS).toContain('HTTP 404');
+    expect(UPLOADS).toContain('remote listing FAILED twice');
+  });
+
+  it('uploads: EVERY ciphertext PUT lives inside push_blob (parts + manifest all ride the ladder)', () => {
+    const fnStart = UPLOADS.indexOf('push_blob() {');
+    const fnEnd = UPLOADS.indexOf('remote_sha_of()');
+    expect(fnStart).toBeGreaterThan(-1);
+    expect(fnEnd).toBeGreaterThan(fnStart);
+    for (const m of UPLOADS.matchAll(/gh api --method PUT/g)) {
+      expect(m.index).toBeGreaterThan(fnStart);
+      expect(m.index).toBeLessThan(fnEnd);
+    }
+    // and the manifest push goes through push_verified like the parts
+    const partsPush = UPLOADS.indexOf('for PART in "${PARTS[@]}"');
+    const manifestPush = UPLOADS.indexOf('push_verified "$WORK/$ARCHIVE_BASE.manifest.json.age"');
+    expect(manifestPush).toBeGreaterThan(partsPush);
+  });
+
+  it('uploads: the dead contents-endpoint verify helper is GONE (charset-transcode class, Reviewer A #283)', () => {
+    expect(UPLOADS).not.toContain('verify_remote_blob');
+    expect(UPLOADS).not.toContain('remote.plain');
+  });
+});

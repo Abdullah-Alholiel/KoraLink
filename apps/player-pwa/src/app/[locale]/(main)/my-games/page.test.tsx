@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import enMessages from '@/messages/en.json';
@@ -30,6 +30,8 @@ vi.mock('next/navigation', () => ({
     usePathname: () => navState.pathname,
     useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
 }));
+
+const statsRefetch = vi.fn();
 
 const useUserState = {
     matches: [] as NearbyMatchApi[],
@@ -53,7 +55,7 @@ vi.mock('@/hooks/useUser', () => ({
         data: useUserState.stats,
         isLoading: useUserState.statsLoading,
         error: useUserState.statsError,
-        refetch: vi.fn(),
+        refetch: statsRefetch,
     }),
 }));
 
@@ -250,12 +252,18 @@ describe('My Games page — stats strip', () => {
         expect(strip.textContent).not.toContain('Played');
     });
 
-    it('renders nothing in the strip when the stats read fails (never blocks the list)', () => {
+    it('renders ErrorState + retry in the strip when the stats read fails (P2-510; never blocks the list)', () => {
         useUserState.statsError = new Error('stats down');
         useUserState.matches = [fixture({ id: 'm-1' })];
         const { getByTestId, getByText } = renderPage();
         const strip = getByTestId('my-games-stats');
-        expect(strip.textContent).toBe('');
+        expect(strip).toHaveTextContent(enMessages.errors.unknown);
+        expect(strip).not.toHaveTextContent('Played');
+        const retry = screen.getByRole('button', { name: enMessages.common.retry });
+        expect(strip.contains(retry)).toBe(true);
+        statsRefetch.mockClear();
+        fireEvent.click(retry);
+        expect(statsRefetch).toHaveBeenCalledTimes(1);
         // The games list still renders.
         expect(getByText('Friday Night 7v7')).toBeInTheDocument();
     });

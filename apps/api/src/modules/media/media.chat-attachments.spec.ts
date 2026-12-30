@@ -108,6 +108,26 @@ describe('StorageService chat paths (run #275)', () => {
     ).rejects.toBeInstanceOf(StorageNotConfiguredError);
   });
 
+  // P2-485 (run #277): the input guards are TYPED rejections — bare Errors
+  // here escaped the instanceof mapping as 500s on client-input conditions.
+  it('putChatImage rejects an invalid matchId with typed bad-request-input (P2-485)', async () => {
+    await expect(
+      storage.putChatImage('not-a-uuid', Buffer.from('x'), 'image/jpeg'),
+    ).rejects.toMatchObject({
+      constructor: StorageUploadRejectedError,
+      reason: 'bad-request-input',
+    });
+  });
+
+  it('putChatImage rejects an empty body with typed bad-request-input (P2-485)', async () => {
+    await expect(
+      storage.putChatImage(MATCH, Buffer.alloc(0), 'image/jpeg'),
+    ).rejects.toMatchObject({
+      constructor: StorageUploadRejectedError,
+      reason: 'bad-request-input',
+    });
+  });
+
   it('putChatImage enforces the 3 MB cap and magic-byte sniffing', async () => {
     const tooBig = Buffer.alloc(MAX_CHAT_BYTES + 1, 0xff);
     await expect(storage.putChatImage(MATCH, tooBig, 'image/jpeg')).rejects.toThrow(
@@ -179,10 +199,23 @@ describe('MediaService chat photos (run #275)', () => {
   it('upload: unconfigured storage → typed 503 (sentinel, not prose)', async () => {
     const svc = new MediaService(makeDb(true) as never, storage);
     (storage.putChatImage as jest.Mock).mockRejectedValue(
-      new StorageNotConfiguredError('venues'),
+      // P2-485 (run #277): putChatImage reports its OWN surface ('chat').
+      new StorageNotConfiguredError('chat'),
     );
     await expect(svc.uploadChatImage(USER, MATCH, FILE)).rejects.toBeInstanceOf(
       ServiceUnavailableException,
+    );
+  });
+
+  // P2-485 (run #277): malformed matchId / empty body reach putChatImage as
+  // typed bad-request-input rejections → 400 (was a bare Error → 500).
+  it('upload: bad-request-input rejection → 400 (P2-485, was 500)', async () => {
+    const svc = new MediaService(makeDb(true) as never, storage);
+    (storage.putChatImage as jest.Mock).mockRejectedValue(
+      new StorageUploadRejectedError('bad-request-input', 'invalid match id'),
+    );
+    await expect(svc.uploadChatImage(USER, MATCH, FILE)).rejects.toBeInstanceOf(
+      BadRequestException,
     );
   });
 

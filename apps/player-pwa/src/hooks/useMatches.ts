@@ -62,6 +62,8 @@ export interface UseMatchesResult {
   hasMore: boolean;
   fetchNextPage: () => void;
   isFetchingNextPage: boolean;
+  /** True when the most recent fetchNextPage() attempt failed (P2-525 r3). */
+  isFetchNextPageError: boolean;
   isLoading: boolean;
   error: FetchError | null;
   refetch: () => void;
@@ -169,6 +171,10 @@ export function useMatches(filters?: {
     fetchNextPage: () => {
       void query.fetchNextPage();
     },
+    // P2-525 r3: true when the LAST next-page fetch failed — the page's
+    // announce effect uses it to announce a failure instead of a false
+    // "More matches loaded" success callout.
+    isFetchNextPageError: query.isFetchNextPageError,
     isFetchingNextPage: query.isFetchingNextPage,
     isLoading: query.isLoading,
     error: (query.error as FetchError | null) ?? null,

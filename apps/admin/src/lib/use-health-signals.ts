@@ -20,6 +20,8 @@
 
 import { useEffect, useState } from 'react';
 
+import { fetchHealthSignals } from './api';
+
 export interface TurnstileStatus {
   enabled: boolean;
   siteKey: string | null;
@@ -85,19 +87,11 @@ export function useHealthSignals(): HealthSignals {
       const timeout = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
       activeTimeout = timeout;
       try {
-        const base =
-          process.env.NEXT_PUBLIC_API_URL ??
-          `http://${window.location.hostname}:3001/api/v1`;
-        // Raw fetch on purpose: no auth header, no 401 self-heal (api.ts
-        // would bounce to /login), no Sentry breadcrumbs.
-        const res = await fetch(`${base}/health`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          turnstile?: TurnstileStatus;
-          sms?: { enabled?: boolean };
-        };
+        // P2-436: routed through api.ts's fetchHealthSignals — see its
+        // docblock for why it bypasses apiFetch (no auth header, no 401
+        // self-heal, no 30s wrapper, no Sentry breadcrumbs). null = non-2xx.
+        const data = await fetchHealthSignals(controller.signal);
+        if (data === null) return;
         if (!cancelled && activeController === controller) {
           // Apply only if this probe is STILL the active one — a superseded
           // probe's late answer (its 3.5s window elapsed, or a newer probe

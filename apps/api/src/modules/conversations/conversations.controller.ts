@@ -1,6 +1,8 @@
 import {
   Controller,
+  Delete,
   Get,
+  Patch,
   Post,
   Param,
   Body,
@@ -85,6 +87,43 @@ export class ConversationsController {
     @Param('id', ParseUuidShapePipe) id: string,
     @Body() dto: SendMessageDto,
   ) {
-    return this.conversationsService.sendMessage(user.sub, id, dto.content, dto.clientMessageId);
+    return this.conversationsService.sendMessage(
+      user.sub,
+      id,
+      dto.content ?? '',
+      dto.clientMessageId,
+      dto.attachmentPath,
+    );
+  }
+
+  // P2-514 (run #295): sender-only soft delete. Uniform 404 (unknown id or
+  // already-deleted), 403 for a participant who isn't the sender. The room
+  // learns via the gateway-independent `dm-deleted` emit in the service path.
+  @Delete(':id/messages/:messageId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete own message (tombstone; frees photo slots)' })
+  @ApiOkResponse({ description: 'The tombstoned message row.' })
+  deleteMessage(
+    @CurrentUser() user: { sub: string },
+    @Param('id', ParseUuidShapePipe) id: string,
+    @Param('messageId', ParseUuidShapePipe) messageId: string,
+  ) {
+    return this.conversationsService.deleteMessage(user.sub, id, messageId);
+  }
+
+  // P2-520 (run #299): REST read-cursor fallback (WS `mark-read` is primary)
+  // for reads that happen while the socket is down. Membership is asserted
+  // first; an unknown-but-UUID-shaped id 403s (uniform with the WS check).
+  @Patch(':id/read')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Mark conversation read (REST fallback; WS is primary)' })
+  @ApiOkResponse({ description: '{ ok: true } — read cursor advanced to now.' })
+  async markRead(
+    @CurrentUser() user: { sub: string },
+    @Param('id', ParseUuidShapePipe) id: string,
+  ): Promise<{ ok: true }> {
+    await this.conversationsService.assertParticipant(user.sub, id);
+    await this.conversationsService.markRead(user.sub, id);
+    return { ok: true };
   }
 }

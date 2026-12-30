@@ -8,6 +8,7 @@ import FormField from '@/components/FormField';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { api, apiErrorToMessage } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { useOnline } from '@/lib/use-online';
 
 interface OwnerCandidate {
   id: string;
@@ -31,6 +32,7 @@ export default function VenueTransferDrawer({ venue, onClose, onSaved }: VenueTr
   const t = useTranslations('venueTransfer');
   const tc = useTranslations('common');
   const tr = useTranslations();
+  const online = useOnline();
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<OwnerCandidate[]>([]);
@@ -97,7 +99,9 @@ export default function VenueTransferDrawer({ venue, onClose, onSaved }: VenueTr
           </button>
           <button
             onClick={() => setConfirming(true)}
-            disabled={!selected || saving}
+            disabled={!selected || saving || !online}
+            title={!online ? tc('offlineActionTitle') : undefined}
+            aria-disabled={!online}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           >
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}

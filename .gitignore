@@ -9,6 +9,9 @@ coverage
 # next.js
 .next/
 out/
+# t_c5024f74: prebuild snapshot of the served standalone tree (snapshot-
+# standalone.mjs); regenerated every build, never committed
+.standalone-prev/
 
 # next-pwa build artifacts (regenerated on every build — committing them
 # causes stale service-worker precache hashes that break the installed PWA)

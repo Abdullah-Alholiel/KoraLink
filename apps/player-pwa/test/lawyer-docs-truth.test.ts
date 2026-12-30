@@ -78,26 +78,36 @@ describe('lawyer docs D-20261208-03 truth (run #261)', () => {
     expect(PACKAGE_README).toContain('dies with the account');
   });
 
-  it('object-storage location is flagged UNVERIFIED, never stated as settled fact', () => {
-    expect(PROCESSORS).toContain('UNVERIFIED');
-    expect(PACKAGE_README).toContain('UNVERIFIED');
-    expect(QUESTIONS).toContain('UNVERIFIED');
-    // The authored docs must not carry an unflagged co-location claim.
-    expect(PROCESSORS).not.toContain('Object storage (avatars, venue photos, dispute evidence) | **Riyadh, KSA** — same VPS |');
-    expect(QUESTIONS).toContain('staging-only today');
-    // PR-Agent #362 r1: the exact-string ban above could be evaded by a
-    // REWORDED unqualified co-location row. Assert positively, row-scoped:
-    // whichever table row mentions object storage MUST carry the flag.
+  // 2026-12-18 (D-20261207-03, owner-delegated session): production storage is
+  // now VERIFIED live on the Riyadh VPS (release/v4, 2026-12-16; checked
+  // 2026-12-18 via docker inspect + instance metadata). The pins flip from
+  // "must say UNVERIFIED" to "must carry the dated VERIFIED stamp, and the
+  // stale staging-only / no-keys claim must never come back".
+  it('object-storage location carries the dated VERIFIED stamp, row-scoped', () => {
     const storageRow = PROCESSORS
       .split('\n')
       .find((l) => l.includes('| Object storage ('));
     expect(storageRow, 'processors table must keep an Object storage row').toBeDefined();
-    expect(storageRow).toContain('UNVERIFIED');
+    expect(storageRow).toContain('VERIFIED 2026-12-18');
+    expect(storageRow).toContain('avatar uploads are switched off');
     const qRow = QUESTIONS
       .split('\n')
       .find((l) => l.includes('| Object storage location |'));
     expect(qRow, 'questions appendix must keep the storage row').toBeDefined();
-    expect(qRow).toContain('UNVERIFIED');
+    expect(qRow).toContain('VERIFIED 2026-12-18');
+    expect(PACKAGE_README).toContain('VERIFIED on production 2026-12-18');
+    // The stale claim (true only before the v4 release) must not resurface.
+    for (const [label, doc] of [['processors', PROCESSORS], ['questions', QUESTIONS], ['README', PACKAGE_README]] as const) {
+      const flat = doc.replace(/\s+/g, ' ');
+      expect(flat, `${label} restates the stale no-S3-keys claim`).not.toContain('production carries no S3 keys');
+      expect(flat, `${label} restates the stale staging-only claim`).not.toContain('staging-only today');
+    }
+  });
+
+  it('contact address is flagged PENDING (koralink.sa not registered), never assumed live', () => {
+    expect(PACKAGE_README).toContain('`koralink.sa` is not');
+    expect(QUESTIONS).toContain('domain `koralink.sa` is not registered');
+    expect(PROCESSORS).toContain('is not registered');
   });
 });
 
@@ -111,23 +121,38 @@ describe('lawyer docs D-20261208-03 truth (run #261)', () => {
 describe('lawyer docs D-20261210-02 send-truth (run #265)', () => {
   const COVER = read('docs/legal/lawyer-package/cover-email.en.md');
 
-  it('cover email qualifies the object-storage claim (never states it as settled prod fact)', () => {
-    // The qualified caveat is present...
-    expect(COVER).toContain('production media storage is not yet');
-    expect(COVER).toContain('UNVERIFIED');
-    // ...and NO unqualified storage-in-Riyadh claim survives in any wrapping:
-    // normalize whitespace, then ban the claim pattern itself (PR-Agent r1:
-    // a wrap-bound exact ban misses reworded/rewrapped variants).
+  // 2026-12-18 refresh: prod storage verified (D-20261207-03), free invite beta
+  // (D-20261204-04), 10 questions, contact domain unregistered.
+  it('cover email states verified prod media storage and never the stale "not switched on" caveat', () => {
     const flat = COVER.replace(/\s+/g, ' ');
-    expect(flat).not.toContain('object storage run on our own infrastructure in Riyadh');
-    // The remaining storage mention must carry the flag on the same line.
-    const storageLine = COVER.split('\n').find((l) => l.includes('processors table, flagged UNVERIFIED'));
-    expect(storageLine, 'cover email must keep the flagged-storage line').toBeDefined();
+    expect(flat).toContain('database and uploaded media (venue photos, chat photos, dispute evidence) run on our own infrastructure in Riyadh');
+    expect(flat).not.toContain('production media storage is not yet');
+    expect(flat).toContain('An encrypted offsite copy of the uploaded media');
+    // never claim the PROD media copy is already nightly (timer not installed 2026-12-18)
+    expect(flat).not.toContain('nightly encrypted offsite backup of the database and of the uploaded media');
   });
 
-  it('cover email frames card top-up as the sandbox-only beta (D-20261114-03), not live charges', () => {
-    expect(COVER).toContain('sandbox-only beta');
-    expect(COVER).toContain('test money');
+  it('cover email frames the launch as a free invite beta with no money through the app', () => {
+    const flat = COVER.replace(/\s+/g, ' ');
+    expect(flat).toContain('free, invite-only beta');
+    expect(flat).toContain('no real money moves through the app');
+    expect(flat).toContain('venues are paid directly outside the app');
+  });
+
+  it('cover email flags the contact address as not live and lists the four fill-in fields up top', () => {
+    const flat = COVER.replace(/\s+/g, ' ');
+    expect(flat).toContain('that domain is not registered yet');
+    const head = COVER.split('---')[0];
+    for (const f of ['[Lawyer name]', '[Your name]', '[Email]', '[Phone]']) {
+      expect(head, `fill-in field ${f} listed before the email body`).toContain(f);
+    }
+  });
+
+  it('question count in the send copy matches questions.md', () => {
+    const n = (QUESTIONS.match(/^## Q\d+/gm) ?? []).length;
+    expect(n).toBe(10);
+    expect(COVER).toContain(`${n} questions`);
+    expect(COVER).not.toContain('9 questions');
   });
 
   it('attachment list matches the folder contents (brief ships alongside the package)', () => {
@@ -144,15 +169,15 @@ describe('lawyer docs D-20261210-02 send-truth (run #265)', () => {
     expect(COVER).toContain('lawyer-brief.md');
   });
 
-  it('brief states the 9-question count (never the stale 8)', () => {
-    expect(BRIEF).toContain('the 9 questions');
+  it('brief carries the current 10-question count in its latest refresh note', () => {
+    expect(BRIEF).toContain('**10 questions**');
     expect(BRIEF).not.toContain('the 8 questions');
   });
 
-  it('brief marks media storage staging-only (UNVERIFIED for production)', () => {
+  it('brief marks media storage VERIFIED on production (2026-12-18)', () => {
     const row = BRIEF.split('\n').find((l) => l.includes('| SeaweedFS |'));
     expect(row, 'brief must keep the SeaweedFS row').toBeDefined();
-    expect(row).toContain('STAGING-ONLY');
-    expect(BRIEF).toContain('staging-only today');
+    expect(row).toContain('VERIFIED on production 2026-12-18');
+    expect(row).not.toContain('STAGING-ONLY');
   });
 });

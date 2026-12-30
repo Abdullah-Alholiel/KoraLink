@@ -7,6 +7,7 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { wallet_topup_intents } from '../../database/schema';
 import { withTimestamp } from '../../common/utils/timestamp';
+import { HeartbeatService } from '../../common/observability/heartbeat.service';
 import {
   listMoyasarPayments,
   resolveMoyasarSecretKey,
@@ -96,6 +97,9 @@ export class WalletReconcileService {
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly configService: ConfigService,
     private readonly topupService: WalletTopupService,
+    // t_21195f09: one heartbeat GET after each SUCCESSFUL sweep tick when
+    // HEARTBEAT_URL_WALLET_RECONCILE is set (unset = no-op).
+    private readonly heartbeat: HeartbeatService,
   ) {}
 
   private get enabled(): boolean {
@@ -116,6 +120,9 @@ export class WalletReconcileService {
           `topup reconcile: scanned=${outcome.scanned} credited=${outcome.credited} skipped=${outcome.skipped} failed=${outcome.failed} agedOut=${outcome.agedOut} expired=${outcome.expired}`,
         );
       }
+      // t_21195f09: after a SUCCESSFUL tick only — a failing tick must not
+      // silence the outside monitor (the missed check-in IS the alert).
+      await this.heartbeat.fire('WALLET_RECONCILE');
     } catch (err) {
       this.logger.error(
         `topup reconcile tick failed: ${(err as Error).message}`,

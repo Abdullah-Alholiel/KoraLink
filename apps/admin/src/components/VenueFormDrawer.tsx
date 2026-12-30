@@ -7,6 +7,7 @@ import Drawer from '@/components/Drawer';
 import FormField from '@/components/FormField';
 import { api, ApiError, apiErrorToMessage } from '@/lib/api';
 import type { PartnerVenueRow } from '@/lib/types';
+import { useOnline } from '@/lib/use-online';
 
 /** Mirrors the API cap (media.service.ts MAX_VENUE_IMAGES). */
 const MAX_IMAGES = 6;
@@ -66,6 +67,7 @@ export default function VenueFormDrawer({ open, venue, onClose, onSaved, endpoin
   const tp = useTranslations('partner.venues');
   const tc = useTranslations('common');
   const tr = useTranslations();
+  const online = useOnline();
 
   const [values, setValues] = useState<VenueFormValues>(EMPTY);
   const [errors, setErrors] = useState<{ name?: string; city?: string; address?: string; hours?: string; coords?: string }>({});
@@ -331,7 +333,9 @@ export default function VenueFormDrawer({ open, venue, onClose, onSaved, endpoin
           </button>
           <button
             onClick={submit}
-            disabled={saving}
+            disabled={saving || !online}
+            title={!online ? tc('offlineActionTitle') : undefined}
+            aria-disabled={!online}
             className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}

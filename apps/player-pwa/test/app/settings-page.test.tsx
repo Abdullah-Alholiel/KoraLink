@@ -31,6 +31,20 @@ vi.mock('@/components/profile/EmailSection', () => ({
     default: () => <div data-testid="email-section-stub" />,
 }));
 
+// P2-507: the notifications row is now an inline push toggle (own specs in
+// test/components/PushSettingsRow.test.tsx) — stub the hook (no SW in jsdom).
+vi.mock('@/hooks/usePushNotifications', () => ({
+    usePushNotifications: () => ({
+        permission: 'default',
+        isSubscribed: false,
+        isSubscribing: false,
+        isUnsubscribing: false,
+        isSupported: true,
+        subscribe: vi.fn(),
+        unsubscribe: vi.fn(),
+    }),
+}));
+
 vi.mock('@/hooks/useOnlineStatus', () => ({
     useOnlineStatus: () => true,
 }));
@@ -57,10 +71,21 @@ describe('settings hub (P2-133)', () => {
         expect(screen.getByText('Account')).toBeInTheDocument();
     });
 
-    it('links push settings + data actions to the profile anchors (LINK, never duplicate)', () => {
+    it('renders push as an inline toggle (P2-507), not a link to the profile', () => {
         renderPage('en');
-        const push = screen.getByText('Push notification settings').closest('a');
-        expect(push).toHaveAttribute('href', '/en/profile#notifications');
+        const label = screen.getByText('Push notification settings');
+        expect(label.closest('a')).toBeNull();
+        expect(screen.getByTestId('push-settings-toggle')).toHaveAttribute('aria-pressed', 'false');
+        // PR-Agent r2 (run #291): the granular-prefs path STAYS alongside the
+        // master toggle — only the master row stopped being a link.
+        expect(screen.getByText('Notification preferences').closest('a')).toHaveAttribute(
+            'href',
+            '/en/profile#notifications',
+        );
+    });
+
+    it('links data actions to the profile anchors (LINK, never duplicate)', () => {
+        renderPage('en');
         const exportRow = screen.getByText('Download my data').closest('a');
         expect(exportRow).toHaveAttribute('href', '/en/profile#account');
         const deleteRow = screen.getByText('Delete my account').closest('a');

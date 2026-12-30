@@ -1,5 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { HealthController } from './health.controller';
+import { ReadinessService } from './readiness.service';
 import { TurnstileService } from '../../common/captcha/turnstile.service';
 import { UnifonicService } from '../auth/unifonic.service';
 import { ConfigService } from '@nestjs/config';
@@ -45,6 +46,15 @@ describe('HealthController', () => {
         {
           provide: ConfigService,
           useValue: { get: (key: string) => (key === 'NODE_ENV' ? opts.nodeEnv : undefined) },
+        },
+        // t_21195f09: /health/ready delegates to ReadinessService — these
+        // liveness tests never call it; the ready contract has its own spec
+        // (health.ready.spec.ts). A throwing double doubles as a canary:
+        // if a refactor ever routes check() through readiness, every test
+        // here fails loudly instead of silently probing the DB.
+        {
+          provide: ReadinessService,
+          useValue: { checkDatabase: () => { throw new Error('readiness must not be called by /health liveness'); } },
         },
       ],
     }).compile();

@@ -24,6 +24,25 @@ type PostHog = {
 let posthogInstance: PostHog | null = null;
 let posthogInitialized = false;
 
+/**
+ * t_21195f09 (owner P1, PDPL): the fallback host is the EU ingest — mirrors
+ * the player-pwa safePostHogHost (markdown-paste guard, 2026-09-09 incident).
+ */
+const POSTHOG_FALLBACK_HOST = 'https://eu.i.posthog.com';
+
+function safePostHogHost(): string {
+  const raw = process.env.NEXT_PUBLIC_POSTHOG_HOST;
+  try {
+    const url = new URL(raw ?? '');
+    if (url.protocol === 'https:' && (url.pathname === '/' || url.pathname === '')) {
+      return url.origin;
+    }
+    return POSTHOG_FALLBACK_HOST;
+  } catch {
+    return POSTHOG_FALLBACK_HOST;
+  }
+}
+
 async function initPostHog() {
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   if (!key || typeof window === 'undefined') return;
@@ -31,7 +50,7 @@ async function initPostHog() {
     const { default: posthog } = await import('posthog-js');
     posthogInstance = posthog as PostHog;
     posthog.init(key, {
-      api_host: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+      api_host: safePostHogHost(),
       autocapture: false,
       disable_session_recording: true,
     });

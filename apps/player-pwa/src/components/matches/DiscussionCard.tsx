@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useTranslations, useLocale } from 'next-intl';
 import { MessageSquare, Users } from 'lucide-react';
 import type { Discussion } from '@/types';
+import { avatarUrl } from '@/lib/media-url';
 import { useNow } from '@/hooks/useNow';
 import type { AppLocale } from '@/lib/format';
 
@@ -72,6 +73,9 @@ export default function DiscussionCard({ discussion, href }: DiscussionCardProps
   const locale = useLocale() as AppLocale;
   const now = useNow();
   const { title, lastMessage, lastMessageAt, lastMessageSenderName, unreadCount, matchStatus, participantCount, isOnline } = discussion;
+  // t_a473d50a: avatar paths are managed API paths — build the full
+  // cross-origin URL (null on foreign → letter-initials fallback).
+  const avatarSrc = avatarUrl(discussion.avatarUrl);
   const timeStr = formatTime(lastMessageAt, locale, now, t);
   const preview = truncateMessage(lastMessage);
   const statusConf = matchStatus ? STATUS_STYLES[matchStatus] ?? STATUS_STYLES.open : null;
@@ -84,10 +88,10 @@ export default function DiscussionCard({ discussion, href }: DiscussionCardProps
       {/* Avatar */}
       <div className="relative flex-shrink-0">
         <div className="w-12 h-12 rounded-full bg-gradient-to-br from-brand-green/20 to-brand-green/5 flex items-center justify-center">
-          {discussion.avatarUrl ? (
+          {avatarSrc ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={discussion.avatarUrl}
+              src={avatarSrc}
               alt={title}
               className="w-12 h-12 rounded-full object-cover"
             />
