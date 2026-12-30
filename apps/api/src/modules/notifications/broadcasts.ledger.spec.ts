@@ -253,39 +253,13 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
     // zero failures — the replayed row is excluded from `written`.
     expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('written=1 skipped=1'));
     expect(errorSpy).not.toHaveBeenCalled();
-  });
-
-  it('P2-513: the ledger insert chain ends in .returning({userId}) (counter-source tripwire)', async () => {
-    const wp = webpushMock();
-    wp.sendNotification.mockResolvedValue(undefined);
-    const { db, insertCalls } = makeDb({
-      allUserIds: ['u1'],
-      subs: [SUB('u1')],
-      ledgerInsertConflicts: ['u1'],
-    });
-    const svc = makeBroadcastSvc(db);
-    await svc.sendAdminBroadcast('admin-1', { title: 'T', body: 'B' } as never);
-    const ledger = insertCalls.find((c) => c.values.length === 1);
-    expect(ledger).toBeDefined();
-    // The stub's returning() omits conflicted user_ids; writeDeliveryLedger's
-    // truthful counter consumes THAT array. If a regression reverts to
-    // `written += chunk.length`, this spec still passes shape-wise — the
-    // source tripwire below pins the implementation instead.
-    expect(ledger!.values[0]).toMatchObject({ user_id: 'u1', status: 'delivered' });
-    // SOURCE tripwire: the counter must be fed from the returning() rows,
-    // never from the chunk size. Grep the real source (spec-level guard so
-    // the semantics cannot silently regress).
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const fs = require('fs');
-    const path = require('path');
-    const src = fs.readFileSync(
-      path.join(__dirname, 'notifications.service.ts'),
-      'utf8',
-    );
-    expect(src).toContain('written += inserted.length');
-    expect(src).toContain('skipped += chunk.length - inserted.length');
-    expect(src).toContain('.returning({ userId: broadcast_deliveries.user_id })');
-    expect(src).not.toContain('written += Math.min(2000');
+    // Structural consequence (PR-Agent r2 disposition): if a regression ever
+    // drops the `.returning({userId})` terminal, `inserted` is undefined →
+    // `inserted.length` throws → the chunk lands in the catch → the error
+    // line fires → the errorSpy assertion above fails. A chunk-size-counting
+    // regression yields written=2 skipped=0, which fails the line assertion.
+    // Both regression classes are therefore caught BEHAVIORALLY here — no
+    // fs.readFileSync source greps (r2 MINOR: they false-fail on reformat).
   });
 
   it('a ledger write failure never fails the send (logged, swallowed)', async () => {
