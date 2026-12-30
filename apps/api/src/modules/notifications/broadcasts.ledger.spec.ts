@@ -232,12 +232,27 @@ describe('BroadcastsService — P2-433 per-delivery ledger (real NotificationsSe
       ledgerInsertConflicts: ['u2'],
     });
     const svc = makeBroadcastSvc(db);
+    // PR-Agent r1 (PR #433) MINOR — REAL: the counters are only observable
+    // through the journal line, so assert the VALUES there, not just the
+    // source shape (the source tripwire in the next test stays as
+    // belt-and-braces but is refactor-brittle on its own).
+    const notifications = (
+      svc as unknown as {
+        notifications: { logger: { log: jest.Mock; error: jest.Mock } };
+      }
+    ).notifications;
+    const logSpy = jest.spyOn(notifications.logger, 'log');
+    const errorSpy = jest.spyOn(notifications.logger, 'error');
     const res = await svc.sendAdminBroadcast('admin-1', { title: 'T', body: 'B' } as never);
     // The send itself still succeeds for both users (the ledger is best-effort).
     expect(res.usersReached).toBe(2);
     const ledger = insertCalls.find((c) => c.values.length === 2);
     expect(ledger).toBeDefined();
     expect(ledger!.conflict).toBe(true);
+    // The behavioral pin: written=1 (u1 inserted), skipped=1 (u2 conflicted),
+    // zero failures — the replayed row is excluded from `written`.
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('written=1 skipped=1'));
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('P2-513: the ledger insert chain ends in .returning({userId}) (counter-source tripwire)', async () => {
