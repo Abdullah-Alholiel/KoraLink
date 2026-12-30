@@ -70,17 +70,19 @@ git push origin staging
 git rev-list --count origin/staging..origin/main   # must print 0
 ```
 
-Done after every release so far (#178, #276, #317, #332 → `32900c84`, #341 → `13753071`).
+Done after every release so far (#178, #276, #317, #332 → `32900c84`, #341 →
+`13753071`, #388 release/v5 → `ee5f1c2e`, 2026-12-30).
 
 ## Production deploy (EXPLICIT, post-merge — nothing is automatic)
 
 Deploy the three Coolify apps (`koralink-api`, `koralink-pwa`, `koralink-admin`) from
 the new tag — Claude's session or the owner in the Coolify panel. Takes ~3–5 min per
-app. **No `GIT_SHA` Build Variable needed anymore (t_c5024f74 PR, 2026-12-17): once
-the Dockerfiles from that PR are deployed, the PWA/admin images fall back to
-`SOURCE_COMMIT` — set each app's "Source commit availability" to "Available during
-build" ONCE in Coolify (Advanced → Build) and delete the hand-set `GIT_SHA` build
-variables. Until that PR's images are actually deployed, keep setting `GIT_SHA`.**
+app. **`GIT_SHA`: DONE 2026-12-30, nothing to set (t_c5024f74 PR + release/v5
+verification).** The PWA/admin images fall back to `SOURCE_COMMIT`; each app's
+"Source commit availability" was flipped to "Available during build" and the hand-set
+`GIT_SHA` build variables were DELETED on 2026-12-30 (release/v5 day) — production
+`/build-id.txt` equals the main commit and release/v5 verified ALL GREEN with no
+per-release hand step left. There is nothing to set per release anymore.
 The `release-verify` workflow on main now waits for the full sequential deploy
 window before giving up: 300 s grace sleep + SHA/build-id polls spaced 60 s apart
 (t_c5024f74), and it can be re-started from the Actions UI (Run workflow) if a

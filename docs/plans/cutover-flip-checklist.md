@@ -24,7 +24,7 @@ Per DECISIONS.md (2026-11-20 row): hosting truth-pins flip ONLY in the cutover c
 | # | File | Change |
 |---|---|---|
 | 2.1 | `.github/workflows/release-verify.yml` — env block `API_BASE` / `PWA_BASE` / `ADMIN_BASE` (introduced run #221, PR #286; formerly hardcoded probe args at :33-35) | Re-point to the Coolify/sslip (then real-domain) hosts. This is now a 3-line flip — no code dive. |
-| 2.2 | `apps/api` image build | Pass `--build-arg GIT_SHA="$(git rev-parse HEAD)"` so `/api/v1/health` `commit` is stamped (PR #286: `resolveBuildCommit()` = `RENDER_GIT_COMMIT \|\| SOURCE_COMMIT \|\| GIT_SHA`). Coolify sets GIT_SHA from the built commit by default — VERIFY the health body carries the SHA before trusting release-verify. |
+| 2.2 | `apps/api` image build | **RESOLVED 2026-12-30 (release/v5):** Coolify's `include_source_commit_in_build=true` + the `ARG SOURCE_COMMIT → ARG GIT_SHA=$SOURCE_COMMIT` fallback now stamp the identity on ALL THREE images — nothing is passed by hand and prod `/build-id.txt` equals the main commit. `/api/v1/health` `commit` still resolves `RENDER_GIT_COMMIT \|\| SOURCE_COMMIT \|\| GIT_SHA` (PR #286) — release-verify still VERIFYs the health body carries the SHA. |
 | 2.3 | `scripts/release-verify.sh` | No change needed (hosts are argv; EXPECTED_SHA guard stays). Run it against the new hosts as the C6 gate. |
 
 ## 3. API env posture (owner-pasted; factory verifies)
