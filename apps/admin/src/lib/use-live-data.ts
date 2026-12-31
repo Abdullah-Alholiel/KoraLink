@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { io, Socket } from 'socket.io-client';
-import { api, getToken } from '@/lib/api';
+import { api, getToken, apiErrorToMessage } from '@/lib/api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1';
 const WS_BASE = API_URL.replace(/\/api\/v1$/, '');
@@ -17,6 +18,21 @@ export type OpsEntity =
   | 'settlements'
   | 'settings'
   | 'reports';
+
+/**
+ * P2-533 (Reviewer A run #306): read-path failures surface through the SAME
+ * classified-error contract as every mutation surface (P2-522 census) — a
+ * 500/network/409 on any admin list fetch now renders the localized `errors.*`
+ * copy, never the raw engine message ("Failed to fetch").
+ *
+ * `useTranslations()` resolves against the root AdminI18nProvider, so an
+ * Arabic-locale admin gets the AR copy (PR-Agent r1 MINOR on PR #434 — the
+ * first cut used an EN-only catalog; this replaces it). `errors.generic` is
+ * the unclassified fallback (apiErrorToMessage's fallbackKey contract);
+ * classified buckets win first. Every catalog bucket is truthful on a READ:
+ * offline rejects pre-flight in apiFetch (nothing was sent), validation =
+ * the operator's filter values.
+ */
 
 /**
  * Live admin/partner data hook.
@@ -35,6 +51,7 @@ export function useLiveAdminData<T>(
   entities: OpsEntity[] = [],
   options?: { pollMs?: number },
 ) {
+  const t = useTranslations();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,11 +69,13 @@ export function useLiveAdminData<T>(
     try {
       setData(await api.get<T>(path));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load');
+      // P2-533: classified + locale-aware copy, never the raw e.message
+      // (Reviewer A #306; AR parity per PR-Agent r1 on PR #434).
+      setError(apiErrorToMessage(e, t, 'errors.generic'));
     } finally {
       setLoading(false);
     }
-  }, [path]);
+  }, [path, t]);
 
   useEffect(() => {
     reload();
