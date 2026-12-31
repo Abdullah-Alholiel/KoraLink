@@ -3,7 +3,6 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, waitFor, cleanup } from '@testing-library/react';
 import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { render } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { useLiveAdminData } from '@/lib/use-live-data';
 import { ApiError } from '@/lib/api';
