@@ -5,6 +5,7 @@ import { JwtCookieAuthGuard } from '../../common/guards/jwt-cookie-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { parseIntParam } from '../../common/utils/parse-int-param';
 import { BroadcastsService } from './broadcasts.service';
 import { AdminBroadcastDto, PartnerBroadcastDto } from './dto/broadcast.dto';
 
@@ -57,12 +58,16 @@ export class BroadcastsController {
   /**
    * Admin: per-delivery drill-down for one broadcast (P2-433, run #259).
    * Optional ?status=delivered|failed|skipped filter for the ops view.
+   * P2-532 (run #307): ?page + ?perPage pagination (junk params fall back
+   * per parseIntParam; perPage clamps to 100 — the walker's EXPORT_PAGE_SIZE).
    */
   @Get('admin/broadcasts/:activityId/deliveries')
   @UseGuards(AdminAuthGuard)
   listDeliveries(
     @Param('activityId') activityId: string,
     @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('perPage') perPage?: string,
   ) {
     if (status && status !== 'delivered' && status !== 'failed' && status !== 'skipped') {
       throw new BadRequestException('Unknown delivery status filter.');
@@ -71,7 +76,11 @@ export class BroadcastsController {
       status === 'delivered' || status === 'failed' || status === 'skipped'
         ? (status as 'delivered' | 'failed' | 'skipped')
         : undefined;
-    return this.broadcasts.listBroadcastDeliveries(activityId, f);
+    // P2-473 helper: junk (?page=abc) → defaults, never a SQL 500. perPage
+    // clamps to 100 (= EXPORT_PAGE_SIZE the admin CSV walker sends).
+    const p = parseIntParam(page, 1);
+    const pp = Math.min(100, parseIntParam(perPage, 50));
+    return this.broadcasts.listBroadcastDeliveries(activityId, f, p, pp);
   }
 
   /** Venue owner: history of THEIR broadcasts. */

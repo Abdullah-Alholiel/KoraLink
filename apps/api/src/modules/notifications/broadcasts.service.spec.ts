@@ -303,3 +303,148 @@ describe('BroadcastsService (P1-45 admin push composer)', () => {
     });
   });
 });
+
+// ─── P2-532 (run #307): drill pagination + truthful envelope ───────────────
+describe('BroadcastsService.listBroadcastDeliveries pagination (P2-532)', () => {
+  /** Flatten a drizzle `sql` object into its literal text (queryChunks are a
+   *  mix of {value:[...]}, nested fragments, and raw params). Used to route
+   *  the stub by SQL shape — String(query) yields "[object Object]" and
+   *  NEVER the SQL. */
+  function sqlText(query: unknown): string {
+    const chunks = (query as { queryChunks?: unknown[] }).queryChunks ?? [];
+    return chunks
+      .map((c) => {
+        if (c && typeof c === 'object') {
+          if ('value' in c) return String((c as { value: unknown[] }).value.join(''));
+          if ('queryChunks' in c) return sqlText(c); // nested sql`` fragment
+          return String(c); // raw param (string/number)
+        }
+        return String(c);
+      })
+      .join('');
+  }
+
+  /** db stub whose execute() routes by SQL shape: the bell pre-check
+   *  (SELECT id FROM activities …) answers [{id}], the window SELECT
+   *  (carries OFFSET/LIMIT) answers `windowRows`, the COUNT answers `total`.
+   *  Call order: bell → window → COUNT. */
+  function makeDrillDb(opts: { windowRows?: unknown[]; total?: number } = {}) {
+    const sqls: string[] = [];
+    const db = {
+      execute: async (query: unknown) => {
+        const s = sqlText(query);
+        sqls.push(s);
+        if (s.includes('COUNT(*)')) return [{ total: opts.total ?? 0 }];
+        if (s.includes('OFFSET')) return opts.windowRows ?? [];
+        return [{ id: 'act-broadcast' }]; // bell pre-check
+      },
+    };
+    return { db, sqls };
+  }
+
+  function makeDrillSvc(db: unknown) {
+    // The service under test only touches db.execute on this path (bell check
+    // + window + COUNT all flow through execute); notifications/activities/
+    // audit/cache deps are never reached on reads. Minimal stubs keep DI
+    // satisfied (ctor order: db, notifications, activities, audit, cache?).
+    return new BroadcastsService(
+      db as never,
+      { sendPushDetailed: async () => ({ usersReached: 0, deliveredDevices: 0, usersSkipped: 0, usersFailed: 0 }) } as never,
+      {} as never,
+      { logAdminAction: async () => undefined } as never,
+      { store: { client: { incr: async () => 1, expire: async () => undefined, del: async () => undefined } } } as never,
+    );
+  }
+
+  it('defaults: no params → page 1 / perPage 50 / hasMore truthful on a 120-row set', async () => {
+    const { db, sqls } = makeDrillDb({ total: 120, windowRows: [{ user_id: 'u1', status: 'delivered', detail: null, full_name: 'A' }] });
+    const svc = makeDrillSvc(db);
+    const res = await svc.listBroadcastDeliveries('act-broadcast');
+    expect(res).toEqual({
+      items: [{ userId: 'u1', fullName: 'A', status: 'delivered', detail: null }],
+      total: 120,
+      page: 1,
+      perPage: 50,
+      hasMore: true, // 1 * 50 < 120
+    });
+    // The window query carries OFFSET 0 LIMIT 50; the bell pre-check and the
+    // COUNT are separate statements.
+    expect(sqls.some((s) => s.includes('OFFSET') && s.includes('50'))).toBe(true);
+    expect(sqls.some((s) => s.includes('COUNT(*)'))).toBe(true);
+  });
+
+  it('page 2 of the same set: OFFSET 50, hasMore stays true', async () => {
+    const { db, sqls } = makeDrillDb({ total: 120, windowRows: [] });
+    const svc = makeDrillSvc(db);
+    const res = await svc.listBroadcastDeliveries('act-broadcast', undefined, 2, 50);
+    expect(res.page).toBe(2);
+    expect(res.hasMore).toBe(true);
+    expect(sqls.some((s) => s.includes('OFFSET') && s.includes('50'))).toBe(true);
+  });
+
+  it('last page: hasMore flips false (page*perPage >= total)', async () => {
+    const { db } = makeDrillDb({ total: 120, windowRows: [] });
+    const svc = makeDrillSvc(db);
+    const res = await svc.listBroadcastDeliveries('act-broadcast', undefined, 3, 50);
+    expect(res.hasMore).toBe(false); // 150 >= 120
+  });
+
+  it('perPage clamp: 500 → 100 (walker ceiling), hasMore computed on the CLAMPED value', async () => {
+    const { db } = makeDrillDb({ total: 250, windowRows: [] });
+    const svc = makeDrillSvc(db);
+    const res = await svc.listBroadcastDeliveries('act-broadcast', undefined, 1, 500);
+    expect(res.perPage).toBe(100);
+    expect(res.hasMore).toBe(true); // 1*100 < 250 (clamp BEFORE the math)
+  });
+
+  it('service-level belt: junk page/perPage (NaN) fall back to safe defaults', async () => {
+    const { db } = makeDrillDb({ total: 5, windowRows: [] });
+    const svc = makeDrillSvc(db);
+    const res = await svc.listBroadcastDeliveries('act-broadcast', undefined, NaN, 0);
+    expect(res.page).toBe(1);
+    expect(res.perPage).toBe(50);
+    expect(res.hasMore).toBe(false); // 50 >= 5
+  });
+
+  it('non-broadcast activity id → uniform 404 (unchanged)', async () => {
+    const { db } = makeDrillDb({ total: 0, windowRows: [] });
+    // Bell check answers empty → the FIRST execute returns [] → 404 before any window query.
+    const dbNoBell = {
+      execute: async () => [] as Array<Record<string, unknown>>,
+    };
+    void db;
+    const svc = makeDrillSvc(dbNoBell);
+    await expect(svc.listBroadcastDeliveries('act-not-a-broadcast')).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('status filter rides BOTH the window and the COUNT (same WHERE)', async () => {
+    const { db, sqls } = makeDrillDb({ total: 7, windowRows: [] });
+    const svc = makeDrillSvc(db);
+    const res = await svc.listBroadcastDeliveries('act-broadcast', 'failed', 1, 50);
+    expect(res.total).toBe(7);
+    const window = sqls.find((s) => s.includes('OFFSET')) ?? '';
+    const count = sqls.find((s) => s.includes('COUNT(*)')) ?? '';
+    expect(window).toContain('bd.status');
+    expect(count).toContain('bd.status');
+  });
+
+  it('deterministic paging: ORDER BY carries the user_id tiebreaker (source pin)', () => {
+    const src = readFileSync(join(__dirname, 'broadcasts.service.ts'), 'utf-8');
+    const m = src.match(/ORDER BY CASE bd\.status[\s\S]*?bd\.user_id/);
+    expect(m).toBeTruthy();
+  });
+
+  it('the 2000-row silent cap is GONE (source pin — no LIMIT 2000 in the drill path)', () => {
+    const src = readFileSync(join(__dirname, 'broadcasts.service.ts'), 'utf-8');
+    expect(src).not.toContain('LIMIT 2000');
+  });
+
+  it('controller guards: junk page/perPage hit parseIntParam defaults + perPage ceiling (source pins)', () => {
+    const src = readFileSync(join(__dirname, 'broadcasts.controller.ts'), 'utf-8');
+    expect(src).toContain("parseIntParam(page, 1)");
+    expect(src).toContain("parseIntParam(perPage, 50)");
+    expect(src).toContain('Math.min(100, parseIntParam(perPage, 50))');
+  });
+});
