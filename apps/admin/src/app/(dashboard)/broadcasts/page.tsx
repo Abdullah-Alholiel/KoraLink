@@ -145,12 +145,15 @@ export default function BroadcastsPage() {
   }
 
   // P2-532: export the FULL filtered delivery set (status filter rides the
-  // URL; the walker forces page=1..N at its own perPage=100).
+  // URL; the walker forces page=1..N at its own perPage=100). r1: sort=stable
+  // gives the walk an IMMUTABLE order (bd.user_id) — the interactive pager's
+  // failed-first order ranks by bd.status, which flips mid-delivery and can
+  // skip/duplicate rows between the walker's page fetches.
   async function onExportDeliveries() {
     if (!drill || !drillRows || drillRows.length === 0) return;
     const statusQ = drillStatus === 'all' ? '' : `status=${drillStatus}&`;
     const exported = await exportFeedback.runFullExport<{ items: BroadcastDeliveryRow[]; total: number }, BroadcastDeliveryRow>({
-      url: `/admin/broadcasts/${drill.id}/deliveries?${statusQ}`,
+      url: `/admin/broadcasts/${drill.id}/deliveries?${statusQ}sort=stable`,
       rowKey: 'items',
       build: (allRows) => ({
         columns: [

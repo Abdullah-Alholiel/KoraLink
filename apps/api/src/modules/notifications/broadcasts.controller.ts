@@ -60,6 +60,8 @@ export class BroadcastsController {
    * Optional ?status=delivered|failed|skipped filter for the ops view.
    * P2-532 (run #307): ?page + ?perPage pagination (junk params fall back
    * per parseIntParam; perPage clamps to 100 — the walker's EXPORT_PAGE_SIZE).
+   * ?sort=stable (r1): immutable ORDER BY user_id — the CSV walker MUST send
+   * it; interactive paging uses the default failed-first order.
    */
   @Get('admin/broadcasts/:activityId/deliveries')
   @UseGuards(AdminAuthGuard)
@@ -68,6 +70,7 @@ export class BroadcastsController {
     @Query('status') status?: string,
     @Query('page') page?: string,
     @Query('perPage') perPage?: string,
+    @Query('sort') sort?: string,
   ) {
     if (status && status !== 'delivered' && status !== 'failed' && status !== 'skipped') {
       throw new BadRequestException('Unknown delivery status filter.');
@@ -80,7 +83,8 @@ export class BroadcastsController {
     // clamps to 100 (= EXPORT_PAGE_SIZE the admin CSV walker sends).
     const p = parseIntParam(page, 1);
     const pp = Math.min(100, parseIntParam(perPage, 50));
-    return this.broadcasts.listBroadcastDeliveries(activityId, f, p, pp);
+    const s = sort === 'stable' ? 'stable' : 'default';
+    return this.broadcasts.listBroadcastDeliveries(activityId, f, p, pp, s);
   }
 
   /** Venue owner: history of THEIR broadcasts. */

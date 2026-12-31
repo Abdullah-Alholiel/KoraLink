@@ -430,6 +430,31 @@ describe('BroadcastsService.listBroadcastDeliveries pagination (P2-532)', () => 
     expect(count).toContain('bd.status');
   });
 
+  it('r1 stable sort: sort=stable orders by user_id ONLY — no mutable bd.status rank', async () => {
+    const { db, sqls } = makeDrillDb({ total: 250, windowRows: [] });
+    const svc = makeDrillSvc(db);
+    await svc.listBroadcastDeliveries('act-broadcast', undefined, 1, 100, 'stable');
+    const window = sqls.find((s) => s.includes('OFFSET')) ?? '';
+    const orderBy = window.slice(window.indexOf('ORDER BY'));
+    expect(orderBy).toContain('ORDER BY bd.user_id');
+    expect(orderBy).not.toContain('bd.status'); // mutable rank GONE from the order itself
+  });
+
+  it('r1 default sort keeps the failed-first rank (pager view unchanged)', async () => {
+    const { db, sqls } = makeDrillDb({ total: 120, windowRows: [] });
+    const svc = makeDrillSvc(db);
+    await svc.listBroadcastDeliveries('act-broadcast', undefined, 1, 50, 'default');
+    const window = sqls.find((s) => s.includes('OFFSET')) ?? '';
+    expect(window).toContain("WHEN 'failed' THEN 0");
+    expect(window).toContain('bd.user_id'); // tiebreaker still present
+  });
+
+  it('r1 controller passes sort=stable through (whitelist; junk → default) (source pins)', () => {
+    const src = readFileSync(join(__dirname, 'broadcasts.controller.ts'), 'utf-8');
+    expect(src).toContain("sort === 'stable' ? 'stable' : 'default'");
+    expect(src).toContain("@Query('sort') sort?: string");
+  });
+
   it('deterministic paging: ORDER BY carries the user_id tiebreaker (source pin)', () => {
     const src = readFileSync(join(__dirname, 'broadcasts.service.ts'), 'utf-8');
     const m = src.match(/ORDER BY CASE bd\.status[\s\S]*?bd\.user_id/);

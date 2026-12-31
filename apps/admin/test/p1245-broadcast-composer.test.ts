@@ -90,9 +90,16 @@ describe('P2-532 broadcast drill-down pagination + export guardrails', () => {
   });
 
   it('drill export URL carries the status filter (exported set = filtered set)', () => {
-    const m = PAGE.match(/deliveries\?\$\{statusQ\}/);
+    const m = PAGE.match(/deliveries\?\$\{statusQ\}sort=stable/);
     expect(m).toBeTruthy();
     expect(PAGE).toContain("const statusQ = drillStatus === 'all' ? '' : `status=${drillStatus}&`");
+  });
+
+  it('r1: the export walk MUST use the immutable stable order (source pin)', () => {
+    expect(PAGE).toContain('sort=stable');
+    // The walker URL must NOT omit the stable marker (guard against a future
+    // "cleanup" that drops it and reintroduces the mutable-rank walk).
+    expect(PAGE).toMatch(/\$\{statusQ\}sort=stable/);
   });
 
   it('export button disabled on loading/offline/empty and carries truthful labels', () => {

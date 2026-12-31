@@ -390,12 +390,21 @@ export class BroadcastsService {
    * 2000-row hard cap is GONE — total (unchanged COUNT) is now reachable by
    * paging, and the CSV export walks the same endpoint. Sort gains a
    * user_id tiebreaker so OFFSET pages are deterministic when names collide.
+   *
+   * PR-Agent r1 (run #307): the DEFAULT order ranks by bd.status, which is
+   * MUTABLE (skipped→delivered flips move rows between ranks mid-delivery)
+   * — fine for the pager view, but the CSV export walk pages the endpoint
+   * in separate queries, so a mutable key can skip/duplicate rows between
+   * page fetches. `sort=stable` orders by bd.user_id ALONE (immutable and
+   * unique per delivery row within the activity) — the export walker MUST
+   * pass it; the interactive pager keeps the failed-first view.
    */
   async listBroadcastDeliveries(
     activityId: string,
     statusFilter?: 'delivered' | 'failed' | 'skipped',
     page = 1,
     perPage = 50,
+    sort: 'default' | 'stable' = 'default',
   ): Promise<{
     items: BroadcastDeliveryRow[];
     total: number;
@@ -419,14 +428,20 @@ export class BroadcastsService {
     // Page window is clamped server-side too (belt for direct service callers).
     const safePage = Math.max(1, Math.floor(page) || 1);
     const safePerPage = Math.min(100, Math.max(1, Math.floor(perPage) || 50));
+    // PR-Agent r1 (run #307): `stable` = ORDER BY user_id ONLY (immutable,
+    // unique per delivery row) so a paged export walk cannot skip/duplicate
+    // rows when bd.status flips mid-delivery. Default keeps failed-first.
+    const orderClause =
+      sort === 'stable'
+        ? sql` ORDER BY bd.user_id`
+        : sql` ORDER BY CASE bd.status WHEN 'failed' THEN 0 WHEN 'delivered' THEN 1 ELSE 2 END,
+               u.full_name,
+               bd.user_id`;
     const rows = await this.db.execute(sql`
       SELECT bd.user_id, bd.status, bd.detail, u.full_name
       FROM broadcast_deliveries bd
       INNER JOIN users u ON u.id = bd.user_id
-      WHERE bd.activity_id = ${activityId}::text${filterClause}
-      ORDER BY CASE bd.status WHEN 'failed' THEN 0 WHEN 'delivered' THEN 1 ELSE 2 END,
-               u.full_name,
-               bd.user_id
+      WHERE bd.activity_id = ${activityId}::text${filterClause}${orderClause}
       OFFSET ${Math.max(0, (safePage - 1) * safePerPage)}
       LIMIT ${safePerPage}
     `);
