@@ -383,11 +383,35 @@ export class BroadcastsService {
    * (the route guards it). Uniform 404 when the activity is not a broadcast
    * bell row — never an existence leak for arbitrary activity ids. Optional
    * status filter (delivered|failed|skipped) for the ops view.
+   *
+   * P2-532 (run #307): paginated. page (default 1) + perPage (default 50,
+   * clamp 1..100 in the controller) drive OFFSET/FETCH; the envelope adds
+   * page/perPage/hasMore additively (old consumers read items+total). The
+   * 2000-row hard cap is GONE — total (unchanged COUNT) is now reachable by
+   * paging, and the CSV export walks the same endpoint. Sort gains a
+   * user_id tiebreaker so OFFSET pages are deterministic when names collide.
+   *
+   * PR-Agent r1 (run #307): the DEFAULT order ranks by bd.status, which is
+   * MUTABLE (skipped→delivered flips move rows between ranks mid-delivery)
+   * — fine for the pager view, but the CSV export walk pages the endpoint
+   * in separate queries, so a mutable key can skip/duplicate rows between
+   * page fetches. `sort=stable` orders by bd.user_id ALONE (immutable and
+   * unique per delivery row within the activity) — the export walker MUST
+   * pass it; the interactive pager keeps the failed-first view.
    */
   async listBroadcastDeliveries(
     activityId: string,
     statusFilter?: 'delivered' | 'failed' | 'skipped',
-  ): Promise<{ items: BroadcastDeliveryRow[]; total: number }> {
+    page = 1,
+    perPage = 50,
+    sort: 'default' | 'stable' = 'default',
+  ): Promise<{
+    items: BroadcastDeliveryRow[];
+    total: number;
+    page: number;
+    perPage: number;
+    hasMore: boolean;
+  }> {
     // Must be a broadcast_sent bell row (is-a check, not just existence).
     const [bell] = (await this.db.execute(sql`
       SELECT id FROM activities
@@ -401,14 +425,25 @@ export class BroadcastsService {
     const filterClause = statusFilter
       ? sql` AND bd.status = ${statusFilter}`
       : sql``;
+    // Page window is clamped server-side too (belt for direct service callers).
+    const safePage = Math.max(1, Math.floor(page) || 1);
+    const safePerPage = Math.min(100, Math.max(1, Math.floor(perPage) || 50));
+    // PR-Agent r1 (run #307): `stable` = ORDER BY user_id ONLY (immutable,
+    // unique per delivery row) so a paged export walk cannot skip/duplicate
+    // rows when bd.status flips mid-delivery. Default keeps failed-first.
+    const orderClause =
+      sort === 'stable'
+        ? sql` ORDER BY bd.user_id`
+        : sql` ORDER BY CASE bd.status WHEN 'failed' THEN 0 WHEN 'delivered' THEN 1 ELSE 2 END,
+               u.full_name,
+               bd.user_id`;
     const rows = await this.db.execute(sql`
       SELECT bd.user_id, bd.status, bd.detail, u.full_name
       FROM broadcast_deliveries bd
       INNER JOIN users u ON u.id = bd.user_id
-      WHERE bd.activity_id = ${activityId}::text${filterClause}
-      ORDER BY CASE bd.status WHEN 'failed' THEN 0 WHEN 'delivered' THEN 1 ELSE 2 END,
-               u.full_name
-      LIMIT 2000
+      WHERE bd.activity_id = ${activityId}::text${filterClause}${orderClause}
+      OFFSET ${Math.max(0, (safePage - 1) * safePerPage)}
+      LIMIT ${safePerPage}
     `);
 
     const [countRow] = (await this.db.execute(sql`
@@ -416,12 +451,19 @@ export class BroadcastsService {
       WHERE bd.activity_id = ${activityId}::text${filterClause}
     `)) as unknown as Array<{ total: number }>;
 
+    const total = countRow?.total ?? 0;
     const items = (rows as unknown as Array<Record<string, unknown>>).map((r) => ({
       userId: r.user_id as string,
       fullName: (r.full_name as string) ?? '',
       status: r.status as BroadcastDeliveryRow['status'],
       detail: (r.detail as string | null) ?? null,
     }));
-    return { items, total: countRow?.total ?? 0 };
+    return {
+      items,
+      total,
+      page: safePage,
+      perPage: safePerPage,
+      hasMore: safePage * safePerPage < total,
+    };
   }
 }
