@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { api, getToken } from '@/lib/api';
+import { api, getToken, apiErrorToMessage } from '@/lib/api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001/api/v1';
 const WS_BASE = API_URL.replace(/\/api\/v1$/, '');
@@ -17,6 +17,39 @@ export type OpsEntity =
   | 'settlements'
   | 'settings'
   | 'reports';
+
+/**
+ * P2-533 (Reviewer A run #306): read-path failures surface through the SAME
+ * classified-error contract as every mutation surface (P2-522 census) — a
+ * 500/network/409 on any admin list fetch now renders the localized
+ * `errors.*` copy, never the raw engine message ("Failed to fetch").
+ *
+ * The hook is a client hook with no locale context, so it translates with its
+ * own ROOT translator from a fixed EN catalog (the admin console's metadata
+ * language — the same catalog `useHealthSignals` and the login shell use).
+ * `errors.generic` is the unclassified fallback (apiErrorToMessage's
+ * fallbackKey contract); classified buckets win first.
+ */
+const liveDataTranslate = (key: string): string => {
+  // VERBATIM keys mirror apps/admin/src/messages/en.json `errors.*` (the
+  // behavioral spec pins the drift); READ-ADAPTED keys reword the mutation-
+  // flavored buckets ("nothing was sent" / "check your entries" are false for
+  // a fetch) — the divergence is deliberate and spec-documented.
+  const catalog: Record<string, string> = {
+    // verbatim:
+    'errors.auth': 'You are not allowed to do this, or your session has expired. Sign in again or ask an administrator for access.',
+    'errors.generic': 'Something went wrong and the action did not complete. Please try again; if it keeps happening, contact support.',
+    'errors.network': 'Could not reach the server — your connection may be offline. Check your connection and try again.',
+    'errors.rate': 'Too many requests were sent in a short time. Wait a moment, then try again.',
+    'errors.server': 'The server could not complete this action. Please try again in a moment.',
+    // read-adapted:
+    'errors.conflict': 'This data changed while you were viewing it. Refresh to see the latest version.',
+    'errors.notFound': 'This record could not be found. It may have been removed. Refresh the page to see the latest data.',
+    'errors.offline': "You're offline — reconnect to load this data.",
+    'errors.validation': 'The request was not valid. Refresh the page and try again.',
+  };
+  return catalog[key] ?? key;
+};
 
 /**
  * Live admin/partner data hook.
@@ -52,7 +85,8 @@ export function useLiveAdminData<T>(
     try {
       setData(await api.get<T>(path));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load');
+      // P2-533: classified copy, never the raw e.message (Reviewer A #306).
+      setError(apiErrorToMessage(e, liveDataTranslate, 'errors.generic'));
     } finally {
       setLoading(false);
     }
