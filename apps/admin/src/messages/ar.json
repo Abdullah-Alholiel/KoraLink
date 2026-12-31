@@ -137,6 +137,11 @@
     "filterFailed": "فشل",
     "filterSkipped": "تم التخطي",
     "viewDeliveries": "عرض التسليمات",
+    "exportDeliveries": "تصدير CSV",
+    "exportDisabledEmpty": "لا يوجد ما يُصدَّر",
+    "exportColUser": "المستلم",
+    "exportColStatus": "الحالة",
+    "exportColDetail": "التفصيل",
     "close": "إغلاق"
   },
   "language": {

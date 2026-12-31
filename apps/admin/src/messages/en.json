@@ -137,6 +137,11 @@
     "filterFailed": "Failed",
     "filterSkipped": "Skipped",
     "viewDeliveries": "View deliveries",
+    "exportDeliveries": "Export CSV",
+    "exportDisabledEmpty": "Nothing to export",
+    "exportColUser": "Recipient",
+    "exportColStatus": "Status",
+    "exportColDetail": "Detail",
     "close": "Close"
   },
   "language": {

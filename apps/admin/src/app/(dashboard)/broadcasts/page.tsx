@@ -1,14 +1,17 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Megaphone, Send, X } from 'lucide-react';
+import { Download, Megaphone, Send, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import PageHeader from '@/components/PageHeader';
+import Pagination from '@/components/Pagination';
 import LoadingState from '@/components/LoadingState';
 import LoadError from '@/components/LoadError';
 import { api, apiErrorToMessage } from '@/lib/api';
 import { useOnline } from '@/lib/use-online';
+import { useExportFeedback, ExportFeedbackNote } from '@/lib/use-export-feedback';
+import { trackEvent } from '@/providers/ObservabilityProvider';
 
 /**
  * P1-45 (run #249 — D-20261202-01, owner decision D-20261106-06): the ops
@@ -75,22 +78,40 @@ export default function BroadcastsPage() {
   const [drillTotal, setDrillTotal] = useState(0);
   const [drillLoading, setDrillLoading] = useState(false);
   const [drillError, setDrillError] = useState('');
+  // P2-532: drill pager state — page rides the same fetch; perPage mirrors
+  // the API default (the server clamps/echoes the applied value).
+  const [drillPage, setDrillPage] = useState(1);
+  const DRILL_PER_PAGE = 50;
   // PR-Agent #358 r1: a slow fetch for filter A must never overwrite the
   // rows of filter B chosen later — only the LATEST request may land.
   const drillSeq = useRef(0);
 
-  async function loadDeliveries(id: string, status: 'all' | 'delivered' | 'failed' | 'skipped') {
+  // P2-532: full-filtered-set CSV export (P2-529/P2-147 pattern — the walker
+  // pages the SAME drill endpoint at perPage=100, so the exported rows always
+  // match the status filter in force). Feedback note + Sentry/analytics ride
+  // the shared hook.
+  const exportFeedback = useExportFeedback();
+
+  async function loadDeliveries(id: string, status: 'all' | 'delivered' | 'failed' | 'skipped', page = 1) {
     const seq = ++drillSeq.current;
     setDrillLoading(true);
     setDrillError('');
     try {
-      const q = status === 'all' ? '' : `?status=${status}`;
-      const res = await api.get<{ items: BroadcastDeliveryRow[]; total: number }>(
-        `/admin/broadcasts/${id}/deliveries${q}`,
-      );
+      const q = new URLSearchParams();
+      if (status !== 'all') q.set('status', status);
+      q.set('page', String(page));
+      q.set('perPage', String(DRILL_PER_PAGE));
+      const res = await api.get<{
+        items: BroadcastDeliveryRow[];
+        total: number;
+        page: number;
+        perPage: number;
+        hasMore: boolean;
+      }>(`/admin/broadcasts/${id}/deliveries?${q.toString()}`);
       if (seq !== drillSeq.current) return; // a newer filter request superseded this one
       setDrillRows(res.items);
       setDrillTotal(res.total);
+      setDrillPage(res.page);
     } catch (e) {
       if (seq !== drillSeq.current) return;
       setDrillError(apiErrorToMessage(e, terr, 'errors.failed'));
@@ -110,7 +131,8 @@ export default function BroadcastsPage() {
     }
     setDrill({ id: b.id, title: b.title });
     setDrillStatus('all');
-    void loadDeliveries(b.id, 'all');
+    setDrillPage(1);
+    void loadDeliveries(b.id, 'all', 1);
   }
 
   function closeDrill() {
@@ -119,6 +141,29 @@ export default function BroadcastsPage() {
     setDrillRows(null);
     setDrillError('');
     setDrillStatus('all');
+    setDrillPage(1);
+  }
+
+  // P2-532: export the FULL filtered delivery set (status filter rides the
+  // URL; the walker forces page=1..N at its own perPage=100).
+  async function onExportDeliveries() {
+    if (!drill || !drillRows || drillRows.length === 0) return;
+    const statusQ = drillStatus === 'all' ? '' : `status=${drillStatus}&`;
+    const exported = await exportFeedback.runFullExport<{ items: BroadcastDeliveryRow[]; total: number }, BroadcastDeliveryRow>({
+      url: `/admin/broadcasts/${drill.id}/deliveries?${statusQ}`,
+      rowKey: 'items',
+      build: (allRows) => ({
+        columns: [
+          { key: 'user', header: t('exportColUser'), value: (r: BroadcastDeliveryRow) => r.fullName },
+          { key: 'status', header: t('exportColStatus'), value: (r: BroadcastDeliveryRow) => r.status },
+          { key: 'detail', header: t('exportColDetail'), value: (r: BroadcastDeliveryRow) => r.detail ?? '' },
+        ],
+        rows: allRows,
+        filePrefix: 'koralink-broadcast-deliveries',
+        timestamp: new Date(),
+      }),
+    });
+    if (exported !== null) trackEvent('admin_csv_export', { page: 'admin.broadcasts', rows: exported });
   }
 
   async function loadHistory() {
@@ -276,15 +321,30 @@ export default function BroadcastsPage() {
               <h2 className="text-sm font-bold text-gray-900 truncate">
                 {t('deliveriesFor', { title: drill.title })}
               </h2>
-              <button
-                type="button"
-                onClick={closeDrill}
-                aria-label={t('close')}
-                className="text-gray-400 hover:text-gray-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2 flex-shrink-0">
+                {/* P2-532: full-filtered-set CSV export (disabled while loading/offline/empty) */}
+                <button
+                  type="button"
+                  onClick={() => void onExportDeliveries()}
+                  disabled={drillLoading || !online || !drillRows || drillRows.length === 0 || exportFeedback.exporting}
+                  aria-label={drillRows && drillRows.length > 0 ? t('exportDeliveries') : t('exportDisabledEmpty')}
+                  title={drillRows && drillRows.length > 0 ? t('exportDeliveries') : t('exportDisabledEmpty')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {t('exportDeliveries')}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeDrill}
+                  aria-label={t('close')}
+                  className="text-gray-400 hover:text-gray-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
+            <ExportFeedbackNote feedback={exportFeedback} />
             <div className="flex gap-2 mb-3">
               {(['all', 'delivered', 'failed', 'skipped'] as const).map((f) => (
                 <button
@@ -336,11 +396,16 @@ export default function BroadcastsPage() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-[11px] text-gray-400">
-                  {drillTotal > drillRows.length
-                    ? `${drillRows.length} / ${drillTotal}`
-                    : `${drillRows.length}`}
-                </p>
+                {/* P2-532: pager — the full filtered total is reachable (the old silent LIMIT cap is gone) */}
+                <Pagination
+                  page={drillPage}
+                  perPage={DRILL_PER_PAGE}
+                  total={drillTotal}
+                  onPage={(p) => {
+                    if (!online) return;
+                    void loadDeliveries(drill.id, drillStatus, p);
+                  }}
+                />
               </>
             )}
           </div>
