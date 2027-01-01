@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { MapPin } from 'lucide-react';
+import { LocateFixed, MapPin } from 'lucide-react';
 import type { Map as LeafletMap, CircleMarker } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
@@ -13,9 +13,24 @@ export interface VenueMapPin {
     lng: number;
 }
 
+/** Geolocation status — mirrors `GeoStatus` in hooks/useGeolocation. */
+export type VenueMapLocationStatus =
+    | 'idle'
+    | 'prompting'
+    | 'granted'
+    | 'denied'
+    | 'unsupported'
+    | 'error';
+
 interface VenueMapProps {
     venues: VenueMapPin[];
     onOpenVenue: (id: string) => void;
+    /** Latest known user position (null when unknown / not granted). */
+    coords?: { lat: number; lng: number } | null;
+    /** Ask the shared provider to request a location fix (never prompts here). */
+    onRequestLocation?: () => void;
+    /** Geolocation status, for truthful hint copy. */
+    locationStatus?: VenueMapLocationStatus;
 }
 
 /**
@@ -38,7 +53,13 @@ interface VenueMapProps {
  *   next) and deliberately does NOT fire Sentry — the map is an enhancement
  *   over the list, not the critical path (documented in 00-retro-gates.md).
  */
-export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
+export default function VenueMap({
+    venues,
+    onOpenVenue,
+    coords = null,
+    onRequestLocation,
+    locationStatus = 'idle',
+}: VenueMapProps) {
     const t = useTranslations('clubs');
     const containerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<LeafletMap | null>(null);
@@ -46,6 +67,15 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
     // map-creating effect stays dependent on the pin DATA only.
     const onOpenVenueRef = useRef(onOpenVenue);
     onOpenVenueRef.current = onOpenVenue;
+    // P2-516 residue (run #308): the user's position and the request callback
+    // live in REFS — the creating effect must NOT re-init the map when a fix
+    // arrives (the map lifecycle is keyed on pin CONTENT only; a re-init would
+    // tear down the canvas and reset the user's zoom/pan for nothing).
+    const coordsRef = useRef(coords);
+    coordsRef.current = coords;
+    const onRequestLocationRef = useRef(onRequestLocation);
+    onRequestLocationRef.current = onRequestLocation;
+    const userMarkerRef = useRef<CircleMarker | null>(null);
     // PR-Agent r1 IMPORTANT (PR #352): the parent memoizes the pins array on
     // its filter inputs, but a background refetch can still hand us a NEW
     // array with IDENTICAL content — an identity-keyed effect would tear the
@@ -55,6 +85,32 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
     venuesRef.current = venues;
     const venueKey = venues.map((v) => `${v.id}:${v.lat},${v.lng}`).join('|');
     const [failed, setFailed] = useState(false);
+    // P2-516 residue (run #308): whether the user-position marker is on the map.
+    const [showUserMarker, setShowUserMarker] = useState(false);
+
+    /**
+     * P2-516 residue (run #308): centre the map on the user and drop a
+     * distinct user-position marker.
+     *
+     * Contract:
+     * - a known fix → centre + zoom (16 = street level, close enough to see
+     *   the pitch you are standing next to) and mark the position;
+     * - no fix yet → delegate to the shared provider (`onRequestLocation`),
+     *   which owns the permission prompt. The map NEVER prompts on its own;
+     * - an unsupported browser (plain-HTTP funnel) → no silent no-op: the
+     *   hint explains why nothing happened.
+     */
+    const handleLocate = useCallback(() => {
+        const current = coordsRef.current;
+        if (!current) {
+            onRequestLocationRef.current?.();
+            return;
+        }
+        const map = mapRef.current;
+        if (!map) return;
+        map.setView([current.lat, current.lng], 16);
+        setShowUserMarker(true);
+    }, []);
 
     useEffect(() => {
         let cancelled = false;
@@ -145,12 +201,70 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
             cancelled = true;
             mapRef.current?.remove();
             mapRef.current = null;
+            userMarkerRef.current = null;
         };
     }, [venueKey]);
+
+    /**
+     * P2-516 residue (run #308): the user-position marker.
+     *
+     * A SEPARATE effect from the map-creating one: it must not re-create the
+     * map when a fix arrives, only add/refresh ONE marker on the existing
+     * instance. The marker is distinct from the venue pins (blue, smaller,
+     * white stroke) so the user can never mistake themselves for a pitch.
+     */
+    useEffect(() => {
+        if (!showUserMarker) return;
+        const current = coordsRef.current;
+        const map = mapRef.current;
+        if (!current || !map) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const L = (await import('leaflet')).default;
+                if (cancelled || !mapRef.current) return;
+                const existing = userMarkerRef.current;
+                if (existing) {
+                    existing.setLatLng([current.lat, current.lng]);
+                    return;
+                }
+                const marker = L.circleMarker([current.lat, current.lng], {
+                    radius: 7,
+                    color: '#ffffff',
+                    weight: 3,
+                    fillColor: '#2563eb',
+                    fillOpacity: 1,
+                });
+                marker.addTo(map);
+                userMarkerRef.current = marker;
+            } catch {
+                // A marker failure must never break the map (enhancement, not
+                // the critical path — same stance as the tile-error notice).
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [showUserMarker]);
 
     // The container NEVER unmounts (PR-Agent r2, PR #352): the failure notice
     // overlays it, so a later venueKey change can re-run init against a
     // full-size container (Leaflet must never init into a display:none box).
+    // P2-516 residue (run #308): the hint copy is derived from the geolocation
+    // status — every branch states WHAT happened + WHY + WHAT TO DO NEXT
+    // (error-message standard). No silent no-op: a tap always either centres
+    // the map, delegates the permission request, or explains the blocker.
+    const locateHint =
+        locationStatus === 'denied'
+            ? t('mapLocationDenied')
+            : locationStatus === 'unsupported'
+              ? t('mapLocationUnsupported')
+              : locationStatus === 'error'
+                ? t('mapLocationError')
+                : locationStatus === 'prompting'
+                  ? t('mapLocating')
+                  : null;
+
     return (
         <div className="relative mx-5 mb-6">
             {failed && (
@@ -170,6 +284,34 @@ export default function VenueMap({ venues, onOpenVenue }: VenueMapProps) {
                 className="h-[420px] rounded-2xl overflow-hidden border border-gray-200 bg-gray-100 z-0"
                 aria-label={t('mapView')}
             />
+            {/* P2-516 residue (run #308): the "locate me" control. It sits
+                ABOVE the canvas (z-[20] — the failure notice owns z-[10]) and
+                never covers the Leaflet zoom control (top-left of the canvas
+                is Leaflet's own control stack). */}
+            <button
+                type="button"
+                onClick={handleLocate}
+                aria-label={t('mapLocationA11y')}
+                aria-pressed={showUserMarker}
+                disabled={locationStatus === 'prompting'}
+                data-testid="venue-map-locate"
+                className="absolute bottom-4 end-4 z-[20] w-11 h-11 min-h-hit min-w-hit rounded-full bg-white border border-gray-200 shadow-[0_2px_8px_rgba(0,0,0,0.15)] flex items-center justify-center active:scale-95 transition-transform disabled:opacity-60"
+            >
+                <LocateFixed
+                    className={`w-5 h-5 ${showUserMarker ? 'text-blue-600' : 'text-brand-green'}`}
+                    strokeWidth={2}
+                />
+            </button>
+            {locateHint && (
+                <p
+                    role="status"
+                    aria-live="polite"
+                    data-testid="venue-map-locate-hint"
+                    className="mt-2 text-xs text-gray-500 text-center"
+                >
+                    {locateHint}
+                </p>
+            )}
         </div>
     );
 }
