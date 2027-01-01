@@ -355,4 +355,34 @@ describe('VenueMap — locate me (P2-516 residue, run #308)', () => {
         expect(control).toHaveAttribute('title', 'Show my location');
         expect(control).toHaveAttribute('aria-label', 'Centers the map on your current location');
     });
+
+    // PR-Agent r2 MINOR (PR #436): the control stayed live over a FAILED map,
+    // so a tap silently did nothing — violating the component's own
+    // no-silent-no-op contract.
+    it('disables the locate control when the map failed to init', async () => {
+        failMapInit = true;
+        renderWithLocation({ coords: { lat: 24.72, lng: 46.68 } });
+        await screen.findByText(/map could not load/i);
+        expect(screen.getByTestId('venue-map-locate')).toBeDisabled();
+    });
+
+    // PR-Agent r2 MINOR (PR #436): the Gate 3 contract says a no-op for
+    // `unsupported` / `error` — the provider cannot produce a fix there.
+    it('does not request a fix when the browser cannot provide one', async () => {
+        const onRequestLocation = vi.fn();
+        renderWithLocation({ coords: null, locationStatus: 'unsupported', onRequestLocation });
+        await waitFor(() => expect(calls.some((c) => c === 'map-created')).toBe(true));
+
+        await userEvent.click(screen.getByTestId('venue-map-locate'));
+        expect(onRequestLocation).not.toHaveBeenCalled();
+    });
+
+    it('still requests a fix when the browser supports it but has no fix yet', async () => {
+        const onRequestLocation = vi.fn();
+        renderWithLocation({ coords: null, locationStatus: 'idle', onRequestLocation });
+        await waitFor(() => expect(calls.some((c) => c === 'map-created')).toBe(true));
+
+        await userEvent.click(screen.getByTestId('venue-map-locate'));
+        expect(onRequestLocation).toHaveBeenCalledTimes(1);
+    });
 });

@@ -75,6 +75,11 @@ export default function VenueMap({
     coordsRef.current = coords;
     const onRequestLocationRef = useRef(onRequestLocation);
     onRequestLocationRef.current = onRequestLocation;
+    // PR-Agent r2 MINOR (PR #436): the status decides whether a request is
+    // even meaningful (unsupported / error = no fix possible) — read it from
+    // a ref so the locate handler stays stable.
+    const locationStatusRef = useRef(locationStatus);
+    locationStatusRef.current = locationStatus;
     const userMarkerRef = useRef<CircleMarker | null>(null);
     // PR-Agent r1 IMPORTANT (PR #352): the parent memoizes the pins array on
     // its filter inputs, but a background refetch can still hand us a NEW
@@ -117,6 +122,12 @@ export default function VenueMap({
     const handleLocate = useCallback(() => {
         const current = coordsRef.current;
         if (!current) {
+            // PR-Agent r2 MINOR (PR #436): the Gate 3 contract says a no-op for
+            // `unsupported` / `error` — the provider cannot produce a fix in
+            // those states, so asking it again is a lie. The hint text (derived
+            // from the status) already explains the blocker.
+            const st = locationStatusRef.current;
+            if (st === 'unsupported' || st === 'error') return;
             onRequestLocationRef.current?.();
             return;
         }
@@ -321,7 +332,12 @@ export default function VenueMap({
                 aria-label={t('mapLocationA11y')}
                 title={t('mapLocate')}
                 aria-pressed={showUserMarker}
-                disabled={locationStatus === 'prompting'}
+                // PR-Agent r2 MINOR (PR #436): with a broken map the control was
+                // still live and its tap silently did nothing (`if (!map)
+                // return;`) — violating the component's own no-silent-no-op
+                // contract. It is disabled while the map failed, and the
+                // failure notice explains why.
+                disabled={locationStatus === 'prompting' || failed}
                 data-testid="venue-map-locate"
                 className="absolute bottom-4 end-4 z-[20] w-11 h-11 min-h-hit min-w-hit rounded-full bg-white border border-gray-200 shadow-[0_2px_8px_rgba(0,0,0,0.15)] flex items-center justify-center active:scale-95 transition-transform disabled:opacity-60"
             >
