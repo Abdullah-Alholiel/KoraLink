@@ -963,7 +963,13 @@
     "reviewReport": "الإبلاغ عن التقييم",
     "reviewReportSubject": "الإبلاغ عن تقييم {name}",
     "surfaceGrass": "عشب طبيعي",
-    "surfaceArtificial": "عشب صناعي"
+    "surfaceArtificial": "عشب صناعي",
+    "mapLocate": "عرض موقعي",
+    "mapLocating": "جارٍ تحديد موقعك…",
+    "mapLocationDenied": "الوصول إلى الموقع معطّل. فعّله من إعدادات المتصفح لعرض الملاعب القريبة منك.",
+    "mapLocationUnsupported": "لا يمكن لمتصفحك مشاركة موقعك على هذا الاتصال.",
+    "mapLocationError": "تعذّر تحديد موقعك. حاول مرة أخرى بعد قليل.",
+    "mapLocationA11y": "يوسيط الخريطة على موقعك الحالي"
   },
   "messages": {
     "title": "الرسائل",

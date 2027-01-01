@@ -98,7 +98,9 @@ function ClubsContent() {
     // city/address ILIKE over the whole venues table) — debounce the input
     // 300ms so the queryKey change triggers one refetch, not one per keystroke.
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const { coords } = useLocation();
+    // P2-516 residue (run #308): the map needs the user's position AND the
+    // shared permission request (the provider owns the prompt UX app-wide).
+    const { coords, status: locationStatus, request: requestLocation } = useLocation();
 
     useEffect(() => {
         const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
@@ -465,7 +467,17 @@ function ClubsContent() {
                 // boundary degrades to the grid (view flips back to List so
                 // the toggle stays truthful) instead of crashing the route.
                 <VenueMapBoundary onChunkFail={() => setView('list')}>
-                    <VenueMap venues={mapPins} onOpenVenue={openVenue} />
+                    {/* P2-516 residue (run #308): hand the map the user's
+                        position + the shared permission request so the map
+                        can offer "locate me" WITHOUT owning the prompt UX
+                        (LocationProvider owns it app-wide). */}
+                    <VenueMap
+                        venues={mapPins}
+                        onOpenVenue={openVenue}
+                        coords={coords}
+                        onRequestLocation={requestLocation}
+                        locationStatus={locationStatus}
+                    />
                 </VenueMapBoundary>
             )}
             {!isLoading && !error && filteredVenues.length > 0 && !(view === 'map' && mapPins.length > 0) && (

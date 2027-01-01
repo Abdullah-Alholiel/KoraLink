@@ -963,7 +963,13 @@
     "reviewReport": "Report review",
     "reviewReportSubject": "Report the review by {name}",
     "surfaceGrass": "Grass",
-    "surfaceArtificial": "Artificial"
+    "surfaceArtificial": "Artificial",
+    "mapLocate": "Show my location",
+    "mapLocating": "Finding your location…",
+    "mapLocationDenied": "Location access is off. Turn it on in your browser settings to see nearby pitches.",
+    "mapLocationUnsupported": "Your browser can't share your location on this connection.",
+    "mapLocationError": "We couldn't get your location. Try again in a moment.",
+    "mapLocationA11y": "Centers the map on your current location"
   },
   "messages": {
     "title": "Messages",
