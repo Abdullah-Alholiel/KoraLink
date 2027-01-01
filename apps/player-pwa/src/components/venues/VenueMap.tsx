@@ -87,6 +87,20 @@ export default function VenueMap({
     const [failed, setFailed] = useState(false);
     // P2-516 residue (run #308): whether the user-position marker is on the map.
     const [showUserMarker, setShowUserMarker] = useState(false);
+    // PR-Agent r1 IMPORTANT (PR #436): the map is torn down + re-created on every
+    // `venueKey` change (a filter/search change). The marker reference is nulled
+    // by that cleanup, but `showUserMarker` stays true — so `aria-pressed` claimed
+    // a marker that no longer existed, and a second tap could not restore it
+    // (`setState` to the SAME value never re-runs the marker effect).
+    // Fix: a `mapEpoch` counter increments on every map creation; the marker
+    // effect depends on it, so the marker is re-added on the NEW instance while
+    // the pressed state stays truthful.
+    const [mapEpoch, setMapEpoch] = useState(0);
+    // PR-Agent r1 MINOR (PR #436): the marker effect was keyed ONLY on
+    // `showUserMarker`, so a REFINED fix arriving after the marker was placed
+    // never moved it (the `setLatLng` path was unreachable). Key the effect on
+    // the coordinates too — the marker then tracks the latest fix.
+    const coordsKey = coords ? `${coords.lat},${coords.lng}` : '';
 
     /**
      * P2-516 residue (run #308): centre the map on the user and drop a
@@ -109,7 +123,12 @@ export default function VenueMap({
         const map = mapRef.current;
         if (!map) return;
         map.setView([current.lat, current.lng], 16);
+        // PR-Agent r1 IMPORTANT (PR #436): `setShowUserMarker(true)` on an
+        // ALREADY-true state never re-runs the marker effect, so a re-tap could
+        // not restore a marker that was lost with a torn-down map. Bumping the
+        // epoch forces the effect to re-run and re-place the marker.
         setShowUserMarker(true);
+        setMapEpoch((n) => n + 1);
     }, []);
 
     useEffect(() => {
@@ -135,6 +154,11 @@ export default function VenueMap({
                     zoomControl: true,
                 });
                 mapRef.current = map;
+                // PR-Agent r1 IMPORTANT (PR #436): a NEW map instance = a new
+                // epoch. The marker effect re-runs on the epoch change, so a
+                // marker that existed on the previous instance is re-added to
+                // THIS one (the old instance was removed with its marker).
+                setMapEpoch((n) => n + 1);
 
                 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
                     // OSM license: visible attribution is REQUIRED — never drop.
@@ -245,7 +269,10 @@ export default function VenueMap({
         return () => {
             cancelled = true;
         };
-    }, [showUserMarker]);
+        // PR-Agent r1 (PR #436): `mapEpoch` re-adds the marker on a NEW map
+        // instance; `coordsKey` moves it when a refined fix arrives (the
+        // `setLatLng` path). Both keep the pressed state truthful.
+    }, [showUserMarker, mapEpoch, coordsKey]);
 
     // The container NEVER unmounts (PR-Agent r2, PR #352): the failure notice
     // overlays it, so a later venueKey change can re-run init against a
@@ -292,6 +319,7 @@ export default function VenueMap({
                 type="button"
                 onClick={handleLocate}
                 aria-label={t('mapLocationA11y')}
+                title={t('mapLocate')}
                 aria-pressed={showUserMarker}
                 disabled={locationStatus === 'prompting'}
                 data-testid="venue-map-locate"

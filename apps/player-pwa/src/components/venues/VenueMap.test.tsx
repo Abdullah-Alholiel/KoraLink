@@ -288,4 +288,71 @@ describe('VenueMap — locate me (P2-516 residue, run #308)', () => {
         expect(calls.filter((c) => c === 'map-created')).toHaveLength(1);
         expect(calls.some((c) => c === 'map-removed')).toBe(false);
     });
+
+    // PR-Agent r1 IMPORTANT (PR #436): a venueKey change tears the map down and
+    // re-creates it. The marker lived on the OLD instance — the pressed state
+    // claimed a marker that no longer existed, and a re-tap could not restore it
+    // (setState to the same value never re-ran the effect). The marker must be
+    // re-placed on the NEW instance.
+    it('re-places the user marker on a NEW map instance after a pin-set change', async () => {
+        const { rerender } = renderWithLocation({ coords: { lat: 24.72, lng: 46.68 } });
+        await waitFor(() => expect(calls.some((c) => c === 'map-created')).toBe(true));
+        await userEvent.click(screen.getByTestId('venue-map-locate'));
+        expect(calls).toContain('circle:24.72,46.68|fill:#2563eb');
+
+        // A different result set → the map is re-created.
+        rerender(
+            <NextIntlClientProvider messages={enMessages} locale="en">
+                <VenueMap
+                    venues={[{ id: 'v2', name: 'B', lat: 24.8, lng: 46.7 }]}
+                    onOpenVenue={() => {}}
+                    coords={{ lat: 24.72, lng: 46.68 }}
+                />
+            </NextIntlClientProvider>,
+        );
+
+        await waitFor(() => expect(calls.filter((c) => c === 'map-created').length).toBe(2));
+        // The user marker exists on the NEW instance too.
+        await waitFor(() =>
+            expect(
+                calls.filter((c) => c === 'circle:24.72,46.68|fill:#2563eb').length,
+            ).toBeGreaterThanOrEqual(2),
+        );
+        // The pressed state stays truthful.
+        expect(screen.getByTestId('venue-map-locate')).toHaveAttribute(
+            'aria-pressed',
+            'true',
+        );
+    });
+
+    // PR-Agent r1 MINOR (PR #436): a REFINED fix arriving after the marker was
+    // placed must MOVE the marker (setLatLng), not leave it at the old spot.
+    it('moves the user marker when a refined fix arrives', async () => {
+        const { rerender } = renderWithLocation({ coords: { lat: 24.72, lng: 46.68 } });
+        await waitFor(() => expect(calls.some((c) => c === 'map-created')).toBe(true));
+        await userEvent.click(screen.getByTestId('venue-map-locate'));
+
+        rerender(
+            <NextIntlClientProvider messages={enMessages} locale="en">
+                <VenueMap
+                    venues={[{ id: 'v1', name: 'A', lat: 24.7, lng: 46.6 }]}
+                    onOpenVenue={() => {}}
+                    coords={{ lat: 24.73, lng: 46.69 }}
+                />
+            </NextIntlClientProvider>,
+        );
+
+        await waitFor(() =>
+            expect(calls).toContain('marker-moved:24.73,46.69'),
+        );
+    });
+
+    // PR-Agent r1 MINOR (PR #436): `clubs.mapLocate` was an unused key in both
+    // locales — it is now the control's visible affordance (title).
+    it('the locate control carries the visible label (no dead i18n key)', async () => {
+        renderWithLocation({ coords: { lat: 24.72, lng: 46.68 } });
+        const control = screen.getByTestId('venue-map-locate');
+        expect(control).toHaveAttribute('title', 'Show my location');
+        expect(control).toHaveAttribute('aria-label', 'Centers the map on your current location');
+    });
 });
