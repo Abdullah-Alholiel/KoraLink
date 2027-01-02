@@ -393,14 +393,18 @@ const CATALOG: Record<PushKey, Record<PushLocale, Entry>> = {
   // hear about immediately — previously feed-only (the row rendered only if
   // they happened to open the app). The name is a proper noun (never
   // translated); the feed row + bell entry remain the in-app surface.
+  // AR copy is gender-NEUTRAL (PR-Agent r2, run #310): the follower's gender
+  // is unknown, so the Arabic uses the role-noun construction ("you have a
+  // new follower") — never a verb/pronoun agreeing with an unknown gender.
   followed: {
     en: {
       title: (v) => `${v.followerName ?? 'Someone'} started following you`,
       body: () => 'Open the app to see their profile and follow back.',
     },
     ar: {
-      title: (v) => `بدأ ${v.followerName ?? 'شخص ما'} بمتابعتك`,
-      body: () => 'افتح التطبيق للاطلاع على ملفه ومتابعته أيضاً.',
+      title: (v) =>
+        v.followerName ? `لديك متابع جديد: ${v.followerName}` : 'لديك متابع جديد',
+      body: () => 'افتح التطبيق لعرض الملف الشخصي والرد على المتابعة.',
     },
   },
 };
