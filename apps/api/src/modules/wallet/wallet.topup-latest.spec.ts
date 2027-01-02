@@ -70,12 +70,18 @@ function makeDb(overrides: {
 }
 
 function makeService(db: unknown) {
+  // P1-81 (run #310): silent voice collaborator (behavior pinned in
+  // wallet.topup-voice.spec.ts).
+  const notifications = {
+    sendPushToUsers: jest.fn().mockResolvedValue(0),
+  };
   return new WalletTopupService(
     db as never,
     {
       get: (key: string) =>
         key === 'WALLET_TOPUP_ENABLED' ? 'true' : undefined,
     } as never,
+    notifications as never,
   );
 }
 

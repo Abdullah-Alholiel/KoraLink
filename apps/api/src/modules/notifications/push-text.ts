@@ -36,6 +36,10 @@ export type PushKey =
   // ── Player money flows (P2-193, run #155): wallet credits get a voice ──
   | 'refund_credited'
   | 'payout_released'
+  // P1-81 (run #310): a card top-up landing is a money event — it gets the
+  // same voice as the refund/payout pushes (title generic, amount via the
+  // shared Intl SAR formatter).
+  | 'topup_credited'
   // Run #225 (D-20261115-04): host late-cancel (<12h) forfeits the pitch cost.
   | 'pitch_forfeit'
   // P2-254 (run #237): post-match invite to rate the venue (booking-verified
@@ -323,6 +327,20 @@ const CATALOG: Record<PushKey, Record<PushLocale, Entry>> = {
       title: '💸 تم إرجاع المبلغ',
       body: (v) =>
         `تم إرجاع ${payoutAmount(v.amount, 'ar-SA')} إلى محفظتك — راجع "${v.title ?? 'مباراتك'}".`,
+    },
+  },
+  // P1-81 (run #310): the credit side of the SAME money-voice rule — a card
+  // top-up landing was previously silent (the ledger row showed in wallet
+  // history, but nothing told the player the money ARRIVED). Title generic
+  // (lock-screen truncation), body via the shared Intl SAR formatter.
+  topup_credited: {
+    en: {
+      title: '💸 Wallet topped up',
+      body: (v) => `${payoutAmount(v.amount, 'en-GB')} was added to your wallet.`,
+    },
+    ar: {
+      title: '💸 تم شحن المحفظة',
+      body: (v) => `تم إضافة ${payoutAmount(v.amount, 'ar-SA')} إلى محفظتك.`,
     },
   },
   // Host side of the same rule (P2-193): a released player-host payout tells

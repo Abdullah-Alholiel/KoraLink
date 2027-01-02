@@ -133,6 +133,7 @@ describe('worker push route map (run #70) — cross-layer type contract', () => 
       'players_needed', // run #70: renamed off 'match-chat' (tag collision)
       'players_needed_renudge', // run #70: renamed off 'match-chat' (tag collision)
       'venue-review-prompt', // P2-254, run #237: post-match venue review invite
+      'topup-credited', // P1-81, run #310: card top-up credited → wallet
     ]) {
       expect(
         WORKER_SRC.includes(`data.type === '${type}'`),

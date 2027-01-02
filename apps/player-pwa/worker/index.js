@@ -274,6 +274,9 @@ self.addEventListener('push', (event) => {
   // (the PWA venue route is /clubs/:id — it hosts the can_review CTA).
   else if (data.type === 'venue-review-prompt' && data.venueId)
     url = `/${locale}/clubs/${data.venueId}`;
+  // P1-81 (run #310): card top-up credited — the tap lands on the wallet
+  // (money push routing parity; unhandled types fall through to '/').
+  else if (data.type === 'topup-credited') url = `/${locale}/wallet`;
 
   // P2-233 (run #151): the tag must identify ONE notification, not one TYPE.
   // A type-only tag renotify-replaced distinct same-type events (two different
