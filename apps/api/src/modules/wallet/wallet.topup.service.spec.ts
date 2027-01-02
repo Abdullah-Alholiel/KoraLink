@@ -12,6 +12,7 @@ import {
   sarToHalalas,
   WEBHOOK_INTENT_DESC_PREFIX,
 } from './wallet.topup.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { MoyasarHttpError } from '../../common/moyasar/moyasar.client';
 
 jest.mock('@sentry/node', () => ({
@@ -194,7 +195,12 @@ function makeService(db: unknown, env: Record<string, string | undefined>) {
   const configService = {
     get: jest.fn().mockImplementation((key: string) => env[key]),
   } as any;
-  return new WalletTopupService(db as never, configService);
+  // P1-81 (run #310): the credit voice collaborator — a silent stub; the
+  // voice behavior itself is pinned in wallet.topup-voice.spec.ts.
+  const notifications = {
+    sendPushToUsers: jest.fn().mockResolvedValue(0),
+  } as unknown as NotificationsService;
+  return new WalletTopupService(db as never, configService, notifications);
 }
 
 const ENV_OFF = { WALLET_TOPUP_ENABLED: undefined };

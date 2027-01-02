@@ -15,6 +15,7 @@ import {
   ForbiddenException,
   Injectable,
   Inject,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -34,6 +35,7 @@ import {
   type MoyasarPayment,
 } from '../../common/moyasar/moyasar.client';
 import { isUniqueViolation } from './wallet.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { MAX_TOPUP_SAR, MIN_TOPUP_SAR, type TopupIntentDto } from './dto/topup-intent.dto';
 import type { VerifyTopupDto } from './dto/verify-topup.dto';
 
@@ -133,9 +135,16 @@ export function sarToHalalas(amountSar: number): number {
 
 @Injectable()
 export class WalletTopupService {
+  private readonly logger = new Logger(WalletTopupService.name);
+
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly configService: ConfigService,
+    // P1-81 (run #310): best-effort voice on the credit success path only.
+    // NotificationsModule has no import cycle with WalletModule (it imports
+    // Activities + Heartbeat only) — matches.module already proves the same
+    // wiring shape. The voice NEVER participates in the money tx.
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   private get enabled(): boolean {
@@ -508,7 +517,7 @@ export class WalletTopupService {
     const amountSar = payment.amount / SAR_TO_HALALAS;
 
     try {
-      return await this.db.transaction(async (tx) => {
+      const creditResult = await this.db.transaction(async (tx) => {
         // 1. Ledger entry (immutable, idempotent by UNIQUE key).
         const [ledgerEntry] = await tx
           .insert(transactions)
@@ -567,6 +576,16 @@ export class WalletTopupService {
           amountSar: moneyToNumber(ledgerEntry.amount),
         };
       });
+      // P1-81 (run #310): the money tx has COMMITTED — a new credit gets its
+      // voice (push; replays above return alreadyCredited and never reach
+      // this line, so a past credit is never re-announced). Best-effort:
+      // a voice failure logs + alerts but can never fail the money truth.
+      await this.notifyTopupCredited(
+        userId,
+        creditResult.amountSar,
+        intent.id,
+      );
+      return creditResult;
     } catch (err) {
       // Concurrent verify (double submit): the loser hits the UNIQUE
       // transactions.idempotency_key_unique, tx rolls back; serve the winner's
@@ -585,6 +604,36 @@ export class WalletTopupService {
         }
       }
       throw err;
+    }
+  }
+
+  /**
+   * P1-81 (run #310): best-effort voice for a NEWLY CREDITED top-up — the
+   * P2-193 money-voice rule applied to the credit side. Push-only (the
+   * wallet-history ledger row is the in-app money surface; refunds/payouts
+   * use the same shape). Called AFTER the credit tx commits; every failure
+   * is swallowed into a log + Sentry warning — voice never fails money.
+   */
+  private async notifyTopupCredited(
+    userId: string,
+    amountSar: number,
+    intentId: string,
+  ): Promise<void> {
+    try {
+      await this.notificationsService.sendPushToUsers([userId], {
+        key: 'topup_credited',
+        vars: { amount: amountSar.toFixed(2) },
+        data: { type: 'topup-credited' },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `topup_credited push failed for intent ${intentId}: ${(err as Error).message}`,
+      );
+      Sentry.captureMessage('Wallet top-up credit push failed', {
+        level: 'warning',
+        tags: { scope: 'wallet.topup', intentId },
+        extra: { userId, error: String((err as Error)?.message ?? err) },
+      });
     }
   }
 
