@@ -40,7 +40,11 @@ function makeDb(opts: {
     }),
     insert: () => ({
       values: () => ({
-        onConflictDoNothing: async () => undefined,
+        onConflictDoNothing: () => ({
+          // P2-537 gate (r3): returning() decides new-edge vs no-op — the
+          // default rig yields the row (new edge → push fires).
+          returning: async () => [{ follower_id: 'follower-1', following_id: 'followee-1' }],
+        }),
       }),
     }),
     execute: async () => [counts],

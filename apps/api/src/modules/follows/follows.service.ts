@@ -38,10 +38,11 @@ export class FollowsService {
       throw new BadRequestException('You cannot follow yourself.');
     }
 
-    await this.db
+    const insertResult = await this.db
       .insert(follows)
       .values({ follower_id: currentUserId, following_id: targetUserId })
-      .onConflictDoNothing({ target: [follows.follower_id, follows.following_id] });
+      .onConflictDoNothing({ target: [follows.follower_id, follows.following_id] })
+      .returning({ follower_id: follows.follower_id, following_id: follows.following_id });
 
     // Fan out a "followed" activity to the followee (fire-and-forget).
     this.activitiesService
@@ -59,9 +60,18 @@ export class FollowsService {
     // P2-537 (run #310): the push voice — a new follower previously reached
     // the followee only as a feed row. Best-effort, same fire-and-forget
     // posture as the activity above (logged + Sentry'd via reportFanOutError,
-    // never fails the follow response). The followee's name comes from a
-    // light read — a miss renders the catalog's "Someone" fallback.
-    if (this.notificationsService) {
+    // never fails the follow response). The follower's name comes from a
+    // light read — a miss renders the catalog's neutral fallback title.
+    //
+    // PR-Agent r3 gate (follow-up run #310): the push fires ONLY when the
+    // insert created a NEW edge (returning() yielded the row). A re-follow
+    // no-op (onConflictDoNothing inserted nothing) stays silent — follow /
+    // unfollow cycling must never become a lock-screen spam channel. The
+    // gate is race-safe: the UNIQUE (follower, following) pair means exactly
+    // ONE concurrent insert returns a row. The feed activity above keeps the
+    // v1 record-on-every-call behavior (feed rows are in-app, dedupable).
+    const [newEdge] = insertResult;
+    if (newEdge && this.notificationsService) {
       const [follower] = await this.db
         .select({ full_name: users.full_name })
         .from(users)
