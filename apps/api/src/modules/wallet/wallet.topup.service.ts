@@ -578,13 +578,12 @@ export class WalletTopupService {
       });
       // P1-81 (run #310): the money tx has COMMITTED — a new credit gets its
       // voice (push; replays above return alreadyCredited and never reach
-      // this line, so a past credit is never re-announced). Best-effort:
-      // a voice failure logs + alerts but can never fail the money truth.
-      await this.notifyTopupCredited(
-        userId,
-        creditResult.amountSar,
-        intent.id,
-      );
+      // this line, so a past credit is never re-announced). Fire-and-forget
+      // (PR-Agent r1 MINOR): a slow/dead web-push send must never delay the
+      // money response or the webhook ACK window (Moyasar retries on slow
+      // ACKs) — notifyTopupCredited's own try/catch makes the floating
+      // promise safe (it never throws, so no unhandled rejection).
+      void this.notifyTopupCredited(userId, creditResult.amountSar, intent.id);
       return creditResult;
     } catch (err) {
       // Concurrent verify (double submit): the loser hits the UNIQUE

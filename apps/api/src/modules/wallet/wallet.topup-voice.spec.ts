@@ -182,9 +182,12 @@ describe('P1-81 — topup credit voice (push on NEW credit only)', () => {
 
     const result = await svc.verifyTopup('user-1', DTO as never);
 
+    // Fire-and-forget (PR-Agent r1): the money result is complete BEFORE the
+    // push settles — flush the deferred rejection, then assert the swallow.
     expect(result.credited).toBe(true);
     expect(result.balance).toBe('150.00');
     expect(sendPush).toHaveBeenCalledTimes(1);
+    await new Promise<void>((resolve) => setImmediate(resolve));
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
     const [msg, opts] = mockCaptureMessage.mock.calls[0] as [
       string,
