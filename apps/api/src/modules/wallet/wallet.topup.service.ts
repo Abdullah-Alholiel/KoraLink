@@ -17,6 +17,8 @@ import {
   Inject,
   Logger,
   NotFoundException,
+  Optional,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as Sentry from '@sentry/node';
@@ -140,11 +142,15 @@ export class WalletTopupService {
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly configService: ConfigService,
-    // P1-81 (run #310): best-effort voice on the credit success path only.
-    // NotificationsModule has no import cycle with WalletModule (it imports
-    // Activities + Heartbeat only) — matches.module already proves the same
-    // wiring shape. The voice NEVER participates in the money tx.
-    private readonly notificationsService: NotificationsService,
+    // P1-81 (run #310): best-effort voice on the credit success path only —
+    // it NEVER participates in the money tx. Resolved WITHOUT a WalletModule
+    // -> NotificationsModule import (that closed an indirect cycle through
+    // Gateway and crashed boot): AppModule imports NotificationsModule at
+    // the root, so forwardRef + Optional resolves the existing instance
+    // (activities.service.ts precedent).
+    @Optional()
+    @Inject(forwardRef(() => NotificationsService))
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   private get enabled(): boolean {
@@ -619,7 +625,10 @@ export class WalletTopupService {
     intentId: string,
   ): Promise<void> {
     try {
-      await this.notificationsService.sendPushToUsers([userId], {
+      // Optional (boot-cycle constraint, run #310): undefined only if the
+      // root ever stopped importing NotificationsModule — then voice is a
+      // no-op, never a crash.
+      await this.notificationsService?.sendPushToUsers([userId], {
         key: 'topup_credited',
         vars: { amount: amountSar.toFixed(2) },
         data: { type: 'topup-credited' },

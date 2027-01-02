@@ -1,4 +1,4 @@
-import { Injectable, Inject, BadRequestException, Optional } from '@nestjs/common';
+import { Injectable, Inject, BadRequestException, Optional, forwardRef } from '@nestjs/common';
 import { eq, and, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
@@ -28,9 +28,13 @@ export class FollowsService {
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly activitiesService: ActivitiesService,
-    // P2-537 (run #310): the follow push. Optional keeps direct specs
-    // constructible; the push is best-effort and never fails the follow.
-    @Optional() private readonly notificationsService?: NotificationsService,
+    // P2-537 (run #310): the follow push — best-effort, never fails the
+    // follow. Resolved via forwardRef + root-level NotificationsModule
+    // (NO module import here: an import closed an indirect cycle through
+    // Gateway and crashed boot — see wallet.module.ts).
+    @Optional()
+    @Inject(forwardRef(() => NotificationsService))
+    private readonly notificationsService?: NotificationsService,
   ) {}
 
   async follow(currentUserId: string, targetUserId: string): Promise<FollowState> {
