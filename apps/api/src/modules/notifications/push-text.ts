@@ -42,6 +42,9 @@ export type PushKey =
   | 'topup_credited'
   // Run #225 (D-20261115-04): host late-cancel (<12h) forfeits the pitch cost.
   | 'pitch_forfeit'
+  // P2-537 (run #310): a new follower — social push parity (previously
+  // feed-only; the bell row existed but nothing reached the lock screen).
+  | 'followed'
   // P2-254 (run #237): post-match invite to rate the venue (booking-verified
   // reviews, P1-55). Title interpolates the venue name.
   | 'venue_review_prompt';
@@ -67,6 +70,8 @@ export type PushVars = {
   position?: number;
   /** Venue display name (payout_paid + venue_review_prompt) — embedded as-is. */
   venueName?: string;
+  /** Display name of the player who followed you (followed only, P2-537). */
+  followerName?: string;
   /** Exact 2dp SAR amount string, e.g. "3150.00". Rendered through
    *  Intl.NumberFormat per locale (ar → Arabic-Indic digits + ر.س). Used by
    *  payout_paid (P1-67), refund_credited + payout_released (P2-193). */
@@ -382,6 +387,24 @@ const CATALOG: Record<PushKey, Record<PushLocale, Entry>> = {
     ar: {
       title: (v) => `كيف كانت ${v.venueName ?? 'الملعب'}؟`,
       body: (v) => `قيّم ملعبك في ${v.venueName ?? 'الملعب'} وساعد اللاعبين الآخرين.`,
+    },
+  },
+  // P2-537 (run #310): a new follower is a social event the followee should
+  // hear about immediately — previously feed-only (the row rendered only if
+  // they happened to open the app). The name is a proper noun (never
+  // translated); the feed row + bell entry remain the in-app surface.
+  // AR copy is gender-NEUTRAL (PR-Agent r2, run #310): the follower's gender
+  // is unknown, so the Arabic uses the role-noun construction ("you have a
+  // new follower") — never a verb/pronoun agreeing with an unknown gender.
+  followed: {
+    en: {
+      title: (v) => `${v.followerName ?? 'Someone'} started following you`,
+      body: () => 'Open the app to see their profile and follow back.',
+    },
+    ar: {
+      title: (v) =>
+        v.followerName ? `لديك متابع جديد: ${v.followerName}` : 'لديك متابع جديد',
+      body: () => 'افتح التطبيق لعرض الملف الشخصي والرد على المتابعة.',
     },
   },
 };

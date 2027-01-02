@@ -1,9 +1,10 @@
-import { Injectable, Inject, BadRequestException } from '@nestjs/common';
+import { Injectable, Inject, BadRequestException, Optional } from '@nestjs/common';
 import { eq, and, sql } from 'drizzle-orm';
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import * as schema from '../../database/schema';
 import { follows, users } from '../../database/schema';
 import { ActivitiesService } from '../activities/activities.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { reportFanOutError } from '../../common/utils/fanout';
 
 type DB = PostgresJsDatabase<typeof schema>;
@@ -27,6 +28,9 @@ export class FollowsService {
   constructor(
     @Inject('DB_CONNECTION') private readonly db: DB,
     private readonly activitiesService: ActivitiesService,
+    // P2-537 (run #310): the follow push. Optional keeps direct specs
+    // constructible; the push is best-effort and never fails the follow.
+    @Optional() private readonly notificationsService?: NotificationsService,
   ) {}
 
   async follow(currentUserId: string, targetUserId: string): Promise<FollowState> {
@@ -51,6 +55,26 @@ export class FollowsService {
       .catch((err: unknown) =>
         reportFanOutError('follows.followed-activity', err),
       );
+
+    // P2-537 (run #310): the push voice — a new follower previously reached
+    // the followee only as a feed row. Best-effort, same fire-and-forget
+    // posture as the activity above (logged + Sentry'd via reportFanOutError,
+    // never fails the follow response). The followee's name comes from a
+    // light read — a miss renders the catalog's "Someone" fallback.
+    if (this.notificationsService) {
+      const [follower] = await this.db
+        .select({ full_name: users.full_name })
+        .from(users)
+        .where(eq(users.id, currentUserId))
+        .limit(1);
+      this.notificationsService
+        .sendPushToUsers([targetUserId], {
+          key: 'followed',
+          vars: { followerName: follower?.full_name ?? undefined },
+          data: { type: 'followed' },
+        })
+        .catch((err: unknown) => reportFanOutError('follows.followed-push', err));
+    }
 
     return this.followState(currentUserId, targetUserId);
   }
